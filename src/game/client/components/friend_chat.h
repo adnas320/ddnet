@@ -36,6 +36,10 @@ public:
 		std::string m_Uid;
 		std::string m_Name;
 		std::string m_Secret;
+		std::string m_Skin;
+		bool m_CustomColors = false;
+		int m_ColorBody = 0;
+		int m_ColorFeet = 0;
 		int m_State = STATE_INCOMING;
 		int m_Unread = 0;
 		std::string m_LastId; // последний id сообщения в топике чата
@@ -58,6 +62,7 @@ private:
 	bool m_Open = false;
 	int m_Selected = -1;
 	char m_aStatus[128] = "";
+	char m_aOwnUid[24] = "";
 	CLineInputBuffered<32> m_CodeInput;
 	CLineInputBuffered<200> m_TextInput;
 	float m_ScrollBack = 0.0f;
@@ -77,7 +82,10 @@ private:
 	static bool ForEachLine(const std::shared_ptr<IHttpRequest> &pReq, std::vector<std::pair<std::string, std::string>> &vOut);
 	void Tick();
 
-	void SendRequest(const char *pCode);
+	void SendRequest(const char *pName);
+	void UpdateOwnUid();
+	void RefreshSkin(SFriend &Friend);
+	void DrawTee(const char *pSkin, bool Custom, int Body, int Feet, const CUIRect &Rect);
 	void Accept(SFriend &Friend);
 	void Remove(int Index);
 	void SendText(SFriend &Friend, const char *pText);
@@ -97,7 +105,8 @@ public:
 	int Pending() const;
 	// Рисует окно чата в заданном прямоугольнике (стартовое меню)
 	void RenderPanel(CUIRect Rect);
-	const char *Uid() const;
+	const char *Uid() const { return m_aOwnUid; }
+	static std::string UidForName(const char *pName);
 };
 
 #endif

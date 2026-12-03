@@ -820,6 +820,7 @@ MACRO_CONFIG_INT(ClFxLaser, cl_fx_laser, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE,
 MACRO_CONFIG_INT(ClFxLaserPower, cl_fx_laser_power, 100, 30, 200, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Laser effect size in percent")
 MACRO_CONFIG_COL(ClFxLaserColor, cl_fx_laser_color, 9240486, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Laser effect color")
 MACRO_CONFIG_INT(ClFxLaserStyle, cl_fx_laser_style, 0, 0, 3, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Laser effect style")
+MACRO_CONFIG_INT(ClVisualsWinterHatScale, cl_visuals_winter_hat_scale, 100, 50, 300, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Winter hat size in percent (for big tees)")
 MACRO_CONFIG_INT(ClVisualsWinterHat, cl_visuals_winter_hat, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show a winter hat on your own tee")
 MACRO_CONFIG_INT(ClVisualsSnow, cl_visuals_snow, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show falling snowflakes")
 MACRO_CONFIG_INT(ClVisualsSnowWeapons, cl_visuals_snow_weapons, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Scatter snowflakes when lasers, shotgun and grenades hit something")

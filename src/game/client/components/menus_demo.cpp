@@ -579,6 +579,7 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 
 	// do buttons
 	CUIRect Button;
+	Ui()->m_ButtonTint = ColorRGBA(0.42f, 0.2f, 0.8f, 0.6f);
 
 	// combined play and pause button
 	ButtonBar.VSplitLeft(ButtonbarHeight, &Button, &ButtonBar);
@@ -771,23 +772,6 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 	}
 	Ui()->DoToolTip(&s_SliceSaveButton, &Button, Localize("Export cut as a separate demo"));
 
-	// кнопка «Обрезать»: сохраняет участок между метками 1 и 2 (метки ставятся ПКМ по полосе перемотки)
-	ButtonBar.VSplitLeft(Margins * 4.0f, nullptr, &ButtonBar);
-	ButtonBar.VSplitLeft(ButtonbarHeight * 3.0f, &Button, &ButtonBar);
-	static CButtonContainer s_CutButton;
-	const bool CutReady = g_Config.m_ClDemoSliceBegin != -1 && g_Config.m_ClDemoSliceEnd != -1;
-	Button.Draw(ColorRGBA(0.55f, 0.28f, 0.95f, CutReady ? 0.75f : 0.3f), IGraphics::CORNER_ALL, 5.0f);
-	if(Ui()->DoButtonLogic(&s_CutButton, 0, &Button, BUTTONFLAG_LEFT) && SliceEnabled && CutReady)
-	{
-		char aCutName[IO_MAX_PATH_LENGTH];
-		DemoPlayer()->GetDemoName(aCutName, sizeof(aCutName));
-		m_DemoSliceInput.Set(aCutName);
-		Ui()->SetActiveItem(&m_DemoSliceInput);
-		m_DemoPlayerState = DEMOPLAYER_SLICE_SAVE;
-	}
-	Ui()->DoLabel(&Button, Localize("Обрезать"), Button.h * 0.5f, TEXTALIGN_MC);
-	Ui()->DoToolTip(&s_CutButton, &Button, CutReady ? "Сохранить участок между метками 1 и 2 как отдельное демо" : "Поставьте метки 1 и 2 сами: правая кнопка мыши по полосе перемотки (можно тянуть и двигать)");
-
 	// close button
 	ButtonBar.VSplitRight(ButtonbarHeight, &ButtonBar, &Button);
 	static CButtonContainer s_ExitButton;
@@ -831,7 +815,29 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 	Props.m_MaxWidth = NameBar.w;
 	Props.m_EllipsisAtEnd = true;
 	Props.m_EnableWidthCheck = false;
+	// кнопка «Обрезать» справа в строке с названием демо: сохраняет участок между метками 1 и 2
+	// (метки ставятся правой кнопкой мыши по полосе перемотки)
+	CUIRect CutRect;
+	NameBar.VSplitRight(110.0f, &NameBar, &CutRect);
+	NameBar.VSplitRight(8.0f, &NameBar, nullptr);
+	Props.m_MaxWidth = NameBar.w;
 	Ui()->DoLabel(&NameBar, aBuf, Button.h * 0.5f, TEXTALIGN_ML, Props);
+	{
+		static CButtonContainer s_CutButton;
+		const bool CutReady = g_Config.m_ClDemoSliceBegin != -1 && g_Config.m_ClDemoSliceEnd != -1;
+		CutRect.Draw(ColorRGBA(0.55f, 0.28f, 0.95f, (CutReady ? 0.8f : 0.3f) * (Ui()->HotItem() == &s_CutButton && CutReady ? 1.25f : 1.0f)), IGraphics::CORNER_ALL, 5.0f);
+		if(Ui()->DoButtonLogic(&s_CutButton, 0, &CutRect, BUTTONFLAG_LEFT) && SliceEnabled && CutReady)
+		{
+			char aCutName[IO_MAX_PATH_LENGTH];
+			DemoPlayer()->GetDemoName(aCutName, sizeof(aCutName));
+			m_DemoSliceInput.Set(aCutName);
+			Ui()->SetActiveItem(&m_DemoSliceInput);
+			m_DemoPlayerState = DEMOPLAYER_SLICE_SAVE;
+		}
+		Ui()->DoLabel(&CutRect, "Обрезать", CutRect.h * 0.6f, TEXTALIGN_MC);
+		Ui()->DoToolTip(&s_CutButton, &CutRect, CutReady ? "Сохранить участок между метками 1 и 2 как отдельное демо" : "Поставьте метки 1 и 2 сами: правая кнопка мыши по полосе перемотки (можно тянуть и двигать)");
+	}
+	Ui()->m_ButtonTint = std::nullopt;
 
 	if(IncreaseDemoSpeed)
 	{

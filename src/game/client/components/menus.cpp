@@ -729,17 +729,6 @@ void CMenus::RenderLoadingDirect(const char *pCaption, const char *pContent, std
 	// need up date this here to get correct
 	ms_GuiColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_UiColor, true));
 
-	// заставка играет прямо во время загрузки клиента: окно «Загрузка» скрыто
-	if(g_Config.m_ClSparkiIntro && !m_IntroDone)
-	{
-		m_LoadingState.m_LastRender = Now;
-		if(RenderIntro())
-		{
-			Client()->UpdateAndSwap();
-			return;
-		}
-	}
-
 	Ui()->MapScreen();
 
 	if(GameClient()->m_MenuBackground.IsLoading())
@@ -1073,9 +1062,6 @@ void CMenus::Render()
 		ms_ColorTabbarActive = ms_ColorTabbarActiveOutgame;
 		ms_ColorTabbarHover = ms_ColorTabbarHoverOutgame;
 	}
-
-	if(ClientState == IClient::STATE_OFFLINE && RenderIntro())
-		return;
 
 	CUIRect Screen = *Ui()->Screen();
 	if(Client()->State() != IClient::STATE_DEMOPLAYBACK || m_Popup != POPUP_NONE)

@@ -94,13 +94,9 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 {
 	GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_START);
 
-	// render logo
-	Graphics()->TextureSet(g_pData->m_aImages[IMAGE_BANNER].m_Id);
-	Graphics()->QuadsBegin();
-	Graphics()->SetColor(1, 1, 1, 1);
-	IGraphics::CQuadItem QuadItem(MainView.w / 2 - 170, 60, 360, 103);
-	Graphics()->QuadsDrawTL(&QuadItem, 1);
-	Graphics()->QuadsEnd();
+	// частицы на заднем фоне и название вместо логотипа
+	GameClient()->m_Menus.RenderParticles(*Ui()->Screen());
+	GameClient()->m_Menus.RenderGalaxyTitle(CUIRect(MainView.w / 2 - 190.0f, 50.0f, 380.0f, 110.0f));
 
 	const float Rounding = 10.0f;
 	const float VMargin = MainView.w / 2 - 190.0f;

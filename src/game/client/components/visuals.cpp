@@ -565,15 +565,16 @@ void CVisuals::RenderTeeAccessories(vec2 Position, vec2 BodyPos, float TeeSize, 
 
 		// rotate the hat around its pivot on the head
 		const vec2 Pivot(0.0f, HAT_PIVOT_Y);
+		const float HatScale = g_Config.m_ClVisualsWinterHatScale / 100.0f;
 		const vec2 Offset(HAT_CENTER_X * m_HatFlip, HAT_CENTER_Y - HAT_PIVOT_Y);
 		const float SinAngle = std::sin(m_HatAngle);
 		const float CosAngle = std::cos(m_HatAngle);
 		const vec2 Rotated(Offset.x * CosAngle - Offset.y * SinAngle, Offset.x * SinAngle + Offset.y * CosAngle);
-		const vec2 Center = BodyPos + (Pivot + Rotated + vec2(0.0f, m_HatBob)) * TeeSize;
+		const vec2 Center = BodyPos + (Pivot + Rotated * HatScale + vec2(0.0f, m_HatBob)) * TeeSize;
 		// while turning around the hat gets thin for a moment, and it squashes a little when bouncing
 		const float WidthScale = std::max(std::abs(m_HatFlip), 0.08f);
 		const float HeightScale = 1.0f - m_HatBob * 1.2f;
-		DrawSprite(m_HatTexture, Center, HAT_WIDTH * WidthScale * TeeSize, HAT_WIDTH * HAT_ASPECT * HeightScale * TeeSize, m_HatAngle, m_HatFlip < 0.0f, ColorRGBA(1.0f, 1.0f, 1.0f, Alpha));
+		DrawSprite(m_HatTexture, Center, HAT_WIDTH * WidthScale * TeeSize * HatScale, HAT_WIDTH * HAT_ASPECT * HeightScale * TeeSize * HatScale, m_HatAngle, m_HatFlip < 0.0f, ColorRGBA(1.0f, 1.0f, 1.0f, Alpha));
 	}
 }
 

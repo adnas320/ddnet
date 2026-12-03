@@ -71,8 +71,12 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	};
 
 	// левая колонка
-	CUIRect Card = BeginCard(Left, "Новый год", 3);
+	CUIRect Card = BeginCard(Left, "Новый год", 4);
 	DoToggle(Card, g_Config.m_ClVisualsWinterHat, "Шапка на вашей тишке");
+	{
+		CUIRect Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsWinterHatScale, &g_Config.m_ClVisualsWinterHatScale, &Row, "Размер шапки (большие тии — больше)", 50, 300, &CUi::ms_LinearScrollbarScale, 0u, "%");
+	}
 	DoToggle(Card, g_Config.m_ClVisualsSnow, "Падающий снег");
 	DoToggle(Card, g_Config.m_ClVisualsSnowLanding, "Снег при приземлении", true);
 

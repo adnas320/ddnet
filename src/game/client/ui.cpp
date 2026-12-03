@@ -1214,7 +1214,8 @@ void CUi::DrawButton_FontIcon(const char *pText, const CUIRect *pRect, ColorRGBA
 
 int CUi::DoButton_FontIcon(CButtonContainer *pButtonContainer, const char *pText, int Checked, const CUIRect *pRect, const unsigned Flags, int Corners, bool Enabled, const std::optional<ColorRGBA> ButtonColor)
 {
-	DrawButton_FontIcon(pText, pRect, ButtonColor.value_or(ColorRGBA(1.0f, 1.0f, 1.0f, (Checked ? 0.1f : 0.5f) * ButtonColorMul(pButtonContainer))), Corners, Enabled);
+	const ColorRGBA Base = m_ButtonTint.has_value() ? ColorRGBA(m_ButtonTint->r, m_ButtonTint->g, m_ButtonTint->b, m_ButtonTint->a * (Checked ? 0.4f : 1.0f) * ButtonColorMul(pButtonContainer)) : ColorRGBA(1.0f, 1.0f, 1.0f, (Checked ? 0.1f : 0.5f) * ButtonColorMul(pButtonContainer));
+	DrawButton_FontIcon(pText, pRect, ButtonColor.value_or(Base), Corners, Enabled);
 	return DoButtonLogic(pButtonContainer, Checked, pRect, Flags);
 }
 

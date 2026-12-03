@@ -620,6 +620,8 @@ public:
 	constexpr float ButtonColorMulHot() const { return 1.5f; }
 	constexpr float ButtonColorMulDefault() const { return 1.0f; }
 	float ButtonColorMul(const void *pId);
+	// если задан, кнопки с иконками и выпадающие списки рисуются этим цветом (демо-плеер)
+	std::optional<ColorRGBA> m_ButtonTint;
 
 	const CUIRect *Screen();
 	void MapScreen();

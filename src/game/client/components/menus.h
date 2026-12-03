@@ -565,14 +565,11 @@ protected:
 
 	// found in menus_settings.cpp
 	void RenderSettings(CUIRect MainView);
-	bool RenderIntro();
 	void DrawSparkiGradient(const CUIRect &Rect, int Corners = IGraphics::CORNER_ALL, float Rounding = 10.0f);
 	void DrawSparkiBorder(const CUIRect &Rect, int Corners = IGraphics::CORNER_ALL, float Rounding = 10.0f);
 	void DrawSparkiBorderPath(const std::vector<vec3> &vCorners);
 	void DrawSparkiBorderSettings(const CUIRect &Main, const CUIRect &Top, float Rounding = 10.0f);
 	void DrawSparkiGradientIn(const CUIRect &Frame, const CUIRect &Rect, int Corners, float Rounding);
-	int64_t m_IntroStart = 0;
-	bool m_IntroDone = false;
 	bool RenderHslaScrollbars(CUIRect *pRect, unsigned int *pColor, bool Alpha, float DarkestLight);
 
 	// found in menus_settings_assets.cpp
@@ -687,6 +684,12 @@ protected:
 public:
 	void RenderBackground();
 	void RenderPurpleBackground();
+	// частицы на фоне главного меню, название «Galaxy Client» и ползунок громкости с волной
+	void RenderParticles(const CUIRect &Area);
+	void RenderGalaxyTitle(const CUIRect &Area);
+	void DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel);
+	// скин друга из списка друзей (если он известен), нужен чату друзей
+	bool FindFriendSkin(const char *pName, char *pSkin, int SkinSize, bool *pCustom, int *pBody, int *pFeet) const;
 
 	CMenus();
 	int Sizeof() const override { return sizeof(*this); }

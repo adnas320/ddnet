@@ -14,9 +14,14 @@
 #include <engine/textrender.h>
 
 #include <generated/protocol.h>
+#include <generated/client_data.h>
 
 #include <game/client/components/menus.h>
+#include <engine/friends.h>
+
+#include <game/client/animstate.h>
 #include <game/client/gameclient.h>
+#include <game/client/ui_scrollregion.h>
 #include <game/client/ui.h>
 
 #include <algorithm>
@@ -65,13 +70,36 @@ void CFriendChat::OnShutdown()
 	Save();
 }
 
-const char *CFriendChat::Uid() const
+// Адрес «почтового ящика» зависит от ника: так друг из списка DDNet находится без обмена кодами
+std::string CFriendChat::UidForName(const char *pName)
 {
-	return g_Config.m_ClFriendUid;
+	uint64_t Hash = 1469598103934665603ull;
+	for(const unsigned char *p = (const unsigned char *)pName; *p; p++)
+	{
+		Hash ^= *p;
+		Hash *= 1099511628211ull;
+	}
+	char aBuf[24];
+	str_format(aBuf, sizeof(aBuf), "n%016llx", (unsigned long long)Hash);
+	return aBuf;
+}
+
+void CFriendChat::UpdateOwnUid()
+{
+	const std::string Uid = UidForName(g_Config.m_PlayerName);
+	if(Uid != m_aOwnUid)
+	{
+		str_copy(m_aOwnUid, Uid.c_str(), sizeof(m_aOwnUid));
+		m_InboxLastId.clear();
+		m_pInboxPoll = nullptr;
+		m_InboxNextPoll = 0;
+	}
 }
 
 void CFriendChat::EnsureUid()
 {
+	UpdateOwnUid();
+	return;
 	if(g_Config.m_ClFriendUid[0] != '\0')
 		return;
 	static const char *const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -147,7 +175,7 @@ void CFriendChat::Load()
 			continue;
 		if(Line[0] == 'F')
 		{
-			const std::vector<std::string> vParts = SplitTabs(Line, 6);
+			const std::vector<std::string> vParts = SplitTabs(Line, 7);
 			if(vParts.size() < 6 || m_vFriends.size() >= MAX_FRIENDS)
 				continue;
 			SFriend Friend;
@@ -156,6 +184,8 @@ void CFriendChat::Load()
 			Friend.m_State = std::clamp(atoi(vParts[3].c_str()), 0, 2);
 			Friend.m_Secret = vParts[4];
 			Friend.m_LastId = vParts[5];
+			if(vParts.size() >= 7)
+				Friend.m_Skin = vParts[6];
 			m_vFriends.push_back(Friend);
 		}
 		else if(Line[0] == 'M')
@@ -181,7 +211,7 @@ void CFriendChat::Save()
 	std::string Content;
 	for(const SFriend &Friend : m_vFriends)
 	{
-		Content += "F\t" + Friend.m_Uid + "\t" + Clean(Friend.m_Name.c_str()) + "\t" + std::to_string(Friend.m_State) + "\t" + Friend.m_Secret + "\t" + Friend.m_LastId + "\n";
+		Content += "F\t" + Friend.m_Uid + "\t" + Clean(Friend.m_Name.c_str()) + "\t" + std::to_string(Friend.m_State) + "\t" + Friend.m_Secret + "\t" + Friend.m_LastId + "\t" + Clean(Friend.m_Skin.c_str()) + "\n";
 		const size_t First = Friend.m_vMessages.size() > MAX_SAVED_MESSAGES ? Friend.m_vMessages.size() - MAX_SAVED_MESSAGES : 0;
 		for(size_t i = First; i < Friend.m_vMessages.size(); i++)
 		{
@@ -297,7 +327,7 @@ void CFriendChat::HandleInbox(const char *pBody)
 	if(vParts.size() < 5 || vParts[0] != PROTO)
 		return;
 	const std::string &Type = vParts[1], &From = vParts[2], &Name = vParts[3], &Payload = vParts[4];
-	if(From.empty() || From == Uid() || From.size() > 24)
+	if(From.empty() || From == Uid() || From.size() > 24 || From != UidForName(Name.c_str()))
 		return;
 
 	SFriend *pFriend = Find(From.c_str());
@@ -315,7 +345,7 @@ void CFriendChat::HandleInbox(const char *pBody)
 			New.m_Secret = Payload;
 			New.m_State = STATE_INCOMING;
 			m_vFriends.push_back(New);
-			str_format(m_aStatus, sizeof(m_aStatus), "Новый запрос в друзья: %s", Name.c_str());
+			str_format(m_aStatus, sizeof(m_aStatus), "%s хочет создать ЛС", Name.c_str());
 		}
 		else if(pFriend->m_State == STATE_OUTGOING)
 		{
@@ -324,7 +354,7 @@ void CFriendChat::HandleInbox(const char *pBody)
 			pFriend->m_State = STATE_FRIEND;
 			pFriend->m_Name = Name;
 			SendPacket(From.c_str(), "ACC", pFriend->m_Secret.c_str());
-			str_format(m_aStatus, sizeof(m_aStatus), "%s теперь в друзьях", Name.c_str());
+			str_format(m_aStatus, sizeof(m_aStatus), "ЛС с %s создан", Name.c_str());
 		}
 		else
 		{
@@ -342,7 +372,28 @@ void CFriendChat::HandleInbox(const char *pBody)
 				pFriend->m_Secret = Payload;
 			pFriend->m_State = STATE_FRIEND;
 			pFriend->m_Name = Name;
-			str_format(m_aStatus, sizeof(m_aStatus), "%s принял(а) запрос", Name.c_str());
+			str_format(m_aStatus, sizeof(m_aStatus), "%s принял(а) ЛС", Name.c_str());
+			m_Dirty = true;
+		}
+	}
+	else if(Type == "CAN")
+	{
+		// отправитель отменил запрос (или закончил ЛС): принять уже нельзя
+		if(pFriend != nullptr && (pFriend->m_State == STATE_INCOMING || pFriend->m_State == STATE_FRIEND))
+		{
+			str_format(m_aStatus, sizeof(m_aStatus), pFriend->m_State == STATE_INCOMING ? "%s отменил(а) запрос на ЛС" : "%s закрыл(а) ЛС", Name.c_str());
+			for(size_t i = 0; i < m_vFriends.size(); i++)
+			{
+				if(&m_vFriends[i] == pFriend)
+				{
+					m_vFriends.erase(m_vFriends.begin() + i);
+					if(m_Selected == (int)i)
+						m_Selected = -1;
+					else if(m_Selected > (int)i)
+						m_Selected--;
+					break;
+				}
+			}
 			m_Dirty = true;
 		}
 	}
@@ -350,7 +401,7 @@ void CFriendChat::HandleInbox(const char *pBody)
 	{
 		if(pFriend != nullptr && pFriend->m_State == STATE_OUTGOING)
 		{
-			str_format(m_aStatus, sizeof(m_aStatus), "%s отклонил(а) запрос", Name.c_str());
+			str_format(m_aStatus, sizeof(m_aStatus), "%s отклонил(а) ЛС", Name.c_str());
 			for(size_t i = 0; i < m_vFriends.size(); i++)
 			{
 				if(&m_vFriends[i] == pFriend)
@@ -370,8 +421,7 @@ void CFriendChat::HandleInbox(const char *pBody)
 
 void CFriendChat::Tick()
 {
-	if(g_Config.m_ClFriendUid[0] == '\0')
-		EnsureUid();
+	UpdateOwnUid();
 	const int64_t Now = time_get();
 	const int64_t Second = time_freq();
 
@@ -446,26 +496,20 @@ void CFriendChat::OnRender()
 
 // ---------- действия
 
-void CFriendChat::SendRequest(const char *pCode)
+void CFriendChat::SendRequest(const char *pName)
 {
-	std::string Code = pCode;
-	Code.erase(std::remove_if(Code.begin(), Code.end(), [](char Ch) { return Ch == ' ' || Ch == '\t'; }), Code.end());
-	if(Code.empty())
+	if(pName[0] == '\0')
 		return;
-	if(Code == Uid())
+	if(str_comp(pName, g_Config.m_PlayerName) == 0)
 	{
-		str_copy(m_aStatus, "Это твой собственный код");
+		str_copy(m_aStatus, "Это твой собственный ник");
 		return;
 	}
-	if(Code.size() < 6 || Code.size() > 24)
-	{
-		str_copy(m_aStatus, "Код выглядит неправильно");
-		return;
-	}
-	SFriend *pFriend = Find(Code.c_str());
+	const std::string Uid = UidForName(pName);
+	SFriend *pFriend = Find(Uid.c_str());
 	if(pFriend != nullptr && pFriend->m_State == STATE_FRIEND)
 	{
-		str_copy(m_aStatus, "Вы уже друзья");
+		str_copy(m_aStatus, "ЛС уже создан");
 		return;
 	}
 	if(pFriend != nullptr && pFriend->m_State == STATE_INCOMING)
@@ -473,38 +517,70 @@ void CFriendChat::SendRequest(const char *pCode)
 		Accept(*pFriend);
 		return;
 	}
-	if(m_vFriends.size() >= MAX_FRIENDS)
+	if(pFriend == nullptr && m_vFriends.size() >= MAX_FRIENDS)
 	{
-		str_copy(m_aStatus, "Список друзей заполнен");
+		str_copy(m_aStatus, "Слишком много ЛС");
 		return;
 	}
-	unsigned char aRandom[16];
-	secure_random_fill(aRandom, sizeof(aRandom));
-	static const char *const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
-	char aSecret[17];
-	for(int i = 0; i < 16; i++)
-		aSecret[i] = ALPHABET[aRandom[i] % 31];
-	aSecret[16] = '\0';
 	if(pFriend == nullptr)
 	{
+		unsigned char aRandom[16];
+		secure_random_fill(aRandom, sizeof(aRandom));
+		static const char *const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+		char aSecret[17];
+		for(int i = 0; i < 16; i++)
+			aSecret[i] = ALPHABET[aRandom[i] % 31];
+		aSecret[16] = '\0';
 		SFriend New;
-		New.m_Uid = Code;
-		New.m_Name = Code;
+		New.m_Uid = Uid;
+		New.m_Name = pName;
+		New.m_Secret = aSecret;
+		New.m_State = STATE_OUTGOING;
 		m_vFriends.push_back(New);
 		pFriend = &m_vFriends.back();
 	}
 	pFriend->m_State = STATE_OUTGOING;
-	pFriend->m_Secret = aSecret;
-	SendPacket(Code.c_str(), "REQ", aSecret);
-	str_copy(m_aStatus, "Запрос отправлен. Чат появится, когда друг его примет");
+	RefreshSkin(*pFriend);
+	SendPacket(Uid.c_str(), "REQ", pFriend->m_Secret.c_str());
+	str_format(m_aStatus, sizeof(m_aStatus), "Запрос на ЛС отправлен: %s", pName);
 	m_Dirty = true;
+}
+
+void CFriendChat::RefreshSkin(SFriend &Friend)
+{
+	char aSkin[64];
+	bool Custom = false;
+	int Body = 0, Feet = 0;
+	if(GameClient()->m_Menus.FindFriendSkin(Friend.m_Name.c_str(), aSkin, sizeof(aSkin), &Custom, &Body, &Feet))
+	{
+		if(Friend.m_Skin != aSkin)
+			m_Dirty = true;
+		Friend.m_Skin = aSkin;
+		Friend.m_CustomColors = Custom;
+		Friend.m_ColorBody = Body;
+		Friend.m_ColorFeet = Feet;
+	}
+}
+
+void CFriendChat::DrawTee(const char *pSkin, bool Custom, int Body, int Feet, const CUIRect &Rect)
+{
+	const CSkin *pSkinData = GameClient()->m_Skins.Find(pSkin[0] ? pSkin : "default");
+	if(pSkinData == nullptr)
+		pSkinData = GameClient()->m_Skins.Find("default");
+	CTeeRenderInfo Info;
+	Info.Apply(pSkinData);
+	Info.ApplyColors(Custom, Body, Feet);
+	Info.m_Size = std::min(Rect.w, Rect.h);
+	vec2 Offset;
+	CRenderTools::GetRenderTeeOffsetToRenderedTee(CAnimState::GetIdle(), &Info, Offset);
+	RenderTools()->RenderTee(CAnimState::GetIdle(), &Info, EMOTE_NORMAL, vec2(1.0f, 0.1f), vec2(Rect.x + Rect.w * 0.5f, Rect.y + Rect.h * 0.5f + Offset.y));
 }
 
 void CFriendChat::Accept(SFriend &Friend)
 {
 	Friend.m_State = STATE_FRIEND;
 	SendPacket(Friend.m_Uid.c_str(), "ACC", Friend.m_Secret.c_str());
-	str_format(m_aStatus, sizeof(m_aStatus), "%s теперь в друзьях", Friend.m_Name.c_str());
+	str_format(m_aStatus, sizeof(m_aStatus), "ЛС с %s создан", Friend.m_Name.c_str());
 	m_Dirty = true;
 }
 
@@ -514,6 +590,8 @@ void CFriendChat::Remove(int Index)
 		return;
 	if(m_vFriends[Index].m_State == STATE_INCOMING)
 		SendPacket(m_vFriends[Index].m_Uid.c_str(), "DEC", "");
+	else
+		SendPacket(m_vFriends[Index].m_Uid.c_str(), "CAN", "");
 	m_vFriends.erase(m_vFriends.begin() + Index);
 	if(m_Selected == Index)
 		m_Selected = -1;
@@ -644,141 +722,160 @@ void CFriendChat::RenderPanel(CUIRect Rect)
 		Ui()->DoLabel(&Header, "Чат друзей", 15.0f, TEXTALIGN_ML);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 
-		// мой код
-		CUIRect Row, Label, Button;
-		Inner.HSplitTop(18.0f, &Row, &Inner);
-		Row.VSplitRight(80.0f, &Label, &Button);
-		char aBuf[96];
-		str_format(aBuf, sizeof(aBuf), "Твой код: %s", Uid());
-		Ui()->DoLabel(&Label, aBuf, 11.0f, TEXTALIGN_ML);
-		static CButtonContainer s_CopyButton;
-		if(GameClient()->m_Menus.DoButton_Menu(&s_CopyButton, "Копировать", 0, &Button, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ButtonColor))
-		{
-			Input()->SetClipboardText(Uid());
-			str_copy(m_aStatus, "Код скопирован. Отправь его другу");
-		}
-		Inner.HSplitTop(6.0f, nullptr, &Inner);
-
-		// добавить друга по коду
-		Inner.HSplitTop(22.0f, &Row, &Inner);
-		Row.VSplitRight(80.0f, &Label, &Button);
-		Label.VSplitRight(4.0f, &Label, nullptr);
-		Ui()->DoEditBox(&m_CodeInput, &Label, 11.0f);
-		static CButtonContainer s_AddButton;
-		if(GameClient()->m_Menus.DoButton_Menu(&s_AddButton, "Добавить", 0, &Button, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ButtonColor) || (m_CodeInput.IsActive() && Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER)))
-		{
-			SendRequest(m_CodeInput.GetString());
-			m_CodeInput.Clear();
-		}
-		if(m_CodeInput.IsEmpty() && !m_CodeInput.IsActive())
-		{
-			CUIRect Hint = Label;
-			Hint.VMargin(6.0f, &Hint);
-			TextRender()->TextColor(0.8f, 0.8f, 0.85f, 0.45f);
-			Ui()->DoLabel(&Hint, "Код друга", 10.0f, TEXTALIGN_ML);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
-		}
-		Inner.HSplitTop(4.0f, nullptr, &Inner);
 		if(m_aStatus[0] != '\0')
 		{
 			CUIRect Status;
-			Inner.HSplitTop(26.0f, &Status, &Inner);
+			Inner.HSplitTop(28.0f, &Status, &Inner);
 			TextRender()->TextColor(0.78f, 0.68f, 1.0f, 0.95f);
 			SLabelProperties Props;
 			Props.m_MaxWidth = Status.w;
-			Ui()->DoLabel(&Status, m_aStatus, 9.5f, TEXTALIGN_ML, Props);
+			Ui()->DoLabel(&Status, m_aStatus, 10.0f, TEXTALIGN_ML, Props);
 			TextRender()->TextColor(TextRender()->DefaultTextColor());
 		}
-		Inner.HSplitTop(4.0f, nullptr, &Inner);
 
-		static CButtonContainer s_aOpen[MAX_FRIENDS], s_aYes[MAX_FRIENDS], s_aNo[MAX_FRIENDS];
-		const char *apSections[3] = {"Запросы в друзья", "Друзья", "Ждут принятия"};
-		const int aStates[3] = {STATE_INCOMING, STATE_FRIEND, STATE_OUTGOING};
-		bool Any = false;
-		for(int Section = 0; Section < 3; Section++)
+		// строки: все ЛС (входящие сверху) и все друзья из списка DDNet
+		struct SRow
 		{
-			bool HeaderDone = false;
-			for(int i = 0; i < (int)m_vFriends.size() && i < (int)MAX_FRIENDS; i++)
-			{
-				SFriend &Friend = m_vFriends[i];
-				if(Friend.m_State != aStates[Section])
-					continue;
-				if(Inner.h < 24.0f)
-					break;
-				Any = true;
-				if(!HeaderDone)
-				{
-					HeaderDone = true;
-					CUIRect Title;
-					Inner.HSplitTop(16.0f, &Title, &Inner);
-					TextRender()->TextColor(0.65f, 0.5f, 0.95f, 1.0f);
-					Ui()->DoLabel(&Title, apSections[Section], 10.0f, TEXTALIGN_ML);
-					TextRender()->TextColor(TextRender()->DefaultTextColor());
-				}
-				CUIRect Item;
-				Inner.HSplitTop(24.0f, &Item, &Inner);
-				Inner.HSplitTop(3.0f, nullptr, &Inner);
-				if(Section == 0)
-				{
-					CUIRect NameRect, YesRect, NoRect;
-					Item.VSplitRight(66.0f, &Item, &NoRect);
-					Item.VSplitRight(66.0f, &Item, &YesRect);
-					NameRect = Item;
-					Ui()->DoLabel(&NameRect, Friend.m_Name.c_str(), 11.0f, TEXTALIGN_ML);
-					if(GameClient()->m_Menus.DoButton_Menu(&s_aYes[i], "Принять", 0, &YesRect, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.25f, 0.7f, 0.4f, 0.55f)))
-					{
-						Accept(Friend);
-						break;
-					}
-					if(GameClient()->m_Menus.DoButton_Menu(&s_aNo[i], "Отклонить", 0, &NoRect, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.8f, 0.2f, 0.3f, 0.55f)))
-					{
-						Remove(i);
-						break;
-					}
-				}
-				else if(Section == 1)
-				{
-					char aName[96];
-					if(Friend.m_Unread > 0)
-						str_format(aName, sizeof(aName), "%s  (+%d)", Friend.m_Name.c_str(), Friend.m_Unread);
-					else
-						str_copy(aName, Friend.m_Name.c_str());
-					if(GameClient()->m_Menus.DoButton_Menu(&s_aOpen[i], aName, 0, &Item, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 6.0f, 0.0f, Friend.m_Unread > 0 ? ColorRGBA(0.75f, 0.3f, 0.9f, 0.6f) : ColorRGBA(0.3f, 0.16f, 0.6f, 0.45f)))
-					{
-						m_Selected = i;
-						Friend.m_Unread = 0;
-						Friend.m_NextPoll = 0;
-						m_ScrollBack = 0.0f;
-						break;
-					}
-				}
-				else
-				{
-					CUIRect NameRect, NoRect;
-					Item.VSplitRight(66.0f, &NameRect, &NoRect);
-					char aName[96];
-					str_format(aName, sizeof(aName), "%s: ждёт принятия", Friend.m_Name.c_str());
-					TextRender()->TextColor(0.8f, 0.8f, 0.9f, 0.7f);
-					Ui()->DoLabel(&NameRect, aName, 10.0f, TEXTALIGN_ML);
-					TextRender()->TextColor(TextRender()->DefaultTextColor());
-					if(GameClient()->m_Menus.DoButton_Menu(&s_aNo[i], "Отмена", 0, &NoRect, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.6f, 0.2f, 0.4f, 0.5f)))
-					{
-						Remove(i);
-						break;
-					}
-				}
-			}
+			std::string m_Name;
+			int m_Index; // индекс в m_vFriends или -1
+			int m_Priority;
+		};
+		std::vector<SRow> vRows;
+		for(int i = 0; i < (int)m_vFriends.size(); i++)
+		{
+			const int State = m_vFriends[i].m_State;
+			vRows.push_back({m_vFriends[i].m_Name, i, State == STATE_INCOMING ? 0 : (State == STATE_FRIEND ? 1 : 2)});
 		}
-		if(!Any)
+		IFriends *pFriends = GameClient()->Friends();
+		for(int i = 0; i < pFriends->NumFriends() && vRows.size() < 300; i++)
 		{
-			TextRender()->TextColor(0.8f, 0.8f, 0.9f, 0.55f);
+			const CFriendInfo *pInfo = pFriends->GetFriend(i);
+			if(pInfo->m_aName[0] == '\0')
+				continue;
+			if(Find(UidForName(pInfo->m_aName).c_str()) != nullptr)
+				continue;
+			vRows.push_back({pInfo->m_aName, -1, 3});
+		}
+		std::stable_sort(vRows.begin(), vRows.end(), [](const SRow &A, const SRow &B) { return A.m_Priority < B.m_Priority; });
+
+		if(vRows.empty())
+		{
+			TextRender()->TextColor(0.8f, 0.8f, 0.9f, 0.6f);
 			SLabelProperties Props;
 			Props.m_MaxWidth = Inner.w;
 			CUIRect Hint = Inner;
-			Hint.HSplitTop(60.0f, &Hint, nullptr);
-			Ui()->DoLabel(&Hint, "Пока никого нет. Отправь свой код другу и введи его код выше. Когда друг примет запрос, откроется чат.", 10.0f, TEXTALIGN_TL, Props);
+			Hint.HSplitTop(80.0f, &Hint, nullptr);
+			Ui()->DoLabel(&Hint, "В списке друзей DDNet пока никого нет. Добавь друзей на вкладке «Друзья», и они появятся здесь.", 10.5f, TEXTALIGN_TL, Props);
 			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			return;
 		}
+
+		static CScrollRegion s_Scroll;
+		CScrollRegionParams ScrollParams;
+		ScrollParams.m_ScrollbarThickness = 8.0f;
+		ScrollParams.m_ScrollbarMargin = 2.0f;
+		ScrollParams.m_ScrollUnit = 60.0f;
+		s_Scroll.Begin(&Inner, &ScrollParams);
+		static CButtonContainer s_aMain[300], s_aSecond[300];
+		for(int Row = 0; Row < (int)vRows.size() && Row < 300; Row++)
+		{
+			CUIRect Item;
+			Inner.HSplitTop(32.0f, &Item, &Inner);
+			Inner.HSplitTop(3.0f, nullptr, &Inner);
+			if(!s_Scroll.AddRect(Item))
+				continue;
+			const SRow &Entry = vRows[Row];
+			SFriend *pEntry = Entry.m_Index >= 0 ? &m_vFriends[Entry.m_Index] : nullptr;
+			Item.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.05f), IGraphics::CORNER_ALL, 8.0f);
+
+			// скин
+			CUIRect TeeRect, Content;
+			Item.VSplitLeft(32.0f, &TeeRect, &Content);
+			TeeRect.Margin(2.0f, &TeeRect);
+			char aSkin[64] = "";
+			bool Custom = false;
+			int Body = 0, Feet = 0;
+			if(pEntry != nullptr)
+			{
+				RefreshSkin(*pEntry);
+				str_copy(aSkin, pEntry->m_Skin.c_str());
+				Custom = pEntry->m_CustomColors;
+				Body = pEntry->m_ColorBody;
+				Feet = pEntry->m_ColorFeet;
+			}
+			else
+				GameClient()->m_Menus.FindFriendSkin(Entry.m_Name.c_str(), aSkin, sizeof(aSkin), &Custom, &Body, &Feet);
+			DrawTee(aSkin, Custom, Body, Feet, TeeRect);
+
+			const int State = pEntry ? pEntry->m_State : -1;
+			CUIRect NameRect = Content, Btn1, Btn2;
+			SLabelProperties Props;
+			Props.m_EllipsisAtEnd = true;
+			if(State == STATE_INCOMING)
+			{
+				NameRect.VSplitRight(66.0f, &NameRect, &Btn2);
+				NameRect.VSplitRight(76.0f, &NameRect, &Btn1);
+			}
+			else if(State == STATE_OUTGOING)
+				NameRect.VSplitRight(70.0f, &NameRect, &Btn1);
+			else if(State == -1)
+				NameRect.VSplitRight(84.0f, &NameRect, &Btn1);
+			Btn1.Margin(3.0f, &Btn1);
+			Btn2.Margin(3.0f, &Btn2);
+			NameRect.VMargin(4.0f, &NameRect);
+			Props.m_MaxWidth = NameRect.w;
+			char aName[96];
+			if(State == STATE_FRIEND && pEntry->m_Unread > 0)
+				str_format(aName, sizeof(aName), "%s (+%d)", Entry.m_Name.c_str(), pEntry->m_Unread);
+			else
+				str_copy(aName, Entry.m_Name.c_str());
+			Ui()->DoLabel(&NameRect, aName, 11.0f, TEXTALIGN_ML, Props);
+			if(State == STATE_OUTGOING || State == STATE_INCOMING)
+			{
+				CUIRect Sub = NameRect;
+				Sub.HSplitBottom(10.0f, nullptr, &Sub);
+			}
+
+			if(State == -1)
+			{
+				if(GameClient()->m_Menus.DoButton_Menu(&s_aMain[Row], "Создать ЛС", 0, &Btn1, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ButtonColor))
+					SendRequest(Entry.m_Name.c_str());
+			}
+			else if(State == STATE_OUTGOING)
+			{
+				if(GameClient()->m_Menus.DoButton_Menu(&s_aMain[Row], "Отменить", 0, &Btn1, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.7f, 0.2f, 0.35f, 0.55f)))
+				{
+					Remove(Entry.m_Index);
+					break;
+				}
+			}
+			else if(State == STATE_INCOMING)
+			{
+				if(GameClient()->m_Menus.DoButton_Menu(&s_aMain[Row], "Принять ЛС", 0, &Btn1, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.25f, 0.7f, 0.4f, 0.55f)))
+				{
+					Accept(*pEntry);
+					break;
+				}
+				if(GameClient()->m_Menus.DoButton_Menu(&s_aSecond[Row], "Отклонить", 0, &Btn2, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.8f, 0.2f, 0.3f, 0.55f)))
+				{
+					Remove(Entry.m_Index);
+					break;
+				}
+			}
+			else if(State == STATE_FRIEND)
+			{
+				if(Ui()->DoButtonLogic(&s_aMain[Row], 0, &Item, BUTTONFLAG_LEFT))
+				{
+					m_Selected = Entry.m_Index;
+					pEntry->m_Unread = 0;
+					pEntry->m_NextPoll = 0;
+					break;
+				}
+				if(Ui()->HotItem() == &s_aMain[Row])
+					Item.Draw(ColorRGBA(0.6f, 0.4f, 1.0f, 0.18f), IGraphics::CORNER_ALL, 8.0f);
+			}
+		}
+		s_Scroll.End();
 		return;
 	}
 

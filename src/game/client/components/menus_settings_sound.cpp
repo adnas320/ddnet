@@ -64,35 +64,35 @@ void CMenus::RenderSettingsSound(CUIRect MainView)
 	// volume slider
 	{
 		MainView.HSplitTop(5.0f, nullptr, &MainView);
-		MainView.HSplitTop(20.0f, &Button, &MainView);
-		Ui()->DoScrollbarOption(&g_Config.m_SndVolume, &g_Config.m_SndVolume, &Button, Localize("Sound volume"), 0, 100, &CUi::ms_LogarithmicScrollbarScale, 0u, "%");
+		MainView.HSplitTop(30.0f, &Button, &MainView);
+		DoWakeSlider(&g_Config.m_SndVolume, Button, Localize("Sound volume"));
 	}
 
 	// volume slider game sounds
 	{
 		MainView.HSplitTop(5.0f, nullptr, &MainView);
-		MainView.HSplitTop(20.0f, &Button, &MainView);
-		Ui()->DoScrollbarOption(&g_Config.m_SndGameVolume, &g_Config.m_SndGameVolume, &Button, Localize("Game sound volume"), 0, 100, &CUi::ms_LogarithmicScrollbarScale, 0u, "%");
+		MainView.HSplitTop(30.0f, &Button, &MainView);
+		DoWakeSlider(&g_Config.m_SndGameVolume, Button, Localize("Game sound volume"));
 	}
 
 	// volume slider gui sounds
 	{
 		MainView.HSplitTop(5.0f, nullptr, &MainView);
-		MainView.HSplitTop(20.0f, &Button, &MainView);
-		Ui()->DoScrollbarOption(&g_Config.m_SndChatVolume, &g_Config.m_SndChatVolume, &Button, Localize("Chat sound volume"), 0, 100, &CUi::ms_LogarithmicScrollbarScale, 0u, "%");
+		MainView.HSplitTop(30.0f, &Button, &MainView);
+		DoWakeSlider(&g_Config.m_SndChatVolume, Button, Localize("Chat sound volume"));
 	}
 
 	// volume slider map sounds
 	{
 		MainView.HSplitTop(5.0f, nullptr, &MainView);
-		MainView.HSplitTop(20.0f, &Button, &MainView);
-		Ui()->DoScrollbarOption(&g_Config.m_SndMapVolume, &g_Config.m_SndMapVolume, &Button, Localize("Map sound volume"), 0, 100, &CUi::ms_LogarithmicScrollbarScale, 0u, "%");
+		MainView.HSplitTop(30.0f, &Button, &MainView);
+		DoWakeSlider(&g_Config.m_SndMapVolume, Button, Localize("Map sound volume"));
 	}
 
 	// volume slider background music
 	{
 		MainView.HSplitTop(5.0f, nullptr, &MainView);
-		MainView.HSplitTop(20.0f, &Button, &MainView);
-		Ui()->DoScrollbarOption(&g_Config.m_SndBackgroundMusicVolume, &g_Config.m_SndBackgroundMusicVolume, &Button, Localize("Background music volume"), 0, 100, &CUi::ms_LogarithmicScrollbarScale, 0u, "%");
+		MainView.HSplitTop(30.0f, &Button, &MainView);
+		DoWakeSlider(&g_Config.m_SndBackgroundMusicVolume, Button, Localize("Background music volume"));
 	}
 }

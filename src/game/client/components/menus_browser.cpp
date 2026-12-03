@@ -2032,3 +2032,22 @@ void CMenus::UpdateCommunityCache(bool Force)
 		ServerBrowser()->CommunityCache().Update(Force);
 	}
 }
+
+bool CMenus::FindFriendSkin(const char *pName, char *pSkin, int SkinSize, bool *pCustom, int *pBody, int *pFeet) const
+{
+	for(const auto &vFriends : m_avFriends)
+	{
+		for(const CFriendItem &Friend : vFriends)
+		{
+			if(str_comp(Friend.Name(), pName) == 0 && Friend.Skin()[0] != '\0')
+			{
+				str_copy(pSkin, Friend.Skin(), SkinSize);
+				*pCustom = Friend.CustomSkinColors();
+				*pBody = Friend.CustomSkinColorBody();
+				*pFeet = Friend.CustomSkinColorFeet();
+				return true;
+			}
+		}
+	}
+	return false;
+}
