@@ -1655,6 +1655,7 @@ set(EXPECTED_DATA
   fonts/SourceHanSans.ttc
   fonts/index.json
   fonts/OFL-fonts.txt
+  fonts/Inter-ExtraBold.otf
   fonts/Pacifico-Regular.ttf
   fonts/PressStart2P-Regular.ttf
   fonts/RussoOne-Regular.ttf

@@ -95,7 +95,7 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 	GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_START);
 
 	// частицы на заднем фоне и название вместо логотипа
-	GameClient()->m_Menus.RenderParticles(*Ui()->Screen());
+	GameClient()->m_Menus.RenderScanner(*Ui()->Screen());
 	GameClient()->m_Menus.RenderGalaxyTitle(CUIRect(MainView.w / 2 - 190.0f, 50.0f, 380.0f, 110.0f));
 
 	const float Rounding = 10.0f;

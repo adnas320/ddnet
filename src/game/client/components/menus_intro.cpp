@@ -231,203 +231,249 @@ void CMenus::DrawSparkiGradient(const CUIRect &Rect, int Corners, float Rounding
 }
 
 // ---------------------------------------------------------------------------------------------
-// Частицы на фоне главного меню (перенос React Bits «Particles»): облако точек в 3D медленно
-// вращается и покачивается, курсор отталкивает частицы, клик пускает волну света.
+// Фон главного меню «Scanner» (перенос React Bits «Scanner»): тонкие линии-волны, по которым
+// пробегает светящийся скан; курсор раздвигает линии вокруг себя и подсвечивает их, клик пускает
+// кольцо света, при первом показе линии «включаются» сканом. Шейдер из оригинала посчитан на CPU
+// и нарисован линиями; плотность, волна, хвост, цвета и скан-линии CRT взяты из оригинала.
 // ---------------------------------------------------------------------------------------------
-void CMenus::RenderParticles(const CUIRect &Area)
+namespace {
+
+float ScSmoother(float x)
 {
-	struct SParticle
+	x = std::clamp(x, 0.0f, 1.0f);
+	return x * x * x * (x * (x * 6.0f - 15.0f) + 10.0f);
+}
+
+float ScSmoothstep(float a, float b, float x)
+{
+	const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+	return t * t * (3.0f - 2.0f * t);
+}
+
+float ScSignal(float x, float y, float t)
+{
+	float w = std::sin(x * 1.3f + t * 0.7f);
+	w += std::sin(y * 1.7f - t * 0.52f) * 0.8f;
+	w += std::sin((x + y) * 0.9f + t * 0.91f) * 0.6f;
+	w += std::sin((x - y) * 1.53f - t * 0.63f) * 0.42f;
+	return w * 0.35f;
+}
+
+float ScHash(float a, float b)
+{
+	const float v = std::sin(a * 127.1f + b * 311.7f) * 43758.5453f;
+	return v - std::floor(v);
+}
+
+} // namespace
+
+void CMenus::RenderScanner(const CUIRect &Area)
+{
+	struct SPing
 	{
-		vec3 m_Pos;
-		float m_aRandom[4];
-		ColorRGBA m_Color;
+		vec2 m_Uv;
+		float m_Age = -1.0f;
 	};
-	struct SBurst
-	{
-		vec2 m_Pos;
-		float m_Age;
-	};
-	static std::vector<SParticle> s_vParticles;
-	static std::vector<SBurst> s_vBursts;
-	static double s_Clock = 0.0, s_Spin = 0.0, s_Reveal = 0.0;
-	static vec2 s_Pointer(0.0f, 0.0f);
-	static float s_Active = 0.0f;
+	static SPing s_aPings[6];
+	static int s_PingIndex = 0;
+	static float s_Wave = 0.0f, s_Sweep = -0.39f, s_Intro = 0.0f, s_Presence = 0.0f, s_Clock = 0.0f;
+	static vec2 s_Mouse(0.0f, 0.0f);
 	static int64_t s_Last = 0;
 
-	const int Count = 220;
-	const float Spread = 10.0f;
-	const float Depth = 10.0f;
-	const float Camera = 20.0f;
-	const float Focal = 1.0f / std::tan(7.5f * pi / 180.0f);
-	const float BurstSeconds = 1.5f;
-	const float BurstSpeed = 300.0f;
-	const float BurstWidth = 27.0f;
-	const float HoverRadius = 100.0f;
-
-	if(s_vParticles.empty())
-	{
-		uint32_t State = 0x9e3779b9u;
-		const auto Next = [&State]() {
-			State ^= State << 13;
-			State ^= State >> 17;
-			State ^= State << 5;
-			return (State & 0xFFFFFF) / (float)0x1000000;
-		};
-		const ColorRGBA aPalette[4] = {ColorRGBA(0.86f, 0.76f, 1.0f, 1.0f), ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), ColorRGBA(0.66f, 0.46f, 1.0f, 1.0f), ColorRGBA(0.92f, 0.62f, 1.0f, 1.0f)};
-		for(int i = 0; i < Count; i++)
-		{
-			float x, y, z, Len;
-			do
-			{
-				x = Next() * 2.0f - 1.0f;
-				y = Next() * 2.0f - 1.0f;
-				z = Next() * 2.0f - 1.0f;
-				Len = x * x + y * y + z * z;
-			} while(Len > 1.0f || Len == 0.0f);
-			const float R = std::cbrt(Next());
-			SParticle P;
-			P.m_Pos = vec3(x * R, y * R, z * R);
-			for(float &Value : P.m_aRandom)
-				Value = Next();
-			P.m_Color = aPalette[(int)(Next() * 4.0f) % 4];
-			s_vParticles.push_back(P);
-		}
-	}
+	const float Scale = 1.5f, Frequency = 2.0f, Ripple = 0.22f, Density = 11.0f;
+	const float SweepWidth = 1.6f, Trail = 0.5f, Glow = 0.6f, Spread = 0.7f;
+	const float MouseRadius = 0.5f, MouseStrength = 0.7f;
+	const ColorRGBA Color1(0.34f, 0.16f, 1.0f, 1.0f), Color2(1.0f, 0.62f, 0.99f, 1.0f), Color3(1.0f, 1.0f, 1.0f, 1.0f);
 
 	const int64_t Now = time_get();
-	const float Dt = s_Last == 0 ? 1.0f / 60.0f : std::clamp((float)(Now - s_Last) / (float)time_freq(), 0.0005f, 0.05f);
+	const float Dt = s_Last == 0 ? 1.0f / 60.0f : std::clamp((float)(Now - s_Last) / (float)time_freq(), 0.0f, 0.05f);
 	s_Last = Now;
-	const float Pace = Dt * 0.12f;
-	s_Clock += Pace;
-	s_Spin += Pace * 0.6f;
-	s_Reveal = std::min(1.0, s_Reveal + Dt / 1.8f);
+	s_Clock += Dt;
+	s_Wave += Dt * 0.5f;
+	s_Sweep += Dt * 0.25f;
+	s_Intro = std::min(1.0f, s_Intro + Dt / 2.0f);
+
+	const float W = Area.w, H = Area.h;
+	const float Aspect = W / H;
+	const auto ToUv = [&](vec2 P) { return vec2(((P.x - Area.x) * 2.0f - W) / H, (H - (P.y - Area.y) * 2.0f) / H); };
+	const auto FromUv = [&](float Ux, float Uy) { return vec2(Area.x + (Ux * H + W) * 0.5f, Area.y + (H - Uy * H) * 0.5f); };
 
 	// курсор и клики
-	const vec2 Mouse = Ui()->MousePos();
-	const bool Inside = Area.Inside(Mouse);
-	if(s_Active < 0.001f && Inside)
-		s_Pointer = Mouse;
-	s_Pointer += (Mouse - s_Pointer) * (1.0f - std::exp(-Dt / 0.06f));
-	s_Active += ((Inside ? 1.0f : 0.0f) - s_Active) * (1.0f - std::exp(-Dt / 0.2f));
+	const vec2 MousePos = Ui()->MousePos();
+	const bool Inside = Area.Inside(MousePos);
+	const vec2 Target = ToUv(MousePos);
+	s_Mouse += (Target - s_Mouse) * (1.0f - std::exp(-Dt / 0.09f));
+	s_Presence += ((Inside ? 1.0f : 0.0f) - s_Presence) * (1.0f - std::exp(-Dt / 0.3f));
 	if(Inside && Ui()->MouseButtonClicked(0))
 	{
-		s_vBursts.push_back({Mouse, 0.0f});
-		if(s_vBursts.size() > 4)
-			s_vBursts.erase(s_vBursts.begin());
+		s_aPings[s_PingIndex].m_Uv = Target;
+		s_aPings[s_PingIndex].m_Age = 0.0f;
+		s_PingIndex = (s_PingIndex + 1) % 6;
 	}
-	for(SBurst &Burst : s_vBursts)
-		Burst.m_Age += Dt;
-	s_vBursts.erase(std::remove_if(s_vBursts.begin(), s_vBursts.end(), [&](const SBurst &B) { return B.m_Age >= BurstSeconds; }), s_vBursts.end());
+	for(SPing &Ping : s_aPings)
+	{
+		if(Ping.m_Age < 0.0f)
+			continue;
+		Ping.m_Age += Dt;
+		if(Ping.m_Age > 4.0f)
+			Ping.m_Age = -1.0f;
+	}
 
-	// вращение всего облака
-	const float Elapsed = (float)s_Clock * 1000.0f;
-	const float RX = std::sin(Elapsed * 0.0002f) * 0.1f, RY = std::cos(Elapsed * 0.0005f) * 0.15f, RZ = (float)s_Spin;
-	const float sx = std::sin(RX), cx = std::cos(RX), sy = std::sin(RY), cy = std::cos(RY), sz = std::sin(RZ), cz = std::cos(RZ);
-	const float M[9] = {
-		cy * cz + sy * sx * sz, cx * sz, -sy * cz + cy * sx * sz,
-		-cy * sz + sy * sx * cz, cx * cz, sy * sz + cy * sx * cz,
-		sy * cx, -sx, cy * cx};
+	const float PxToUnit = H / (float)std::max(1, Graphics()->ScreenHeight());
 
-	const float Aspect = Area.w / Area.h;
-	const float Reveal = (float)s_Reveal;
-	const float RevealEase = 1.0f - std::pow(1.0f - Reveal, 3.0f);
-	const float Time = (float)s_Clock;
+	// тёмная фиолетовая подложка: линии светятся на ней, как в оригинале
+	Area.Draw4(ColorRGBA(0.05f, 0.02f, 0.12f, 0.80f), ColorRGBA(0.03f, 0.01f, 0.08f, 0.84f), ColorRGBA(0.09f, 0.03f, 0.20f, 0.78f), ColorRGBA(0.04f, 0.01f, 0.10f, 0.82f), IGraphics::CORNER_NONE, 0.0f);
+
+	const vec2 Mp = s_Mouse / Scale;
+	const float Radius = std::max(MouseRadius / Scale, 0.01f);
+	const float MouseAxis = Mp.y + ScSignal(Mp.x * Frequency, Mp.y * Frequency, s_Wave) * Ripple;
+	const float Tail = 11.0f + (1.8f - 11.0f) * std::clamp(Trail, 0.0f, 1.0f);
+	const float IntroFront = (-1.6f + 3.2f * ScSmoother(s_Intro)) / Scale;
+	const float IntroLeft = 1.0f - s_Intro;
+
+	const int Samples = 80;
+	const int KMin = (int)std::floor((-1.0f / Scale - 0.45f) * Density);
+	const int KMax = (int)std::ceil((1.0f / Scale + 0.45f) * Density);
 
 	Graphics()->TextureClear();
 	Graphics()->BlendAdditive();
 	Graphics()->QuadsBegin();
-	for(const SParticle &P : s_vParticles)
+	for(int K = KMin; K <= KMax; K++)
 	{
-		const float *R = P.m_aRandom;
-		const vec3 Pos = P.m_Pos * Spread;
-		const vec3 PosD(Pos.x, Pos.y, Pos.z * Depth);
-		const vec3 Wobble(std::sin(Time * R[2] + 6.28f * R[3]) * (0.1f + 1.4f * R[0]), std::sin(Time * R[1] + 6.28f * R[0]) * (0.1f + 1.4f * R[3]), std::sin(Time * R[3] + 6.28f * R[1]) * (0.1f + 1.4f * R[2]));
-		const vec3 World(
-			M[0] * PosD.x + M[3] * PosD.y + M[6] * PosD.z + Wobble.x,
-			M[1] * PosD.x + M[4] * PosD.y + M[7] * PosD.z + Wobble.y,
-			M[2] * PosD.x + M[5] * PosD.y + M[8] * PosD.z + Wobble.z - (1.0f - RevealEase) * 70.0f);
-		const float Ahead = Camera - World.z;
-		if(Ahead < 0.1f || Ahead > 100.0f)
-			continue;
-		const float Dist = std::sqrt(World.x * World.x + World.y * World.y + Ahead * Ahead);
-		float X = Area.x + ((World.x * Focal / Aspect / Ahead) * 0.5f + 0.5f) * Area.w;
-		float Y = Area.y + ((-World.y * Focal / Ahead) * 0.5f + 0.5f) * Area.h;
+		const float C0 = K / Density;
+		const float Thread = 0.62f + 0.38f * ScHash((float)K, 3.7f);
+		// оригинал: u = fract(sweep - coord / sweepWidth); хвост за сканом и яркая «голова»
+		const float U = (s_Sweep - C0 / SweepWidth) - std::floor(s_Sweep - C0 / SweepWidth);
+		float Lead = ScSmoothstep(0.84f, 1.0f, U);
+		Lead *= Lead;
+		const float SweepV = std::max(std::exp(-U * Tail), Lead);
+		const float Head = std::max(std::exp(-U * 26.0f), Lead * Lead * Lead);
+		const float Reveal = 1.0f - ScSmoothstep(IntroFront - 0.05f, IntroFront + 0.3f, C0);
+		const float IntroHead = IntroLeft > 0.0001f ? std::exp(-std::abs(C0 - IntroFront) * 14.0f) * IntroLeft : 0.0f;
+		const float RevealF = s_Intro >= 0.9999f ? 1.0f : Reveal;
 
-		// курсор отталкивает частицы
-		if(s_Active > 0.001f)
+		vec2 Prev(0.0f, 0.0f);
+		float PrevLit = 0.0f, PrevHot = 0.0f;
+		for(int S = 0; S <= Samples; S++)
 		{
-			const vec2 Delta(X - s_Pointer.x, Y - s_Pointer.y);
-			const float Reach = length(Delta);
-			const float Falloff = std::exp(-(Delta.x * Delta.x + Delta.y * Delta.y) / (HoverRadius * HoverRadius)) * s_Active;
-			if(Reach > 0.001f)
+			const float Ux = -Aspect + 2.0f * Aspect * S / Samples;
+			const float Px = Ux / Scale;
+			// линия — это место, где coord == C0; ищем y итерациями
+			float Py = C0;
+			float Lens = 0.0f, PingLight = 0.0f, PingShift = 0.0f;
+			for(int Iter = 0; Iter < 3; Iter++)
 			{
-				X += Delta.x / Reach * HoverRadius * 0.5f * Falloff;
-				Y += Delta.y / Reach * HoverRadius * 0.5f * Falloff;
+				const float Sig = ScSignal(Px * Frequency, Py * Frequency, s_Wave);
+				const float Dx = Px - Mp.x, Dy = Py - Mp.y;
+				Lens = std::exp(-(Dx * Dx + Dy * Dy) / (Radius * Radius)) * s_Presence;
+				const float L = std::clamp(Lens * MouseStrength * 0.55f, 0.0f, 0.85f);
+				PingLight = 0.0f;
+				PingShift = 0.0f;
+				for(const SPing &Ping : s_aPings)
+				{
+					if(Ping.m_Age < 0.0f)
+						continue;
+					const float D = length(vec2(Ux, Py * Scale) - Ping.m_Uv);
+					const float R = Ping.m_Age * 1.1f;
+					const float Wd = 0.12f + Ping.m_Age * 0.1f;
+					const float Band = std::exp(-((D - R) * (D - R)) / (Wd * Wd));
+					const float Fade = std::exp(-Ping.m_Age * 0.9f) * ScSmoothstep(0.0f, 0.12f, Ping.m_Age);
+					PingShift += Band * Fade * 0.018f / Scale;
+					PingLight += Band * Fade;
+				}
+				const float Coord = (C0 - MouseAxis * L - PingShift * (1.0f - L)) / (1.0f - L);
+				Py = Coord - Sig * Ripple;
 			}
+			const vec2 P = FromUv(Ux, Py * Scale);
+			const float Lit = std::clamp(SweepV * 0.86f + Lens * MouseStrength * 0.7f + PingLight * 0.9f + IntroHead, 0.0f, 1.6f);
+			const float Hot = std::clamp(Head + IntroHead + PingLight * 0.35f, 0.0f, 1.0f);
+			if(S > 0)
+			{
+				const float ALit = (Lit + PrevLit) * 0.5f, AHot = (Hot + PrevHot) * 0.5f;
+				const float Base = 0.11f * RevealF;
+				const float Level = (Base + ALit * (1.0f - Base)) * Thread;
+				const float Mid = (Ux - Aspect / Samples) / Aspect;
+				const float Vx = ScSmoother((1.0f - std::abs(Mid)) / 0.6f);
+				const float Vy = ScSmoother((1.0f - std::abs((Py + 0.0f) * Scale)) / 0.6f);
+				const float Vignette = 1.0f + (Vx * Vy - 1.0f) * 0.3f;
+				const float Alpha = std::clamp(Level * Vignette, 0.0f, 1.0f);
+				if(Alpha > 0.004f)
+				{
+					const float T = ScSmoothstep(0.05f, 0.75f, ALit);
+					ColorRGBA Tone(Color1.r + (Color2.r - Color1.r) * T, Color1.g + (Color2.g - Color1.g) * T, Color1.b + (Color2.b - Color1.b) * T, 1.0f);
+					Tone.r += (Color3.r - Tone.r) * AHot;
+					Tone.g += (Color3.g - Tone.g) * AHot;
+					Tone.b += (Color3.b - Tone.b) * AHot;
+					const float WidthPx = 1.2f * (1.0f + ALit * 1.4f + AHot * 0.9f);
+					const float Half = std::max(WidthPx, 1.0f) * 0.5f * PxToUnit;
+					// цветная кайма по краям яркой линии (colorSpread)
+					if(ALit > 0.2f)
+					{
+						const float Fringe = Half * (1.0f + Spread * 0.9f * std::min(ALit, 1.0f));
+						Graphics()->SetColor(Color2.r, 0.35f, Color1.b, Alpha * 0.22f);
+						const IGraphics::CFreeformItem Fr(vec2(Prev.x, Prev.y - Fringe), vec2(P.x, P.y - Fringe), vec2(Prev.x, Prev.y + Fringe), vec2(P.x, P.y + Fringe));
+						Graphics()->QuadsDrawFreeform(&Fr, 1);
+					}
+					Graphics()->SetColor(Tone.r, Tone.g, Tone.b, Alpha);
+					const IGraphics::CFreeformItem Item(vec2(Prev.x, Prev.y - Half), vec2(P.x, P.y - Half), vec2(Prev.x, Prev.y + Half), vec2(P.x, P.y + Half));
+					Graphics()->QuadsDrawFreeform(&Item, 1);
+					// мягкое свечение вокруг подсвеченных линий
+					if(ALit > 0.12f)
+					{
+						const float GlowHalf = Half * (3.0f + Glow * 7.0f);
+						Graphics()->SetColor(Tone.r, Tone.g, Tone.b, Alpha * Glow * ALit * 0.16f);
+						const IGraphics::CFreeformItem Gl(vec2(Prev.x, Prev.y - GlowHalf), vec2(P.x, P.y - GlowHalf), vec2(Prev.x, Prev.y + GlowHalf), vec2(P.x, P.y + GlowHalf));
+						Graphics()->QuadsDrawFreeform(&Gl, 1);
+					}
+				}
+			}
+			Prev = P;
+			PrevLit = Lit;
+			PrevHot = Hot;
 		}
-		// волны от кликов
-		float Flash = 0.0f;
-		for(const SBurst &Burst : s_vBursts)
-		{
-			const float Progress = Burst.m_Age / BurstSeconds;
-			const vec2 Delta(X - Burst.m_Pos.x, Y - Burst.m_Pos.y);
-			const float Reach = length(Delta);
-			if(Reach < 0.001f)
-				continue;
-			const float Wave = std::exp(-std::pow((Reach - Progress * BurstSpeed) / BurstWidth, 2.0f));
-			const float Fade = (1.0f - Progress) * (1.0f - Progress);
-			const float Ramp = std::clamp(Reach / 18.0f, 0.0f, 1.0f);
-			X += Delta.x / Reach * Wave * Fade * 33.0f * Ramp;
-			Y += Delta.y / Reach * Wave * Fade * 33.0f * Ramp;
-			Flash += Wave * Fade;
-		}
-
-		const float Diameter = 120.0f * (1.0f + 1.0f * (R[0] - 0.5f)) / Dist * (1.0f + std::min(Flash, 1.0f) * 0.6f);
-		const float Radius = std::max(Diameter, 0.8f) * 0.5f;
-		const float Twinkle = 1.0f - 0.3f * 0.6f * (0.5f + 0.5f * std::sin(Time * (6.0f + R[1] * 14.0f) + R[3] * 40.0f));
-		const float Far = std::clamp((100.0f - Ahead) / 10.0f, 0.0f, 1.0f);
-		const float Edge = std::clamp((Ahead - 1.0f) / 3.0f, 0.0f, 1.0f);
-		const float Rev = std::clamp(Reveal * 1.6f - R[2] * 0.6f, 0.0f, 1.0f);
-		const float Alpha = std::min(1.0f, Twinkle * (1.0f + Flash * 1.4f)) * Far * Edge * Rev * Rev * 0.9f;
-		if(Alpha < 0.01f)
-			continue;
-		Graphics()->SetColor(P.m_Color.r, P.m_Color.g, P.m_Color.b, Alpha);
-		Graphics()->DrawCircle(X, Y, Radius, 10);
-		Graphics()->SetColor(P.m_Color.r, P.m_Color.g, P.m_Color.b, Alpha * 0.14f);
-		Graphics()->DrawCircle(X, Y, Radius * 2.6f + 1.5f, 14);
 	}
 	Graphics()->QuadsEnd();
 	Graphics()->BlendNormal();
+
+	// скан-линии как у старого монитора (scanlineIntensity 0.5)
+	Graphics()->TextureClear();
+	Graphics()->QuadsBegin();
+	Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.14f);
+	const float Step = 3.0f * PxToUnit;
+	for(float Y = Area.y; Y < Area.y + Area.h; Y += Step)
+	{
+		const IGraphics::CQuadItem Line(Area.x, Y, Area.w, 1.3f * PxToUnit);
+		Graphics()->QuadsDrawTL(&Line, 1);
+	}
+	Graphics()->QuadsEnd();
 }
 
 // ---------------------------------------------------------------------------------------------
-// Название «Galaxy Client» (перенос React Bits «StrokeText»): буквы рисуются по очереди слева направо,
-// затем заливка проходит волной, под буквами поднимается тень. При наведении мыши рисуется заново.
+// Название «Galaxy Client» (перенос React Bits «StrokeText»). Играет ОДИН раз за запуск: буквы
+// по очереди «рисуются» контуром слева направо (stagger 0.05 c, 1.6 c на букву), затем проходит
+// волна заливки (power2.inOut), под буквами поднимается тень. После этого заливка — тёмный
+// фиолетовый, который переливается чёрным, а контур остаётся светло-фиолетовым.
 // ---------------------------------------------------------------------------------------------
 void CMenus::RenderGalaxyTitle(const CUIRect &Area)
 {
 	static int64_t s_Start = 0;
-	static bool s_WasHover = false;
 	const int64_t Now = time_get();
 	if(s_Start == 0)
 		s_Start = Now;
-	float T = (float)(Now - s_Start) / (float)time_freq();
+	const float T = (float)(Now - s_Start) / (float)time_freq();
+	const float Clock = (float)(Now % (time_freq() * 3600)) / (float)time_freq();
 
-	const bool Hover = Area.Inside(Ui()->MousePos());
 	const float DrawDuration = 1.6f, FillDelay = 0.2f, Stagger = 0.05f;
 	const float FillDuration = std::max(0.4f, DrawDuration * 0.5f);
-	const float Total = DrawDuration + FillDelay + FillDuration + 14 * Stagger;
-	if(Hover && !s_WasHover && T > Total)
-		s_Start = Now, T = 0.0f; // hoverRedraw
-	s_WasHover = Hover;
 
 	const char *pText = "Galaxy Client";
 	const int Len = (int)str_length(pText);
-	const float FontSize = std::min(Area.h * 0.72f, Area.w / 6.2f);
-	TextRender()->SetPreferredFont("fonts/RussoOne-Regular.ttf");
+	const float FontSize = std::min(Area.h * 0.74f, Area.w / 6.0f);
+	TextRender()->SetPreferredFont("fonts/Inter-ExtraBold.otf");
 	const float TextW = TextRender()->TextWidth(FontSize, pText, -1, -1.0f);
 	const float X0 = Area.x + (Area.w - TextW) / 2.0f;
 	const float Y0 = Area.y + (Area.h - FontSize) / 2.0f;
+	const float ClipTop = Y0 - FontSize * 0.2f, ClipH = FontSize * 1.55f;
 
 	const auto EaseOut2 = [](float t) {
 		t = std::clamp(t, 0.0f, 1.0f);
@@ -438,33 +484,34 @@ void CMenus::RenderGalaxyTitle(const CUIRect &Area)
 		return t < 0.5f ? 2.0f * t * t : 1.0f - std::pow(-2.0f * t + 2.0f, 2.0f) / 2.0f;
 	};
 
-	const float FillT = (T - (DrawDuration + FillDelay)) / FillDuration;
-	const float Wipe = EaseInOut2(FillT);
+	const float Wipe = EaseInOut2((T - (DrawDuration + FillDelay)) / FillDuration);
 	const float Lift = FontSize * 0.06f * EaseOut2((T - (DrawDuration + FillDelay + FillDuration * 0.3f)) / (FillDuration * 1.4f));
+	const float WipeRight = X0 - 4.0f + (TextW + 8.0f) * Wipe;
 
 	const ColorRGBA Stroke(0.655f, 0.545f, 0.98f, 1.0f); // #A78BFA
-	const ColorRGBA Fill(0.96f, 0.93f, 1.0f, 1.0f);
 
-	// мягкое свечение под всем названием
+	// свечение вокруг букв: после рисования пульсирует
 	TextRender()->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.0f);
-	const float GlowAlpha = 0.10f * EaseOut2(T / 1.2f);
+	const float Pulse = 0.5f + 0.5f * std::sin(Clock * 1.6f);
+	const float GlowAlpha = EaseOut2(T / 1.2f) * (0.07f + 0.05f * Pulse * EaseOut2((T - 2.4f) / 0.8f));
 	TextRender()->TextColor(Stroke.r, Stroke.g, Stroke.b, GlowAlpha);
-	for(int Dx = -1; Dx <= 1; Dx += 2)
-		for(int Dy = -1; Dy <= 1; Dy += 2)
-			TextRender()->Text(X0 + Dx * 2.2f, Y0 + Dy * 2.2f, FontSize, pText, -1.0f);
+	for(int Dx = -1; Dx <= 1; Dx++)
+		for(int Dy = -1; Dy <= 1; Dy++)
+			if(Dx != 0 || Dy != 0)
+				TextRender()->Text(X0 + Dx * 2.6f, Y0 + Dy * 2.6f, FontSize, pText, -1.0f);
 
 	// тень, поднимающаяся при заливке
 	if(Lift > 0.01f)
 	{
-		CUIRect Clip(X0 - 4.0f, Y0 - 6.0f, (TextW + 8.0f) * Wipe, FontSize * 1.5f);
+		CUIRect Clip(X0 - 4.0f, ClipTop, WipeRight - (X0 - 4.0f), ClipH);
 		Ui()->ClipEnable(&Clip);
-		TextRender()->TextColor(Stroke.r, Stroke.g, Stroke.b, 0.5f);
+		TextRender()->TextColor(Stroke.r, Stroke.g, Stroke.b, 0.45f);
 		TextRender()->Text(X0 + Lift, Y0 + Lift, FontSize, pText, -1.0f);
 		Ui()->ClipDisable();
 	}
 
-	// «рисование»: у каждой буквы свой момент старта, контур проходит буквой слева направо
-	TextRender()->TextOutlineColor(Stroke.r, Stroke.g, Stroke.b, 0.9f);
+	// «рисование»: у каждой буквы свой старт, контур идёт слева направо
+	TextRender()->TextOutlineColor(Stroke.r, Stroke.g, Stroke.b, 0.95f);
 	TextRender()->TextColor(Stroke.r, Stroke.g, Stroke.b, 1.0f);
 	for(int i = 0; i < Len; i++)
 	{
@@ -475,20 +522,34 @@ void CMenus::RenderGalaxyTitle(const CUIRect &Area)
 		const float P = EaseOut2((T - i * Stagger) / DrawDuration);
 		if(P <= 0.0f)
 			continue;
-		CUIRect Clip(Cx - 3.0f, Y0 - 6.0f, (Cw + 6.0f) * P, FontSize * 1.5f);
+		CUIRect Clip(Cx - 3.0f, ClipTop, (Cw + 6.0f) * P, ClipH);
 		Ui()->ClipEnable(&Clip);
 		TextRender()->Text(X0, Y0, FontSize, pText, -1.0f);
 		Ui()->ClipDisable();
 	}
 
-	// заливка проходит волной слева направо; контур остаётся фиолетовым
+	// заливка: волна слева направо; цвет — тёмный фиолетовый, переливающийся чёрным (волна по буквам)
 	if(Wipe > 0.0f)
 	{
-		CUIRect Clip(X0 - 4.0f, Y0 - 6.0f, (TextW + 8.0f) * Wipe, FontSize * 1.5f);
-		Ui()->ClipEnable(&Clip);
-		TextRender()->TextColor(Fill);
-		TextRender()->Text(X0, Y0, FontSize, pText, -1.0f);
-		Ui()->ClipDisable();
+		for(int i = 0; i < Len; i++)
+		{
+			if(pText[i] == ' ')
+				continue;
+			const float Cx = X0 + TextRender()->TextWidth(FontSize, pText, i, -1.0f);
+			const float Cw = TextRender()->TextWidth(FontSize, pText + i, 1, -1.0f);
+			const float Left = Cx - 3.0f;
+			const float Right = std::min(Cx + Cw + 3.0f, WipeRight);
+			if(Right <= Left)
+				continue;
+			const float Shimmer = 0.5f + 0.5f * std::sin(Clock * 1.3f - i * 0.55f) * std::sin(Clock * 0.6f + i * 0.2f + 1.0f);
+			const float K = std::clamp(Shimmer, 0.0f, 1.0f);
+			// 0 -> почти чёрный, 1 -> тёмный насыщенный фиолетовый
+			TextRender()->TextColor(0.03f + 0.30f * K, 0.01f + 0.09f * K, 0.07f + 0.50f * K, 1.0f);
+			CUIRect Clip(Left, ClipTop, Right - Left, ClipH);
+			Ui()->ClipEnable(&Clip);
+			TextRender()->Text(X0, Y0, FontSize, pText, -1.0f);
+			Ui()->ClipDisable();
+		}
 	}
 
 	TextRender()->TextColor(TextRender()->DefaultTextColor());
@@ -497,37 +558,42 @@ void CMenus::RenderGalaxyTitle(const CUIRect &Area)
 }
 
 // ---------------------------------------------------------------------------------------------
-// Ползунок громкости (перенос React Bits «WakeSlider»): столбики, при движении ползунка по ним
-// пробегает волна — чем быстрее двигаешь, тем она выше, позади ползунка шире, чем впереди.
+// Ползунок громкости (перенос React Bits «WakeSlider»). Дорожка из столбиков; пружинная «голова»
+// догоняет значение, а скорость её движения поднимает по столбикам волну: чем быстрее тянешь,
+// тем волна выше, позади шире, чем впереди. Добавлено: градиент заполнения, свечение гребня,
+// подсветка дорожки при наведении, плашка со значением над ползунком при перетаскивании.
 // ---------------------------------------------------------------------------------------------
 void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 {
 	struct SWake
 	{
-		float m_Head = -1.0f; // позиция головы (0..1), пружина за значением
+		float m_Head = -1.0f; // позиция головы, % дорожки
 		float m_HeadVel = 0.0f;
 		float m_Speed = 0.0f; // сглаженная скорость, %/с
 		float m_SpeedVel = 0.0f;
-		float m_LastAmp = 0.0f;
+		float m_Hover = 0.0f;
+		float m_Drag = 0.0f;
 	};
 	static std::unordered_map<const void *, SWake> s_Wakes;
 	SWake &Wake = s_Wakes[pValue];
 
 	const int Min = 0, Max = 100;
-	const int Bars = 28;
+	const int Bars = 32;
 	const float Gap = 2.0f;
-	const float Rest = 0.22f;
+	const float Rest = 0.2f;
 	const float Sensitivity = 1.0f, Reach = 6.0f, Skew = 0.6f, Glide = 0.3f, Smoothing = 100.0f;
 	const float FullSpeed = 320.0f;
 
 	CUIRect Row = Rect, Label, Track, ValueRect;
-	Row.VSplitLeft(Row.w * 0.38f, &Label, &Row);
+	Row.VSplitLeft(Row.w * 0.36f, &Label, &Row);
 	Row.VSplitRight(40.0f, &Track, &ValueRect);
-	Track.VMargin(4.0f, &Track);
+	Track.VMargin(6.0f, &Track);
 	Ui()->DoLabel(&Label, pLabel, 11.0f, TEXTALIGN_ML);
 
-	// ввод: тянем мышью по дорожке
+	// ввод: клик и перетаскивание по дорожке
 	const void *pId = pValue;
+	CUIRect HitRect = Track;
+	HitRect.VMargin(-4.0f, &HitRect);
 	bool Dragging = false;
 	if(Ui()->CheckActiveItem(pId))
 	{
@@ -541,30 +607,32 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 		Ui()->SetActiveItem(pId);
 		Dragging = true;
 	}
-	if(Ui()->MouseHovered(&Track))
+	if(Ui()->MouseHovered(&HitRect))
 		Ui()->SetHotItem(pId);
 	if(Dragging)
 	{
 		const float Ratio = std::clamp((Ui()->MouseX() - Track.x) / Track.w, 0.0f, 1.0f);
 		*pValue = CUi::ms_LogarithmicScrollbarScale.ToAbsolute(Ratio, Min, Max);
 	}
+	const bool Active = Ui()->CheckActiveItem(pId);
+	const bool Hot = Ui()->HotItem() == pId;
 
-	const float Target = CUi::ms_LogarithmicScrollbarScale.ToRelative(*pValue, Min, Max) * 100.0f; // в процентах дорожки
+	const float Target = CUi::ms_LogarithmicScrollbarScale.ToRelative(*pValue, Min, Max) * 100.0f;
 	if(Wake.m_Head < 0.0f)
 		Wake.m_Head = Target;
 
-	// две пружины: голова за значением и скорость за скоростью головы
+	// пружины: голова за значением, скорость за скоростью головы
 	const float Dt = std::min(Client()->RenderFrameTime(), 0.05f);
 	const float W0 = 9.23f / Glide;
-	const float Acc = W0 * W0 * (Target - Wake.m_Head) - 2.0f * W0 * Wake.m_HeadVel;
-	Wake.m_HeadVel += Acc * Dt;
+	Wake.m_HeadVel += (W0 * W0 * (Target - Wake.m_Head) - 2.0f * W0 * Wake.m_HeadVel) * Dt;
 	Wake.m_Head += Wake.m_HeadVel * Dt;
 	const float Wv = 2000.0f / Smoothing;
-	const float SAcc = Wv * Wv * (Wake.m_HeadVel - Wake.m_Speed) - 2.5f * Wv * Wake.m_SpeedVel;
-	Wake.m_SpeedVel += SAcc * Dt;
+	Wake.m_SpeedVel += (Wv * Wv * (Wake.m_HeadVel - Wake.m_Speed) - 2.5f * Wv * Wake.m_SpeedVel) * Dt;
 	Wake.m_Speed += Wake.m_SpeedVel * Dt;
+	Wake.m_Hover += ((Hot || Active ? 1.0f : 0.0f) - Wake.m_Hover) * std::min(1.0f, Dt * 12.0f);
+	Wake.m_Drag += ((Active ? 1.0f : 0.0f) - Wake.m_Drag) * std::min(1.0f, Dt * 14.0f);
 
-	const float H = Wake.m_Head / 100.0f * (Bars - 1);
+	const float H = std::clamp(Wake.m_Head, 0.0f, 100.0f) / 100.0f * (Bars - 1);
 	const float Amp0 = std::clamp(std::abs(Wake.m_Speed) * Sensitivity / FullSpeed, 0.0f, 1.0f);
 	const float Amp = Amp0 * Amp0 * (3.0f - 2.0f * Amp0);
 	const float Dir = Wake.m_Speed < 0.0f ? -1.0f : 1.0f;
@@ -572,8 +640,21 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 	const float Behind = R * (1.0f + Skew), Ahead = R * (1.0f - 0.5f * Skew);
 	const int Lit = (int)std::round(H);
 
+	// подложка дорожки, чуть светлее при наведении
+	CUIRect Plate = Track;
+	Plate.Margin(-4.0f, &Plate);
+	Plate.Draw(ColorRGBA(0.20f, 0.08f, 0.40f, 0.10f + 0.16f * Wake.m_Hover), IGraphics::CORNER_ALL, 8.0f);
+
 	const float BarW = (Track.w - Gap * (Bars - 1)) / Bars;
-	const bool Active = Ui()->CheckActiveItem(pId);
+	struct SBar
+	{
+		CUIRect m_Rect;
+		float m_Lift;
+		bool m_On;
+		ColorRGBA m_Color;
+	};
+	std::vector<SBar> vBars;
+	vBars.reserve(Bars);
 	for(int i = 0; i < Bars; i++)
 	{
 		const float D = i - H;
@@ -584,25 +665,69 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 			const float Cs = std::cos(pi * D / (2.0f * Rr));
 			Lift = Amp * Cs * Cs;
 		}
-		const float Scale = Rest + Lift * (1.0f - Rest);
-		const float BarH = Track.h * Scale;
-		CUIRect Bar(Track.x + i * (BarW + Gap), Track.y + (Track.h - BarH) / 2.0f, BarW, BarH);
-		ColorRGBA Color = i <= Lit ? ColorRGBA(0.80f, 0.66f, 1.0f, Active ? 1.0f : 0.92f) : ColorRGBA(0.20f, 0.11f, 0.36f, 0.85f);
-		if(i <= Lit)
+		const float BarH = Track.h * (Rest + Lift * (1.0f - Rest));
+		SBar Bar;
+		Bar.m_Rect = CUIRect(Track.x + i * (BarW + Gap), Track.y + (Track.h - BarH) / 2.0f, BarW, BarH);
+		Bar.m_Lift = Lift;
+		Bar.m_On = i <= Lit;
+		if(Bar.m_On)
 		{
-			// гребень волны чуть светлее
-			Color.r += (1.0f - Color.r) * Lift * 0.8f;
-			Color.g += (1.0f - Color.g) * Lift * 0.8f;
-			Color.b += (1.0f - Color.b) * Lift * 0.3f;
+			// градиент вдоль дорожки: глубокий фиолетовый -> светлая сирень, гребень волны розовеет и светлеет
+			const float G = (float)i / (Bars - 1);
+			Bar.m_Color = ColorRGBA(0.50f + 0.36f * G, 0.28f + 0.46f * G, 0.95f + 0.05f * G, 0.92f + 0.08f * Wake.m_Hover);
+			Bar.m_Color.r += (1.0f - Bar.m_Color.r) * Lift * 0.7f;
+			Bar.m_Color.g += (0.85f - Bar.m_Color.g) * Lift * 0.6f;
+			Bar.m_Color.b += (1.0f - Bar.m_Color.b) * Lift * 0.4f;
+			if(i == Lit)
+			{
+				Bar.m_Color.r += (1.0f - Bar.m_Color.r) * 0.5f * Wake.m_Hover;
+				Bar.m_Color.g += (1.0f - Bar.m_Color.g) * 0.5f * Wake.m_Hover;
+				Bar.m_Color.b += (1.0f - Bar.m_Color.b) * 0.5f * Wake.m_Hover;
+			}
 		}
-		else if(Ui()->HotItem() == pId)
-			Color.a = 1.0f;
-		Bar.Draw(Color, IGraphics::CORNER_ALL, BarW * 0.5f);
+		else
+			Bar.m_Color = ColorRGBA(0.24f, 0.13f, 0.42f, 0.55f + 0.2f * Wake.m_Hover);
+		vBars.push_back(Bar);
+	}
+	for(const SBar &Bar : vBars)
+		Bar.m_Rect.Draw(Bar.m_Color, IGraphics::CORNER_ALL, BarW * 0.5f);
+
+	// свечение гребня волны (аддитивно)
+	if(Amp > 0.02f || Wake.m_Drag > 0.02f)
+	{
+		Graphics()->TextureClear();
+		Graphics()->BlendAdditive();
+		Graphics()->QuadsBegin();
+		for(const SBar &Bar : vBars)
+		{
+			const float GlowA = (Bar.m_On ? Bar.m_Lift * 0.30f : Bar.m_Lift * 0.10f) + (Bar.m_On && &Bar == &vBars[Lit] ? 0.25f * Wake.m_Drag : 0.0f);
+			if(GlowA < 0.01f)
+				continue;
+			Graphics()->SetColor(0.75f, 0.45f, 1.0f, GlowA);
+			const IGraphics::CQuadItem Item(Bar.m_Rect.x - 2.0f, Bar.m_Rect.y - 3.0f, Bar.m_Rect.w + 4.0f, Bar.m_Rect.h + 6.0f);
+			Graphics()->QuadsDrawTL(&Item, 1);
+		}
+		Graphics()->QuadsEnd();
+		Graphics()->BlendNormal();
+	}
+
+	// плашка со значением над ползунком, пока его тянешь
+	if(Wake.m_Drag > 0.02f)
+	{
+		const float HeadX = Track.x + Wake.m_Head / 100.0f * Track.w;
+		CUIRect Bubble(HeadX - 17.0f, Track.y - 17.0f - 3.0f * (1.0f - Wake.m_Drag), 34.0f, 15.0f);
+		Bubble.x = std::clamp(Bubble.x, Track.x - 6.0f, Track.x + Track.w - 28.0f);
+		Bubble.Draw(ColorRGBA(0.40f, 0.18f, 0.80f, 0.95f * Wake.m_Drag), IGraphics::CORNER_ALL, 6.0f);
+		char aBubble[16];
+		str_format(aBubble, sizeof(aBubble), "%d%%", *pValue);
+		TextRender()->TextColor(1.0f, 1.0f, 1.0f, Wake.m_Drag);
+		Ui()->DoLabel(&Bubble, aBubble, 10.0f, TEXTALIGN_MC);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
 	}
 
 	char aValue[16];
 	str_format(aValue, sizeof(aValue), "%d%%", *pValue);
-	TextRender()->TextColor(0.85f, 0.78f, 1.0f, 0.85f);
+	TextRender()->TextColor(0.85f + 0.15f * Wake.m_Hover, 0.78f + 0.2f * Wake.m_Hover, 1.0f, *pValue == 0 ? 0.5f : 0.9f);
 	Ui()->DoLabel(&ValueRect, aValue, 11.0f, TEXTALIGN_MR);
 	TextRender()->TextColor(TextRender()->DefaultTextColor());
 }
