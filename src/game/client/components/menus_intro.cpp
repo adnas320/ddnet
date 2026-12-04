@@ -45,29 +45,14 @@ void CMenus::DrawSparkiGradientIn(const CUIRect &Frame, const CUIRect &Rect, int
 	};
 	Rect.Draw4(Base(Rect.x, Rect.y), Base(Rect.x + Rect.w, Rect.y), Base(Rect.x, Rect.y + Rect.h), Base(Rect.x + Rect.w, Rect.y + Rect.h), Corners, Rounding);
 
-	// перелив: две медленные волны, бегущие по диагонали; рисуются полосами внутри панели
-	const auto Sheen = [&](float X, float Y) {
-		const float U = Frame.w > 0.0f ? (X - Frame.x) / Frame.w : 0.0f;
-		const float V = Frame.h > 0.0f ? (Y - Frame.y) / Frame.h : 0.0f;
-		const float W1 = 0.5f + 0.5f * std::sin((U * 1.0f - V * 0.9f) * 5.5f - T * 0.55f);
-		const float W2 = 0.5f + 0.5f * std::sin((U * 0.7f + V * 0.8f) * 8.0f + T * 0.4f);
-		const float K = std::pow(0.6f * W1 + 0.4f * W2, 1.6f);
-		return ColorRGBA(0.34f, 0.10f, 0.70f, 0.38f * K);
+	// перелив: четыре угла панели медленно меняют цвет между тёмным фиолетовым и чёрным.
+	// Один цельный четырёхугольник, поэтому никаких полос и швов
+	const auto Wave = [&](float Phase, float Speed) { return 0.5f + 0.5f * std::sin(T * Speed + Phase); };
+	const auto Corner = [&](float U, float V, float Phase, float Speed) {
+		const float K = std::pow(Wave(Phase + (U * 1.3f - V * 1.1f) * 2.4f, Speed), 1.5f);
+		return ColorRGBA(0.30f * K, 0.08f * K, 0.62f * K, 0.34f * K);
 	};
-	CUIRect Inner = Rect;
-	const float Inset = Rounding * 0.35f;
-	Inner.Margin(Inset, &Inner);
-	if(Inner.w > 4.0f && Inner.h > 4.0f)
-	{
-		const int Strips = 40;
-		const float Sw = Inner.w / Strips;
-		for(int i = 0; i < Strips; i++)
-		{
-			const float X0 = Inner.x + Sw * i, X1 = X0 + Sw + 0.4f;
-			CUIRect Strip(X0, Inner.y, X1 - X0, Inner.h);
-			Strip.Draw4(Sheen(X0, Inner.y), Sheen(X1, Inner.y), Sheen(X0, Inner.y + Inner.h), Sheen(X1, Inner.y + Inner.h), IGraphics::CORNER_NONE, 0.0f);
-		}
-	}
+	Rect.Draw4(Corner(0, 0, 0.0f, 0.45f), Corner(1, 0, 1.7f, 0.38f), Corner(0, 1, 3.4f, 0.5f), Corner(1, 1, 5.0f, 0.42f), Corners, Rounding);
 }
 
 // Неоновая обводка: тонкая линия и две «кометы» по замкнутому контуру. Контур задан вершинами (x, y, радиус скругления)
@@ -322,7 +307,7 @@ void CMenus::RenderScanner(const CUIRect &Area)
 	const float PxToUnit = H / (float)std::max(1, Graphics()->ScreenHeight());
 
 	// тёмная фиолетовая подложка: линии светятся на ней, как в оригинале
-	Area.Draw4(ColorRGBA(0.05f, 0.02f, 0.12f, 0.80f), ColorRGBA(0.03f, 0.01f, 0.08f, 0.84f), ColorRGBA(0.09f, 0.03f, 0.20f, 0.78f), ColorRGBA(0.04f, 0.01f, 0.10f, 0.82f), IGraphics::CORNER_NONE, 0.0f);
+	Area.Draw4(ColorRGBA(0.01f, 0.005f, 0.03f, 1.0f), ColorRGBA(0.0f, 0.0f, 0.015f, 1.0f), ColorRGBA(0.03f, 0.01f, 0.08f, 1.0f), ColorRGBA(0.01f, 0.005f, 0.04f, 1.0f), IGraphics::CORNER_NONE, 0.0f);
 
 	const vec2 Mp = s_Mouse / Scale;
 	const float Radius = std::max(MouseRadius / Scale, 0.01f);
@@ -449,11 +434,122 @@ void CMenus::RenderScanner(const CUIRect &Area)
 }
 
 // ---------------------------------------------------------------------------------------------
-// Название «Galaxy Client» (перенос React Bits «StrokeText»). Играет ОДИН раз за запуск: буквы
-// по очереди «рисуются» контуром слева направо (stagger 0.05 c, 1.6 c на букву), затем проходит
-// волна заливки (power2.inOut), под буквами поднимается тень. После этого заливка — тёмный
-// фиолетовый, который переливается чёрным, а контур остаётся светло-фиолетовым.
+// Название «Galaxy Client». Буквы нарисованы собственными векторными штрихами (а не шрифтом), поэтому
+// чёткие при любом размере. Играет ОДИН раз за запуск: штрихи букв по очереди «прорисовываются»
+// светло-фиолетовым контуром, затем толстеют и заполняются тёмным фиолетовым, который переливается
+// чёрным; вокруг мягко пульсирует свечение.
 // ---------------------------------------------------------------------------------------------
+namespace {
+
+struct SGlyph
+{
+	float m_Width;
+	std::vector<std::vector<vec2>> m_vStrokes; // точки в долях: x 0..m_Width, y 0..1 (вниз)
+};
+
+std::vector<vec2> GlyphArc(float Cx, float Cy, float Rx, float Ry, float FromDeg, float ToDeg)
+{
+	std::vector<vec2> vPoints;
+	const int Steps = 18;
+	for(int i = 0; i <= Steps; i++)
+	{
+		const float A = (FromDeg + (ToDeg - FromDeg) * i / Steps) * pi / 180.0f;
+		vPoints.emplace_back(Cx + Rx * std::cos(A), Cy + Ry * std::sin(A));
+	}
+	return vPoints;
+}
+
+SGlyph MakeGlyph(char Ch)
+{
+	SGlyph G;
+	G.m_Width = 0.7f;
+	switch(Ch)
+	{
+	case 'G':
+	{
+		std::vector<vec2> vArc = GlyphArc(0.37f, 0.5f, 0.33f, 0.5f, -40.0f, -330.0f);
+		vArc.emplace_back(0.70f, 0.52f);
+		vArc.emplace_back(0.42f, 0.52f);
+		G.m_vStrokes.push_back(vArc);
+		break;
+	}
+	case 'A':
+		G.m_vStrokes.push_back({vec2(0.0f, 1.0f), vec2(0.35f, 0.0f), vec2(0.7f, 1.0f)});
+		G.m_vStrokes.push_back({vec2(0.14f, 0.68f), vec2(0.56f, 0.68f)});
+		break;
+	case 'L':
+		G.m_vStrokes.push_back({vec2(0.04f, 0.0f), vec2(0.04f, 1.0f), vec2(0.64f, 1.0f)});
+		break;
+	case 'X':
+		G.m_vStrokes.push_back({vec2(0.0f, 0.0f), vec2(0.7f, 1.0f)});
+		G.m_vStrokes.push_back({vec2(0.7f, 0.0f), vec2(0.0f, 1.0f)});
+		break;
+	case 'Y':
+		G.m_vStrokes.push_back({vec2(0.0f, 0.0f), vec2(0.35f, 0.52f), vec2(0.7f, 0.0f)});
+		G.m_vStrokes.push_back({vec2(0.35f, 0.52f), vec2(0.35f, 1.0f)});
+		break;
+	case 'C':
+		G.m_vStrokes.push_back(GlyphArc(0.40f, 0.5f, 0.33f, 0.5f, -45.0f, -315.0f));
+		break;
+	case 'I':
+		G.m_Width = 0.0f;
+		G.m_vStrokes.push_back({vec2(0.0f, 0.0f), vec2(0.0f, 1.0f)});
+		break;
+	case 'E':
+		G.m_vStrokes.push_back({vec2(0.64f, 0.0f), vec2(0.04f, 0.0f), vec2(0.04f, 1.0f), vec2(0.64f, 1.0f)});
+		G.m_vStrokes.push_back({vec2(0.04f, 0.5f), vec2(0.5f, 0.5f)});
+		break;
+	case 'N':
+		G.m_vStrokes.push_back({vec2(0.04f, 1.0f), vec2(0.04f, 0.0f), vec2(0.66f, 1.0f), vec2(0.66f, 0.0f)});
+		break;
+	case 'T':
+		G.m_vStrokes.push_back({vec2(0.0f, 0.0f), vec2(0.7f, 0.0f)});
+		G.m_vStrokes.push_back({vec2(0.35f, 0.0f), vec2(0.35f, 1.0f)});
+		break;
+	default: // пробел
+		G.m_Width = 0.35f;
+		break;
+	}
+	return G;
+}
+
+float PolyLength(const std::vector<vec2> &vPoints)
+{
+	float L = 0.0f;
+	for(size_t i = 1; i < vPoints.size(); i++)
+		L += length(vPoints[i] - vPoints[i - 1]);
+	return L;
+}
+
+// рисует ломаную от начала на долю Frac длины; круглые стыки и концы. Вызывать внутри QuadsBegin.
+void DrawPoly(IGraphics *pG, const std::vector<vec2> &vPoints, float Frac, float Width)
+{
+	if(vPoints.size() < 2 || Frac <= 0.0f)
+		return;
+	const float Limit = PolyLength(vPoints) * std::min(Frac, 1.0f);
+	const float Half = Width * 0.5f;
+	float Acc = 0.0f;
+	pG->DrawCircle(vPoints[0].x, vPoints[0].y, Half, 12);
+	for(size_t i = 1; i < vPoints.size(); i++)
+	{
+		const vec2 A = vPoints[i - 1], B = vPoints[i];
+		const float SegLen = length(B - A);
+		if(SegLen < 0.0001f)
+			continue;
+		if(Acc >= Limit)
+			break;
+		const float T = std::min(1.0f, (Limit - Acc) / SegLen);
+		const vec2 End = A + (B - A) * T;
+		const vec2 N = vec2(-(B.y - A.y), B.x - A.x) / SegLen * Half;
+		const IGraphics::CFreeformItem Item(A + N, End + N, A - N, End - N);
+		pG->QuadsDrawFreeform(&Item, 1);
+		pG->DrawCircle(End.x, End.y, Half, 12);
+		Acc += SegLen;
+	}
+}
+
+} // namespace
+
 void CMenus::RenderGalaxyTitle(const CUIRect &Area)
 {
 	static int64_t s_Start = 0;
@@ -463,98 +559,105 @@ void CMenus::RenderGalaxyTitle(const CUIRect &Area)
 	const float T = (float)(Now - s_Start) / (float)time_freq();
 	const float Clock = (float)(Now % (time_freq() * 3600)) / (float)time_freq();
 
-	const float DrawDuration = 1.6f, FillDelay = 0.2f, Stagger = 0.05f;
-	const float FillDuration = std::max(0.4f, DrawDuration * 0.5f);
-
-	const char *pText = "Galaxy Client";
+	const char *pText = "GALAXY CLIENT";
 	const int Len = (int)str_length(pText);
-	const float FontSize = std::min(Area.h * 0.74f, Area.w / 6.0f);
-	TextRender()->SetPreferredFont("fonts/Inter-ExtraBold.otf");
-	const float TextW = TextRender()->TextWidth(FontSize, pText, -1, -1.0f);
-	const float X0 = Area.x + (Area.w - TextW) / 2.0f;
-	const float Y0 = Area.y + (Area.h - FontSize) / 2.0f;
-	const float ClipTop = Y0 - FontSize * 0.2f, ClipH = FontSize * 1.55f;
+	const float Spacing = 0.3f;
+
+	// раскладка в долях
+	std::vector<SGlyph> vGlyphs;
+	std::vector<float> vX;
+	float TotalW = 0.0f;
+	for(int i = 0; i < Len; i++)
+	{
+		vGlyphs.push_back(MakeGlyph(pText[i]));
+		vX.push_back(TotalW);
+		TotalW += vGlyphs.back().m_Width + Spacing;
+	}
+	TotalW -= Spacing;
+	const float Unit = std::min(Area.w / TotalW, Area.h * 0.62f);
+	const float X0 = Area.x + (Area.w - TotalW * Unit) / 2.0f;
+	const float Y0 = Area.y + (Area.h - Unit) / 2.0f;
 
 	const auto EaseOut2 = [](float t) {
 		t = std::clamp(t, 0.0f, 1.0f);
 		return 1.0f - (1.0f - t) * (1.0f - t);
 	};
-	const auto EaseInOut2 = [](float t) {
-		t = std::clamp(t, 0.0f, 1.0f);
-		return t < 0.5f ? 2.0f * t * t : 1.0f - std::pow(-2.0f * t + 2.0f, 2.0f) / 2.0f;
-	};
 
-	const float Wipe = EaseInOut2((T - (DrawDuration + FillDelay)) / FillDuration);
-	const float Lift = FontSize * 0.06f * EaseOut2((T - (DrawDuration + FillDelay + FillDuration * 0.3f)) / (FillDuration * 1.4f));
-	const float WipeRight = X0 - 4.0f + (TextW + 8.0f) * Wipe;
-
+	const float DrawDuration = 0.9f, Stagger = 0.11f;
+	const float FillStart = DrawDuration + Len * Stagger + 0.15f;
+	const float Thin = Unit * 0.055f;
+	const float Thick = Unit * 0.20f;
+	const float Outline = Unit * 0.05f;
 	const ColorRGBA Stroke(0.655f, 0.545f, 0.98f, 1.0f); // #A78BFA
 
-	// свечение вокруг букв: после рисования пульсирует
-	TextRender()->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.0f);
+	const float Grow = EaseOut2((T - FillStart) / 0.7f); // штрих утолщается до итоговой толщины
 	const float Pulse = 0.5f + 0.5f * std::sin(Clock * 1.6f);
-	const float GlowAlpha = EaseOut2(T / 1.2f) * (0.07f + 0.05f * Pulse * EaseOut2((T - 2.4f) / 0.8f));
-	TextRender()->TextColor(Stroke.r, Stroke.g, Stroke.b, GlowAlpha);
-	for(int Dx = -1; Dx <= 1; Dx++)
-		for(int Dy = -1; Dy <= 1; Dy++)
-			if(Dx != 0 || Dy != 0)
-				TextRender()->Text(X0 + Dx * 2.6f, Y0 + Dy * 2.6f, FontSize, pText, -1.0f);
 
-	// тень, поднимающаяся при заливке
-	if(Lift > 0.01f)
-	{
-		CUIRect Clip(X0 - 4.0f, ClipTop, WipeRight - (X0 - 4.0f), ClipH);
-		Ui()->ClipEnable(&Clip);
-		TextRender()->TextColor(Stroke.r, Stroke.g, Stroke.b, 0.45f);
-		TextRender()->Text(X0 + Lift, Y0 + Lift, FontSize, pText, -1.0f);
-		Ui()->ClipDisable();
-	}
+	// точки каждой буквы в экранных координатах
+	const auto Screen = [&](int Index, const std::vector<vec2> &vStroke) {
+		std::vector<vec2> vOut;
+		vOut.reserve(vStroke.size());
+		for(const vec2 &P : vStroke)
+			vOut.emplace_back(X0 + (vX[Index] + P.x) * Unit, Y0 + P.y * Unit);
+		return vOut;
+	};
 
-	// «рисование»: у каждой буквы свой старт, контур идёт слева направо
-	TextRender()->TextOutlineColor(Stroke.r, Stroke.g, Stroke.b, 0.95f);
-	TextRender()->TextColor(Stroke.r, Stroke.g, Stroke.b, 1.0f);
+	Graphics()->TextureClear();
+
+	// свечение (аддитивно): широкие бледные линии под буквами
+	Graphics()->BlendAdditive();
+	Graphics()->QuadsBegin();
 	for(int i = 0; i < Len; i++)
 	{
-		if(pText[i] == ' ')
-			continue;
-		const float Cx = X0 + TextRender()->TextWidth(FontSize, pText, i, -1.0f);
-		const float Cw = TextRender()->TextWidth(FontSize, pText + i, 1, -1.0f);
 		const float P = EaseOut2((T - i * Stagger) / DrawDuration);
 		if(P <= 0.0f)
 			continue;
-		CUIRect Clip(Cx - 3.0f, ClipTop, (Cw + 6.0f) * P, ClipH);
-		Ui()->ClipEnable(&Clip);
-		TextRender()->Text(X0, Y0, FontSize, pText, -1.0f);
-		Ui()->ClipDisable();
-	}
-
-	// заливка: волна слева направо; цвет — тёмный фиолетовый, переливающийся чёрным (волна по буквам)
-	if(Wipe > 0.0f)
-	{
-		for(int i = 0; i < Len; i++)
+		const float GlowA = (0.05f + 0.05f * Pulse * Grow) * std::min(1.0f, P + Grow);
+		for(const auto &vStroke : vGlyphs[i].m_vStrokes)
 		{
-			if(pText[i] == ' ')
-				continue;
-			const float Cx = X0 + TextRender()->TextWidth(FontSize, pText, i, -1.0f);
-			const float Cw = TextRender()->TextWidth(FontSize, pText + i, 1, -1.0f);
-			const float Left = Cx - 3.0f;
-			const float Right = std::min(Cx + Cw + 3.0f, WipeRight);
-			if(Right <= Left)
-				continue;
-			const float Shimmer = 0.5f + 0.5f * std::sin(Clock * 1.3f - i * 0.55f) * std::sin(Clock * 0.6f + i * 0.2f + 1.0f);
-			const float K = std::clamp(Shimmer, 0.0f, 1.0f);
-			// 0 -> почти чёрный, 1 -> тёмный насыщенный фиолетовый
-			TextRender()->TextColor(0.03f + 0.30f * K, 0.01f + 0.09f * K, 0.07f + 0.50f * K, 1.0f);
-			CUIRect Clip(Left, ClipTop, Right - Left, ClipH);
-			Ui()->ClipEnable(&Clip);
-			TextRender()->Text(X0, Y0, FontSize, pText, -1.0f);
-			Ui()->ClipDisable();
+			const std::vector<vec2> vPts = Screen(i, vStroke);
+			Graphics()->SetColor(Stroke.r, Stroke.g, Stroke.b, GlowA);
+			DrawPoly(Graphics(), vPts, P, Thin + (Thick - Thin) * Grow + Unit * 0.28f);
+			Graphics()->SetColor(Stroke.r, Stroke.g, Stroke.b, GlowA * 1.4f);
+			DrawPoly(Graphics(), vPts, P, Thin + (Thick - Thin) * Grow + Unit * 0.13f);
 		}
 	}
+	Graphics()->QuadsEnd();
+	Graphics()->BlendNormal();
 
-	TextRender()->TextColor(TextRender()->DefaultTextColor());
-	TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
-	TextRender()->SetPreferredFont("");
+	// контур (светло-фиолетовая линия) и заливка внутри (тёмный фиолетовый, переливающийся чёрным)
+	Graphics()->QuadsBegin();
+	for(int i = 0; i < Len; i++)
+	{
+		const float P = EaseOut2((T - i * Stagger) / DrawDuration);
+		if(P <= 0.0f)
+			continue;
+		const float Width = Thin + (Thick - Thin) * Grow;
+		for(const auto &vStroke : vGlyphs[i].m_vStrokes)
+		{
+			const std::vector<vec2> vPts = Screen(i, vStroke);
+			Graphics()->SetColor(Stroke.r, Stroke.g, Stroke.b, 1.0f);
+			DrawPoly(Graphics(), vPts, P, Width);
+		}
+	}
+	Graphics()->QuadsEnd();
+
+	if(Grow > 0.01f)
+	{
+		Graphics()->QuadsBegin();
+		for(int i = 0; i < Len; i++)
+		{
+			const float Shimmer = std::clamp(0.5f + 0.5f * std::sin(Clock * 1.3f - i * 0.55f) * std::sin(Clock * 0.6f + i * 0.2f + 1.0f), 0.0f, 1.0f);
+			const float Fade = EaseOut2((T - FillStart - i * 0.04f) / 0.5f);
+			if(Fade <= 0.0f)
+				continue;
+			// 0 -> почти чёрный, 1 -> тёмный насыщенный фиолетовый
+			Graphics()->SetColor(0.04f + 0.28f * Shimmer, 0.01f + 0.08f * Shimmer, 0.08f + 0.46f * Shimmer, Fade);
+			for(const auto &vStroke : vGlyphs[i].m_vStrokes)
+				DrawPoly(Graphics(), Screen(i, vStroke), 1.0f, std::max(0.0f, (Thin + (Thick - Thin) * Grow) - 2.0f * Outline * Grow));
+		}
+		Graphics()->QuadsEnd();
+	}
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -573,6 +676,8 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 		float m_SpeedVel = 0.0f;
 		float m_Hover = 0.0f;
 		float m_Drag = 0.0f;
+		float m_Mute = 0.0f; // 0..1, звук выключен полностью
+		float m_MuteTime = 0.0f;
 	};
 	static std::unordered_map<const void *, SWake> s_Wakes;
 	SWake &Wake = s_Wakes[pValue];
@@ -630,6 +735,8 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 	Wake.m_SpeedVel += (Wv * Wv * (Wake.m_HeadVel - Wake.m_Speed) - 2.5f * Wv * Wake.m_SpeedVel) * Dt;
 	Wake.m_Speed += Wake.m_SpeedVel * Dt;
 	Wake.m_Hover += ((Hot || Active ? 1.0f : 0.0f) - Wake.m_Hover) * std::min(1.0f, Dt * 12.0f);
+	Wake.m_Mute += ((*pValue == 0 ? 1.0f : 0.0f) - Wake.m_Mute) * std::min(1.0f, Dt * 9.0f);
+	Wake.m_MuteTime = *pValue == 0 ? Wake.m_MuteTime + Dt : 0.0f;
 	Wake.m_Drag += ((Active ? 1.0f : 0.0f) - Wake.m_Drag) * std::min(1.0f, Dt * 14.0f);
 
 	const float H = std::clamp(Wake.m_Head, 0.0f, 100.0f) / 100.0f * (Bars - 1);
@@ -643,7 +750,7 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 	// подложка дорожки, чуть светлее при наведении
 	CUIRect Plate = Track;
 	Plate.Margin(-4.0f, &Plate);
-	Plate.Draw(ColorRGBA(0.20f, 0.08f, 0.40f, 0.10f + 0.16f * Wake.m_Hover), IGraphics::CORNER_ALL, 8.0f);
+	Plate.Draw(ColorRGBA(0.20f, 0.08f, 0.40f, 0.10f + 0.16f * Wake.m_Hover), IGraphics::CORNER_NONE, 0.0f);
 
 	const float BarW = (Track.w - Gap * (Bars - 1)) / Bars;
 	struct SBar
@@ -665,7 +772,7 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 			const float Cs = std::cos(pi * D / (2.0f * Rr));
 			Lift = Amp * Cs * Cs;
 		}
-		const float BarH = Track.h * (Rest + Lift * (1.0f - Rest));
+		const float BarH = Track.h * (Rest + Lift * (1.0f - Rest)) * (1.0f - 0.35f * Wake.m_Mute);
 		SBar Bar;
 		Bar.m_Rect = CUIRect(Track.x + i * (BarW + Gap), Track.y + (Track.h - BarH) / 2.0f, BarW, BarH);
 		Bar.m_Lift = Lift;
@@ -686,11 +793,11 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 			}
 		}
 		else
-			Bar.m_Color = ColorRGBA(0.24f, 0.13f, 0.42f, 0.55f + 0.2f * Wake.m_Hover);
+			Bar.m_Color = ColorRGBA(0.24f + 0.32f * Wake.m_Mute, 0.13f - 0.02f * Wake.m_Mute, 0.42f - 0.24f * Wake.m_Mute, 0.55f + 0.2f * Wake.m_Hover);
 		vBars.push_back(Bar);
 	}
 	for(const SBar &Bar : vBars)
-		Bar.m_Rect.Draw(Bar.m_Color, IGraphics::CORNER_ALL, BarW * 0.5f);
+		Bar.m_Rect.Draw(Bar.m_Color, IGraphics::CORNER_NONE, 0.0f);
 
 	// свечение гребня волны (аддитивно)
 	if(Amp > 0.02f || Wake.m_Drag > 0.02f)
@@ -717,7 +824,7 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 		const float HeadX = Track.x + Wake.m_Head / 100.0f * Track.w;
 		CUIRect Bubble(HeadX - 17.0f, Track.y - 17.0f - 3.0f * (1.0f - Wake.m_Drag), 34.0f, 15.0f);
 		Bubble.x = std::clamp(Bubble.x, Track.x - 6.0f, Track.x + Track.w - 28.0f);
-		Bubble.Draw(ColorRGBA(0.40f, 0.18f, 0.80f, 0.95f * Wake.m_Drag), IGraphics::CORNER_ALL, 6.0f);
+		Bubble.Draw(ColorRGBA(0.40f, 0.18f, 0.80f, 0.95f * Wake.m_Drag), IGraphics::CORNER_NONE, 0.0f);
 		char aBubble[16];
 		str_format(aBubble, sizeof(aBubble), "%d%%", *pValue);
 		TextRender()->TextColor(1.0f, 1.0f, 1.0f, Wake.m_Drag);
@@ -725,9 +832,44 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 	}
 
+	// звук выключен полностью: красная линия «зачёркивает» дорожку, поверх появляется надпись
+	if(Wake.m_Mute > 0.02f)
+	{
+		const float Draw = std::clamp(Wake.m_MuteTime / 0.45f, 0.0f, 1.0f);
+		const float Eased = 1.0f - (1.0f - Draw) * (1.0f - Draw);
+		const float Pulse = 0.5f + 0.5f * std::sin(Wake.m_MuteTime * 3.2f);
+		const vec2 A(Track.x - 2.0f, Track.y + Track.h + 1.0f), B(Track.x + (Track.w + 4.0f) * Eased, Track.y + Track.h + 1.0f - (Track.h + 2.0f) * Eased);
+		const vec2 D = B - A;
+		const float L = length(D);
+		if(L > 1.0f)
+		{
+			const vec2 N = vec2(-D.y, D.x) / L;
+			Graphics()->TextureClear();
+			Graphics()->BlendAdditive();
+			Graphics()->QuadsBegin();
+			for(int Layer = 0; Layer < 2; Layer++)
+			{
+				const float Half = Layer == 0 ? 4.5f : 1.4f;
+				Graphics()->SetColor(1.0f, Layer == 0 ? 0.15f : 0.35f, 0.25f, (Layer == 0 ? 0.16f : 0.9f) * Wake.m_Mute * (0.8f + 0.2f * Pulse));
+				const IGraphics::CFreeformItem Item(A + N * Half, B + N * Half, A - N * Half, B - N * Half);
+				Graphics()->QuadsDrawFreeform(&Item, 1);
+			}
+			Graphics()->QuadsEnd();
+			Graphics()->BlendNormal();
+		}
+		CUIRect Tag(Track.x + Track.w * 0.5f - 52.0f, Track.y + Track.h * 0.5f - 7.0f, 104.0f, 14.0f);
+		Tag.Draw(ColorRGBA(0.12f, 0.02f, 0.05f, 0.85f * Wake.m_Mute * Eased), IGraphics::CORNER_NONE, 0.0f);
+		TextRender()->TextColor(1.0f, 0.45f + 0.15f * Pulse, 0.5f, Wake.m_Mute * Eased);
+		Ui()->DoLabel(&Tag, "ЗВУК ВЫКЛЮЧЕН", 9.5f, TEXTALIGN_MC);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+	}
+
 	char aValue[16];
-	str_format(aValue, sizeof(aValue), "%d%%", *pValue);
-	TextRender()->TextColor(0.85f + 0.15f * Wake.m_Hover, 0.78f + 0.2f * Wake.m_Hover, 1.0f, *pValue == 0 ? 0.5f : 0.9f);
+	if(*pValue == 0)
+		str_copy(aValue, "Выкл");
+	else
+		str_format(aValue, sizeof(aValue), "%d%%", *pValue);
+	TextRender()->TextColor(0.85f + 0.15f * Wake.m_Hover + 0.15f * Wake.m_Mute, (0.78f + 0.2f * Wake.m_Hover) * (1.0f - 0.55f * Wake.m_Mute), (1.0f - 0.5f * Wake.m_Mute), 0.9f);
 	Ui()->DoLabel(&ValueRect, aValue, 11.0f, TEXTALIGN_MR);
 	TextRender()->TextColor(TextRender()->DefaultTextColor());
 }

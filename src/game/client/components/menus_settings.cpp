@@ -27,16 +27,9 @@ void CMenus::RenderSettings(CUIRect MainView)
 	// render background
 	CUIRect Button, TabBar, RestartBar;
 	MainView.VSplitRight(120.0f, &MainView, &TabBar);
-	// одна цельная панель: содержимое + верхний блок правой колонки; сами вкладки справа без подложки
-	{
-		CUIRect Top, Rest = TabBar;
-		Rest.HSplitTop(50.0f, &Top, &Rest);
-		CUIRect Frame = MainView;
-		Frame.w += TabBar.w;
-		DrawSparkiGradientIn(Frame, MainView, IGraphics::CORNER_B, 10.0f);
-		DrawSparkiGradientIn(Frame, Top, IGraphics::CORNER_BR, 10.0f);
-		DrawSparkiBorderSettings(MainView, Top, 10.0f);
-	}
+	// панель только под содержимым; сами вкладки справа без подложки
+	DrawSparkiGradient(MainView, IGraphics::CORNER_B, 10.0f);
+	DrawSparkiBorder(MainView, IGraphics::CORNER_B, 10.0f);
 	MainView.Margin(20.0f, &MainView);
 
 	const bool NeedRestart = m_NeedRestartGraphics || m_NeedRestartSound || m_NeedRestartUpdate;

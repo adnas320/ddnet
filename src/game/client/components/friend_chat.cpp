@@ -643,7 +643,7 @@ void CFriendChat::RenderBubble(const CUIRect &Row, const SMessage &Msg, float *p
 		const float MaxText = Width * 0.72f - Pad * 2.0f;
 		const STextBoundingBox Box = TextRender()->TextBoundingBox(FontSize, Msg.m_Text.c_str(), -1, MaxText);
 		BubbleW = std::min(MaxText, Box.m_W) + Pad * 2.0f;
-		BubbleH = Box.m_H + Pad * 2.0f;
+		BubbleH = std::max(Box.m_H, FontSize) + FontSize * 0.35f + Pad * 2.0f;
 	}
 	char aTime[16];
 	{
