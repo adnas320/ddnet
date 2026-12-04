@@ -552,6 +552,8 @@ void DrawPoly(IGraphics *pG, const std::vector<vec2> &vPoints, float Frac, float
 
 void CMenus::RenderGalaxyTitle(const CUIRect &Area)
 {
+	// Шрифт Audiowide (SIL OFL). Анимация проигрывается один раз за запуск: надпись «проявляется» слева направо
+	// светлым неоновым контуром, затем внутри разгорается тёмно-фиолетовая заливка, переливающаяся чёрным.
 	static int64_t s_Start = 0;
 	const int64_t Now = time_get();
 	if(s_Start == 0)
@@ -559,105 +561,63 @@ void CMenus::RenderGalaxyTitle(const CUIRect &Area)
 	const float T = (float)(Now - s_Start) / (float)time_freq();
 	const float Clock = (float)(Now % (time_freq() * 3600)) / (float)time_freq();
 
+	TextRender()->SetPreferredFont("fonts/Audiowide-Regular.ttf");
+
 	const char *pText = "GALAXY CLIENT";
-	const int Len = (int)str_length(pText);
-	const float Spacing = 0.3f;
-
-	// раскладка в долях
-	std::vector<SGlyph> vGlyphs;
-	std::vector<float> vX;
-	float TotalW = 0.0f;
-	for(int i = 0; i < Len; i++)
+	float Size = Area.h * 0.55f;
+	float W = TextRender()->TextWidth(Size, pText, -1, -1.0f);
+	if(W > Area.w)
 	{
-		vGlyphs.push_back(MakeGlyph(pText[i]));
-		vX.push_back(TotalW);
-		TotalW += vGlyphs.back().m_Width + Spacing;
+		Size *= Area.w / W;
+		W = Area.w;
 	}
-	TotalW -= Spacing;
-	const float Unit = std::min(Area.w / TotalW, Area.h * 0.62f);
-	const float X0 = Area.x + (Area.w - TotalW * Unit) / 2.0f;
-	const float Y0 = Area.y + (Area.h - Unit) / 2.0f;
+	const float X = Area.x + (Area.w - W) / 2.0f;
+	const float Y = Area.y + (Area.h - Size) / 2.0f;
 
-	const auto EaseOut2 = [](float t) {
+	const auto Ease = [](float t) {
 		t = std::clamp(t, 0.0f, 1.0f);
-		return 1.0f - (1.0f - t) * (1.0f - t);
+		return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
 	};
-
-	const float DrawDuration = 0.9f, Stagger = 0.11f;
-	const float FillStart = DrawDuration + Len * Stagger + 0.15f;
-	const float Thin = Unit * 0.055f;
-	const float Thick = Unit * 0.20f;
-	const float Outline = Unit * 0.05f;
-	const ColorRGBA Stroke(0.655f, 0.545f, 0.98f, 1.0f); // #A78BFA
-
-	const float Grow = EaseOut2((T - FillStart) / 0.7f); // штрих утолщается до итоговой толщины
+	const float Reveal = Ease(T / 1.3f);
+	const float Fill = Ease((T - 1.1f) / 0.9f);
 	const float Pulse = 0.5f + 0.5f * std::sin(Clock * 1.6f);
+	const float Shimmer = 0.5f + 0.5f * std::sin(Clock * 1.3f);
 
-	// точки каждой буквы в экранных координатах
-	const auto Screen = [&](int Index, const std::vector<vec2> &vStroke) {
-		std::vector<vec2> vOut;
-		vOut.reserve(vStroke.size());
-		for(const vec2 &P : vStroke)
-			vOut.emplace_back(X0 + (vX[Index] + P.x) * Unit, Y0 + P.y * Unit);
-		return vOut;
+	const auto Put = [&](float Dx, float Dy, ColorRGBA Color) {
+		TextRender()->TextColor(Color);
+		TextRender()->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.0f);
+		TextRender()->Text(X + Dx, Y + Dy, Size, pText, -1.0f);
 	};
 
-	Graphics()->TextureClear();
+	// проявление слева направо
+	const float WipeX = X - 8.0f + (W + 16.0f) * Reveal;
+	Ui()->ClipEnable(&Area);
+	CUIRect Clip(Area.x, Area.y, std::max(0.0f, WipeX - Area.x), Area.h);
+	Ui()->ClipEnable(&Clip);
 
-	// свечение (аддитивно): широкие бледные линии под буквами
-	Graphics()->BlendAdditive();
-	Graphics()->QuadsBegin();
-	for(int i = 0; i < Len; i++)
+	// мягкое свечение
+	const float Glow = (0.10f + 0.06f * Pulse) * (0.4f + 0.6f * Fill);
+	for(int i = 0; i < 12; i++)
 	{
-		const float P = EaseOut2((T - i * Stagger) / DrawDuration);
-		if(P <= 0.0f)
-			continue;
-		const float GlowA = (0.05f + 0.05f * Pulse * Grow) * std::min(1.0f, P + Grow);
-		for(const auto &vStroke : vGlyphs[i].m_vStrokes)
-		{
-			const std::vector<vec2> vPts = Screen(i, vStroke);
-			Graphics()->SetColor(Stroke.r, Stroke.g, Stroke.b, GlowA);
-			DrawPoly(Graphics(), vPts, P, Thin + (Thick - Thin) * Grow + Unit * 0.28f);
-			Graphics()->SetColor(Stroke.r, Stroke.g, Stroke.b, GlowA * 1.4f);
-			DrawPoly(Graphics(), vPts, P, Thin + (Thick - Thin) * Grow + Unit * 0.13f);
-		}
+		const float A = i * pi / 6.0f;
+		Put(std::cos(A) * Size * 0.09f, std::sin(A) * Size * 0.09f, ColorRGBA(0.55f, 0.30f, 1.0f, Glow));
 	}
-	Graphics()->QuadsEnd();
-	Graphics()->BlendNormal();
+	// чёткий светлый контур (8 направлений)
+	const float O = std::max(1.0f, Size * 0.045f);
+	for(int i = 0; i < 16; i++)
+	{
+		const float A = i * pi / 8.0f;
+		Put(std::cos(A) * O, std::sin(A) * O, ColorRGBA(0.655f, 0.545f, 0.98f, 1.0f));
+	}
+	// заливка: тёмный фиолетовый, переливающийся чёрным
+	const float K = Shimmer;
+	Put(0.0f, 0.0f, ColorRGBA(0.02f + 0.30f * K * Fill, 0.005f + 0.07f * K * Fill, 0.05f + 0.45f * K * Fill, 1.0f));
 
-	// контур (светло-фиолетовая линия) и заливка внутри (тёмный фиолетовый, переливающийся чёрным)
-	Graphics()->QuadsBegin();
-	for(int i = 0; i < Len; i++)
-	{
-		const float P = EaseOut2((T - i * Stagger) / DrawDuration);
-		if(P <= 0.0f)
-			continue;
-		const float Width = Thin + (Thick - Thin) * Grow;
-		for(const auto &vStroke : vGlyphs[i].m_vStrokes)
-		{
-			const std::vector<vec2> vPts = Screen(i, vStroke);
-			Graphics()->SetColor(Stroke.r, Stroke.g, Stroke.b, 1.0f);
-			DrawPoly(Graphics(), vPts, P, Width);
-		}
-	}
-	Graphics()->QuadsEnd();
-
-	if(Grow > 0.01f)
-	{
-		Graphics()->QuadsBegin();
-		for(int i = 0; i < Len; i++)
-		{
-			const float Shimmer = std::clamp(0.5f + 0.5f * std::sin(Clock * 1.3f - i * 0.55f) * std::sin(Clock * 0.6f + i * 0.2f + 1.0f), 0.0f, 1.0f);
-			const float Fade = EaseOut2((T - FillStart - i * 0.04f) / 0.5f);
-			if(Fade <= 0.0f)
-				continue;
-			// 0 -> почти чёрный, 1 -> тёмный насыщенный фиолетовый
-			Graphics()->SetColor(0.04f + 0.28f * Shimmer, 0.01f + 0.08f * Shimmer, 0.08f + 0.46f * Shimmer, Fade);
-			for(const auto &vStroke : vGlyphs[i].m_vStrokes)
-				DrawPoly(Graphics(), Screen(i, vStroke), 1.0f, std::max(0.0f, (Thin + (Thick - Thin) * Grow) - 2.0f * Outline * Grow));
-		}
-		Graphics()->QuadsEnd();
-	}
+	Ui()->ClipDisable();
+	Ui()->ClipDisable();
+	TextRender()->SetPreferredFont("");
+	TextRender()->TextColor(TextRender()->DefaultTextColor());
+	TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -676,8 +636,6 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 		float m_SpeedVel = 0.0f;
 		float m_Hover = 0.0f;
 		float m_Drag = 0.0f;
-		float m_Mute = 0.0f; // 0..1, звук выключен полностью
-		float m_MuteTime = 0.0f;
 	};
 	static std::unordered_map<const void *, SWake> s_Wakes;
 	SWake &Wake = s_Wakes[pValue];
@@ -735,8 +693,6 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 	Wake.m_SpeedVel += (Wv * Wv * (Wake.m_HeadVel - Wake.m_Speed) - 2.5f * Wv * Wake.m_SpeedVel) * Dt;
 	Wake.m_Speed += Wake.m_SpeedVel * Dt;
 	Wake.m_Hover += ((Hot || Active ? 1.0f : 0.0f) - Wake.m_Hover) * std::min(1.0f, Dt * 12.0f);
-	Wake.m_Mute += ((*pValue == 0 ? 1.0f : 0.0f) - Wake.m_Mute) * std::min(1.0f, Dt * 9.0f);
-	Wake.m_MuteTime = *pValue == 0 ? Wake.m_MuteTime + Dt : 0.0f;
 	Wake.m_Drag += ((Active ? 1.0f : 0.0f) - Wake.m_Drag) * std::min(1.0f, Dt * 14.0f);
 
 	const float H = std::clamp(Wake.m_Head, 0.0f, 100.0f) / 100.0f * (Bars - 1);
@@ -772,7 +728,7 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 			const float Cs = std::cos(pi * D / (2.0f * Rr));
 			Lift = Amp * Cs * Cs;
 		}
-		const float BarH = Track.h * (Rest + Lift * (1.0f - Rest)) * (1.0f - 0.35f * Wake.m_Mute);
+		const float BarH = Track.h * (Rest + Lift * (1.0f - Rest));
 		SBar Bar;
 		Bar.m_Rect = CUIRect(Track.x + i * (BarW + Gap), Track.y + (Track.h - BarH) / 2.0f, BarW, BarH);
 		Bar.m_Lift = Lift;
@@ -793,7 +749,7 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 			}
 		}
 		else
-			Bar.m_Color = ColorRGBA(0.24f + 0.32f * Wake.m_Mute, 0.13f - 0.02f * Wake.m_Mute, 0.42f - 0.24f * Wake.m_Mute, 0.55f + 0.2f * Wake.m_Hover);
+			Bar.m_Color = ColorRGBA(0.24f, 0.13f, 0.42f, 0.55f + 0.2f * Wake.m_Hover);
 		vBars.push_back(Bar);
 	}
 	for(const SBar &Bar : vBars)
@@ -832,44 +788,9 @@ void CMenus::DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel)
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 	}
 
-	// звук выключен полностью: красная линия «зачёркивает» дорожку, поверх появляется надпись
-	if(Wake.m_Mute > 0.02f)
-	{
-		const float Draw = std::clamp(Wake.m_MuteTime / 0.45f, 0.0f, 1.0f);
-		const float Eased = 1.0f - (1.0f - Draw) * (1.0f - Draw);
-		const float Pulse = 0.5f + 0.5f * std::sin(Wake.m_MuteTime * 3.2f);
-		const vec2 A(Track.x - 2.0f, Track.y + Track.h + 1.0f), B(Track.x + (Track.w + 4.0f) * Eased, Track.y + Track.h + 1.0f - (Track.h + 2.0f) * Eased);
-		const vec2 D = B - A;
-		const float L = length(D);
-		if(L > 1.0f)
-		{
-			const vec2 N = vec2(-D.y, D.x) / L;
-			Graphics()->TextureClear();
-			Graphics()->BlendAdditive();
-			Graphics()->QuadsBegin();
-			for(int Layer = 0; Layer < 2; Layer++)
-			{
-				const float Half = Layer == 0 ? 4.5f : 1.4f;
-				Graphics()->SetColor(1.0f, Layer == 0 ? 0.15f : 0.35f, 0.25f, (Layer == 0 ? 0.16f : 0.9f) * Wake.m_Mute * (0.8f + 0.2f * Pulse));
-				const IGraphics::CFreeformItem Item(A + N * Half, B + N * Half, A - N * Half, B - N * Half);
-				Graphics()->QuadsDrawFreeform(&Item, 1);
-			}
-			Graphics()->QuadsEnd();
-			Graphics()->BlendNormal();
-		}
-		CUIRect Tag(Track.x + Track.w * 0.5f - 52.0f, Track.y + Track.h * 0.5f - 7.0f, 104.0f, 14.0f);
-		Tag.Draw(ColorRGBA(0.12f, 0.02f, 0.05f, 0.85f * Wake.m_Mute * Eased), IGraphics::CORNER_NONE, 0.0f);
-		TextRender()->TextColor(1.0f, 0.45f + 0.15f * Pulse, 0.5f, Wake.m_Mute * Eased);
-		Ui()->DoLabel(&Tag, "ЗВУК ВЫКЛЮЧЕН", 9.5f, TEXTALIGN_MC);
-		TextRender()->TextColor(TextRender()->DefaultTextColor());
-	}
-
 	char aValue[16];
-	if(*pValue == 0)
-		str_copy(aValue, "Выкл");
-	else
-		str_format(aValue, sizeof(aValue), "%d%%", *pValue);
-	TextRender()->TextColor(0.85f + 0.15f * Wake.m_Hover + 0.15f * Wake.m_Mute, (0.78f + 0.2f * Wake.m_Hover) * (1.0f - 0.55f * Wake.m_Mute), (1.0f - 0.5f * Wake.m_Mute), 0.9f);
+	str_format(aValue, sizeof(aValue), "%d%%", *pValue);
+	TextRender()->TextColor(0.85f + 0.15f * Wake.m_Hover, 0.78f + 0.2f * Wake.m_Hover, 1.0f, 0.9f);
 	Ui()->DoLabel(&ValueRect, aValue, 11.0f, TEXTALIGN_MR);
 	TextRender()->TextColor(TextRender()->DefaultTextColor());
 }

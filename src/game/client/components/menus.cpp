@@ -738,12 +738,7 @@ void CMenus::RenderLoadingDirect(const char *pCaption, const char *pContent, std
 		// the menu background is not loaded yet.
 		return;
 	}
-	if(g_Config.m_ClMenuPurple)
-		RenderPurpleBackground();
-	else if(!GameClient()->m_MenuBackground.Render())
-	{
-		RenderBackground();
-	}
+	RenderScanner(*Ui()->Screen());
 
 	m_LoadingState.m_LastRender = Now;
 
@@ -1052,12 +1047,7 @@ void CMenus::Render()
 	}
 	else
 	{
-		if(g_Config.m_ClMenuPurple)
-			RenderPurpleBackground();
-		else if(!GameClient()->m_MenuBackground.Render())
-		{
-			RenderBackground();
-		}
+		RenderScanner(*Ui()->Screen());
 		ms_ColorTabbarInactive = ms_ColorTabbarInactiveOutgame;
 		ms_ColorTabbarActive = ms_ColorTabbarActiveOutgame;
 		ms_ColorTabbarHover = ms_ColorTabbarHoverOutgame;

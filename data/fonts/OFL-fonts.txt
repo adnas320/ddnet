@@ -94,3 +94,4 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
 Inter-ExtraBold.otf: Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter), licensed under the SIL Open Font License, Version 1.1 (same license text as above).
+Audiowide-Regular.ttf: Copyright 2012 The Audiowide Project Authors (https://github.com/google/fonts/tree/main/ofl/audiowide), licensed under the SIL Open Font License, Version 1.1 (same license text as above).
