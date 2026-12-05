@@ -22,8 +22,8 @@ class CTranslator : public CComponent
 		std::string m_Target;
 		int m_Team = 0;
 		bool m_Say = false; // send the translation to the chat instead of showing it
-		int m_Service = 0; // 0 = Google, 1 = MyMemory, 2 = Lingva
-		int m_Attempt = 0;
+		int m_Service = 0; // index in the service table
+		int m_Tried = 0;
 		std::shared_ptr<IHttpRequest> m_pRequest;
 	};
 	std::deque<SJob> m_Queue;
@@ -31,6 +31,7 @@ class CTranslator : public CComponent
 	std::map<std::string, std::string> m_Cache;
 	float m_NextStart = 0.0f;
 	int m_Failures = 0;
+	int m_Preferred = 0; // last working service
 
 	void Start(SJob &Job);
 	bool Parse(SJob &Job, std::string &Result, std::string &Detected) const;

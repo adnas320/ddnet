@@ -11,10 +11,9 @@
 
 #include <algorithm>
 
-static const int MAX_ACTIVE = 2;
+static const int MAX_ACTIVE = 3;
 static const size_t MAX_QUEUE = 24;
 static const size_t MAX_CACHE = 400;
-static const int NUM_SERVICES = 3;
 
 static bool HasLetters(const char *pStr)
 {
@@ -67,6 +66,7 @@ void CTranslator::Translate(const char *pText, const char *pTarget, bool Say, co
 	Job.m_Target = pTarget[0] ? pTarget : "ru";
 	Job.m_Say = Say;
 	Job.m_Name = pName;
+	Job.m_Service = m_Preferred;
 
 	// the same text was already translated: show it at once
 	const auto It = m_Cache.find(Job.m_Target + "|" + Job.m_Text);
@@ -80,29 +80,113 @@ void CTranslator::Translate(const char *pText, const char *pTarget, bool Say, co
 	m_Queue.push_back(std::move(Job));
 }
 
+namespace {
+enum EKind
+{
+	KIND_GTX, // Google: [[["перевод","оригинал"],...],null,"язык"]
+	KIND_CHROMEEX, // Google (расширение Chrome): {"sentences":[{"trans":..}],"src":"en"} или [["перевод","en"]]
+	KIND_MYMEMORY,
+	KIND_LINGVA, // {"translation":..}
+	KIND_SIMPLY, // {"translated-text":..}
+	KIND_LIBRE, // POST json -> {"translatedText":..}
+};
+struct SService
+{
+	EKind m_Kind;
+	const char *m_pHost;
+};
+// Много независимых сервисов: если один не отвечает, берётся следующий.
+const SService gs_aServices[] = {
+	{KIND_GTX, "translate.googleapis.com"},
+	{KIND_CHROMEEX, "clients5.google.com"},
+	{KIND_GTX, "translate.google.com"},
+	{KIND_GTX, "translate.google.com.ua"},
+	{KIND_GTX, "translate.google.ru"},
+	{KIND_MYMEMORY, "api.mymemory.translated.net"},
+	{KIND_LINGVA, "lingva.ml"},
+	{KIND_LINGVA, "lingva.thedaviddelta.com"},
+	{KIND_LINGVA, "translate.plausibility.cloud"},
+	{KIND_LINGVA, "lingva.garudalinux.org"},
+	{KIND_LINGVA, "lingva.lunar.icu"},
+	{KIND_SIMPLY, "simplytranslate.org"},
+	{KIND_SIMPLY, "simplytranslate.pussthecat.org"},
+	{KIND_SIMPLY, "st.tokhmi.xyz"},
+	{KIND_LIBRE, "lt.vern.cc"},
+	{KIND_LIBRE, "translate.terraprint.co"},
+	{KIND_LIBRE, "libretranslate.de"},
+};
+} // namespace
+static const int NUM_SERVICES_TOTAL = (int)(sizeof(gs_aServices) / sizeof(gs_aServices[0]));
+
+static void JsonEscape(const char *pIn, char *pOut, size_t Size)
+{
+	size_t o = 0;
+	for(; *pIn && o + 8 < Size; pIn++)
+	{
+		const unsigned char c = *pIn;
+		if(c == '"' || c == '\\')
+		{
+			pOut[o++] = '\\';
+			pOut[o++] = c;
+		}
+		else if(c == '\n' || c == '\r' || c == '\t')
+			pOut[o++] = ' ';
+		else if(c < 0x20)
+			continue;
+		else
+			pOut[o++] = c;
+	}
+	pOut[o] = '\0';
+}
+
 void CTranslator::Start(SJob &Job)
 {
+	const SService &Service = gs_aServices[Job.m_Service % NUM_SERVICES_TOTAL];
 	char aEscaped[2048];
 	EscapeUrl(aEscaped, Job.m_Text.c_str());
 	char aLang[32];
 	EscapeUrl(aLang, Job.m_Target.c_str());
-	char aUrl[2600];
-	if(Job.m_Service == 0)
-		str_format(aUrl, sizeof(aUrl), "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=%s&dt=t&q=%s", aLang, aEscaped);
-	else if(Job.m_Service == 1)
+	char aUrl[2700];
+	switch(Service.m_Kind)
+	{
+	case KIND_GTX:
+		str_format(aUrl, sizeof(aUrl), "https://%s/translate_a/single?client=gtx&sl=auto&tl=%s&dt=t&q=%s", Service.m_pHost, aLang, aEscaped);
+		break;
+	case KIND_CHROMEEX:
+		str_format(aUrl, sizeof(aUrl), "https://%s/translate_a/t?client=dict-chrome-ex&sl=auto&tl=%s&q=%s", Service.m_pHost, aLang, aEscaped);
+		break;
+	case KIND_MYMEMORY:
 	{
 		char aPair[64];
 		str_format(aPair, sizeof(aPair), "Autodetect|%s", Job.m_Target.c_str());
 		char aPairEscaped[128];
 		EscapeUrl(aPairEscaped, aPair);
-		str_format(aUrl, sizeof(aUrl), "https://api.mymemory.translated.net/get?q=%s&langpair=%s", aEscaped, aPairEscaped);
+		str_format(aUrl, sizeof(aUrl), "https://%s/get?q=%s&langpair=%s", Service.m_pHost, aEscaped, aPairEscaped);
+		break;
+	}
+	case KIND_LINGVA:
+		str_format(aUrl, sizeof(aUrl), "https://%s/api/v1/auto/%s/%s", Service.m_pHost, aLang, aEscaped);
+		break;
+	case KIND_SIMPLY:
+		str_format(aUrl, sizeof(aUrl), "https://%s/api/translate/?engine=google&from=auto&to=%s&text=%s", Service.m_pHost, aLang, aEscaped);
+		break;
+	case KIND_LIBRE:
+		str_format(aUrl, sizeof(aUrl), "https://%s/translate", Service.m_pHost);
+		break;
+	}
+
+	if(Service.m_Kind == KIND_LIBRE)
+	{
+		char aText[2048];
+		JsonEscape(Job.m_Text.c_str(), aText, sizeof(aText));
+		char aJson[2400];
+		str_format(aJson, sizeof(aJson), "{\"q\":\"%s\",\"source\":\"auto\",\"target\":\"%s\",\"format\":\"text\"}", aText, Job.m_Target.c_str());
+		Job.m_pRequest = HttpPostJson(aUrl, aJson);
 	}
 	else
-		str_format(aUrl, sizeof(aUrl), "https://lingva.ml/api/v1/auto/%s/%s", aLang, aEscaped);
-
-	Job.m_pRequest = HttpGet(aUrl);
+		Job.m_pRequest = HttpGet(aUrl);
 	Job.m_pRequest->WriteToMemory();
-	Job.m_pRequest->Timeout(CTimeout{4000, 8000, 0, 0});
+	Job.m_pRequest->Timeout(CTimeout{3500, 6000, 0, 0});
 	Job.m_pRequest->MaxResponseSize(256 * 1024);
 	Job.m_pRequest->LogProgress(HTTPLOG::NONE);
 	Http()->Run(Job.m_pRequest);
@@ -116,9 +200,9 @@ bool CTranslator::Parse(SJob &Job, std::string &Result, std::string &Detected) c
 	bool Ok = false;
 	Result.clear();
 	Detected.clear();
-	if(Job.m_Service == 0)
+	switch(gs_aServices[Job.m_Service % NUM_SERVICES_TOTAL].m_Kind)
 	{
-		// [[["translated","original",...],...],null,"detected language"]
+	case KIND_GTX:
 		if(pRoot->type == json_array && pRoot->u.array.length > 0 && (*pRoot)[0].type == json_array)
 		{
 			const json_value &Parts = (*pRoot)[0];
@@ -132,9 +216,33 @@ bool CTranslator::Parse(SJob &Job, std::string &Result, std::string &Detected) c
 				Detected = (*pRoot)[2].u.string.ptr;
 			Ok = !Result.empty();
 		}
-	}
-	else if(Job.m_Service == 1)
-	{
+		break;
+	case KIND_CHROMEEX:
+		if(pRoot->type == json_object)
+		{
+			const json_value &Sentences = (*pRoot)["sentences"];
+			if(Sentences.type == json_array)
+				for(unsigned i = 0; i < Sentences.u.array.length; i++)
+					if(Sentences[i].type == json_object && Sentences[i]["trans"].type == json_string)
+						Result += Sentences[i]["trans"].u.string.ptr;
+			if((*pRoot)["src"].type == json_string)
+				Detected = (*pRoot)["src"].u.string.ptr;
+		}
+		else if(pRoot->type == json_array && pRoot->u.array.length > 0)
+		{
+			const json_value &First = (*pRoot)[0];
+			if(First.type == json_string)
+				Result = First.u.string.ptr;
+			else if(First.type == json_array && First.u.array.length > 0 && First[0].type == json_string)
+			{
+				Result = First[0].u.string.ptr;
+				if(First.u.array.length > 1 && First[1].type == json_string)
+					Detected = First[1].u.string.ptr;
+			}
+		}
+		Ok = !Result.empty();
+		break;
+	case KIND_MYMEMORY:
 		if(pRoot->type == json_object)
 		{
 			const json_value &Data = (*pRoot)["responseData"];
@@ -144,14 +252,30 @@ bool CTranslator::Parse(SJob &Job, std::string &Result, std::string &Detected) c
 				Ok = !Result.empty() && str_find_nocase(Result.c_str(), "MYMEMORY WARNING") == nullptr && str_find_nocase(Result.c_str(), "INVALID") == nullptr;
 			}
 		}
-	}
-	else
-	{
+		break;
+	case KIND_LINGVA:
 		if(pRoot->type == json_object && (*pRoot)["translation"].type == json_string)
 		{
 			Result = (*pRoot)["translation"].u.string.ptr;
 			Ok = !Result.empty();
 		}
+		break;
+	case KIND_SIMPLY:
+		if(pRoot->type == json_object && (*pRoot)["translated-text"].type == json_string)
+		{
+			Result = (*pRoot)["translated-text"].u.string.ptr;
+			if((*pRoot)["source_language"].type == json_string)
+				Detected = (*pRoot)["source_language"].u.string.ptr;
+			Ok = !Result.empty();
+		}
+		break;
+	case KIND_LIBRE:
+		if(pRoot->type == json_object && (*pRoot)["translatedText"].type == json_string)
+		{
+			Result = (*pRoot)["translatedText"].u.string.ptr;
+			Ok = !Result.empty();
+		}
+		break;
 	}
 	json_value_free(pRoot);
 	return Ok;
@@ -193,6 +317,7 @@ void CTranslator::OnRender()
 		if(Ok)
 		{
 			m_Failures = 0;
+			m_Preferred = Job.m_Service % NUM_SERVICES_TOTAL;
 			if(m_Cache.size() >= MAX_CACHE)
 				m_Cache.clear();
 			m_Cache[Job.m_Target + "|" + Job.m_Text] = Result;
@@ -206,13 +331,9 @@ void CTranslator::OnRender()
 
 		// the service failed: try the next one, wait a bit more each time
 		Job.m_pRequest = nullptr;
-		Job.m_Service++;
-		if(Job.m_Service >= NUM_SERVICES)
-		{
-			Job.m_Service = 0;
-			Job.m_Attempt++;
-		}
-		if(Job.m_Attempt < 2)
+		Job.m_Service = (Job.m_Service + 1) % NUM_SERVICES_TOTAL;
+		Job.m_Tried++;
+		if(Job.m_Tried < NUM_SERVICES_TOTAL * 2)
 		{
 			m_Failures++;
 			m_Queue.push_front(std::move(Job));
@@ -224,7 +345,7 @@ void CTranslator::OnRender()
 			GameClient()->m_Chat.m_SkipTranslate = false;
 		}
 		m_vActive.erase(m_vActive.begin() + i);
-		m_NextStart = Now + std::min(0.4f * m_Failures, 3.0f);
+		m_NextStart = Now + std::min(0.05f * m_Failures, 0.5f);
 	}
 
 	while(!m_Queue.empty() && (int)m_vActive.size() < MAX_ACTIVE && Now >= m_NextStart)
