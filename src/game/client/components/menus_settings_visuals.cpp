@@ -7,6 +7,7 @@
 #include <engine/textrender.h>
 
 #include <game/client/ui.h>
+#include <game/client/ui_scrollregion.h>
 
 // Все тексты на этой странице намеренно только на русском (без Localize).
 
@@ -21,6 +22,14 @@ const float ROW_SPACING = 5.0f;
 
 void CMenus::RenderSettingsVisuals(CUIRect MainView)
 {
+	// вкладку можно листать колёсиком или ползунком справа
+	static CScrollRegion s_Scroll;
+	CScrollRegionParams ScrollParams;
+	ScrollParams.m_ScrollbarThickness = 8.0f;
+	ScrollParams.m_ScrollbarMargin = 2.0f;
+	ScrollParams.m_ScrollUnit = 60.0f;
+	s_Scroll.Begin(&MainView, &ScrollParams);
+
 	// три колонки карточек, разделы идут друг под другом
 	CUIRect Left, Middle, Right, Rest;
 	MainView.VSplitLeft((MainView.w - 20.0f) / 3.0f, &Left, &Rest);
@@ -95,6 +104,18 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	DoToggle(Card, g_Config.m_ClVisualsCursorTrail, "Белый след курсора", true);
 
 	// средняя колонка
+	Card = BeginCard(Middle, "Ещё 10 эффектов", 10);
+	DoToggle(Card, g_Config.m_ClVisualsTeeRing, "Кольцо вокруг тишки");
+	DoToggle(Card, g_Config.m_ClVisualsCursorRing, "Кольцо у прицела");
+	DoToggle(Card, g_Config.m_ClVisualsAimLine, "Пунктир к прицелу");
+	DoToggle(Card, g_Config.m_ClVisualsStars, "Мерцающие звёзды");
+	DoToggle(Card, g_Config.m_ClVisualsRain, "Дождь");
+	DoToggle(Card, g_Config.m_ClVisualsBars, "Кино-полосы сверху и снизу");
+	DoToggle(Card, g_Config.m_ClVisualsDarkVignette, "Тёмная виньетка");
+	DoToggle(Card, g_Config.m_ClVisualsTint, "Фиолетовый оттенок экрана");
+	DoToggle(Card, g_Config.m_ClVisualsGrid, "Сетка блоков");
+	DoToggle(Card, g_Config.m_ClVisualsClock, "Часы на экране", true);
+
 	Card = BeginCard(Middle, "Эффекты тишки", 5);
 	DoToggle(Card, g_Config.m_ClVisualsAura, "Аура цвета скина");
 	DoToggle(Card, g_Config.m_ClVisualsTrail, "Радужный след");
@@ -167,4 +188,9 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		CUIRect Row = NextRow(Card, true);
 		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsNameSpeed, &g_Config.m_ClVisualsNameSpeed, &Row, "Скорость", 1, 10, &CUi::ms_LinearScrollbarScale, 0u, "");
 	}
+
+	const float Bottom = std::max(Left.y, std::max(Middle.y, Right.y));
+	s_Scroll.AddRect(CUIRect(MainView.x, MainView.y, MainView.w, Bottom - MainView.y));
+	s_Scroll.End();
+
 }

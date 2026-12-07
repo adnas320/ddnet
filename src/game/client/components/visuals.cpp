@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 
 namespace {
 
@@ -880,6 +881,173 @@ void CVisuals::RenderSpeedFx(float DeltaTime, double Time)
 	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
+// Десять простых эффектов: кольца, прицельный пунктир, звёзды, дождь, кино-полосы, виньетка, оттенок, сетка, часы.
+void CVisuals::RenderExtraFx(double Time)
+{
+	const bool TeeRing = g_Config.m_ClVisualsTeeRing, CursorRing = g_Config.m_ClVisualsCursorRing, AimLine = g_Config.m_ClVisualsAimLine;
+	const bool Stars = g_Config.m_ClVisualsStars, Rain = g_Config.m_ClVisualsRain, Bars = g_Config.m_ClVisualsBars;
+	const bool Dark = g_Config.m_ClVisualsDarkVignette, Tint = g_Config.m_ClVisualsTint, Grid = g_Config.m_ClVisualsGrid, Clock = g_Config.m_ClVisualsClock;
+	if(!TeeRing && !CursorRing && !AimLine && !Stars && !Rain && !Bars && !Dark && !Tint && !Grid && !Clock)
+		return;
+
+	const auto &Snap = GameClient()->m_Snap;
+	const bool HaveTee = Snap.m_LocalClientId >= 0 && Snap.m_pLocalCharacter && !Snap.m_SpecInfo.m_Active;
+	const vec2 TeePos = HaveTee ? GameClient()->m_aClients[Snap.m_LocalClientId].m_RenderPos : vec2(0.0f, 0.0f);
+	const vec2 Target = GameClient()->m_Controls.m_aTargetPos[g_Config.m_ClDummy];
+
+	const CScreenRect View = Graphics()->GetScreen();
+	const vec2 Size = View.Size();
+	const float L = View.m_TopLeft.x, T = View.m_TopLeft.y, R = View.m_BottomRight.x, B = View.m_BottomRight.y;
+	const auto Frac = [](float v) { return v - std::floor(v); };
+
+	const auto Ring = [&](vec2 Center, float Radius, float Thick, ColorRGBA Color) {
+		Graphics()->SetColor(Color);
+		const int Segs = 40;
+		for(int i = 0; i < Segs; i++)
+		{
+			const float A0 = i * 2.0f * pi / Segs, A1 = (i + 1) * 2.0f * pi / Segs;
+			const vec2 D0(std::cos(A0), std::sin(A0)), D1(std::cos(A1), std::sin(A1));
+			const IGraphics::CFreeformItem Item(Center + D0 * (Radius + Thick), Center + D1 * (Radius + Thick), Center + D0 * (Radius - Thick), Center + D1 * (Radius - Thick));
+			Graphics()->QuadsDrawFreeform(&Item, 1);
+		}
+	};
+
+	Graphics()->TextureClear();
+
+	// --- светящиеся слои (аддитивно)
+	Graphics()->BlendAdditive();
+	Graphics()->QuadsBegin();
+
+	if(TeeRing && HaveTee)
+	{
+		const float Pulse = 0.5f + 0.5f * std::sin((float)Time * 2.5f);
+		Ring(TeePos, 38.0f + 5.0f * Pulse, 1.4f, ColorRGBA(0.65f, 0.45f, 1.0f, 0.45f + 0.25f * Pulse));
+		Ring(TeePos, 38.0f + 5.0f * Pulse, 4.0f, ColorRGBA(0.55f, 0.30f, 1.0f, 0.10f));
+	}
+	if(CursorRing)
+	{
+		const float Ph = Frac((float)Time * 0.9f);
+		Ring(Target, 10.0f + 18.0f * Ph, 1.2f, ColorRGBA(1.0f, 1.0f, 1.0f, 0.6f * (1.0f - Ph)));
+		Ring(Target, 6.0f, 1.2f, ColorRGBA(0.8f, 0.6f, 1.0f, 0.7f));
+	}
+	if(AimLine && HaveTee)
+	{
+		const vec2 D = Target - TeePos;
+		const float Len = std::min(length(D), 700.0f);
+		if(Len > 40.0f)
+		{
+			const vec2 Dir = normalize(D);
+			const float Off = Frac((float)Time * 0.8f) * 20.0f;
+			for(float S = 40.0f + Off; S < Len; S += 20.0f)
+			{
+				const vec2 P = TeePos + Dir * S;
+				Graphics()->SetColor(1.0f, 1.0f, 1.0f, 0.5f * (1.0f - S / 700.0f));
+				const IGraphics::CQuadItem Dot(P.x - 1.5f, P.y - 1.5f, 3.0f, 3.0f);
+				Graphics()->QuadsDrawTL(&Dot, 1);
+			}
+		}
+	}
+	if(Stars)
+	{
+		for(int i = 0; i < 70; i++)
+		{
+			const float X = L + Frac(i * 0.7548776f + 0.13f) * Size.x, Y = T + Frac(i * 0.5698403f + 0.37f) * Size.y;
+			const float Tw = 0.5f + 0.5f * std::sin((float)Time * (1.0f + Frac(i * 0.31f) * 2.0f) + i * 1.7f);
+			const float S = Size.y * (0.003f + 0.003f * Frac(i * 0.173f));
+			Graphics()->SetColor(0.85f, 0.85f, 1.0f, 0.15f + 0.6f * Tw);
+			const IGraphics::CQuadItem Star(X - S / 2.0f, Y - S / 2.0f, S, S);
+			Graphics()->QuadsDrawTL(&Star, 1);
+		}
+	}
+	if(Rain)
+	{
+		for(int i = 0; i < 110; i++)
+		{
+			const float Speed = 1.3f + Frac(i * 0.37f) * 0.8f;
+			const float X = L + Frac(i * 0.6180339f) * (Size.x + Size.y * 0.1f);
+			const float Y = T + Frac((float)Time * Speed + i * 0.211f) * (Size.y * 1.1f) - Size.y * 0.05f;
+			const float Len = Size.y * 0.035f;
+			const vec2 A(X, Y), Bp(X - Len * 0.25f, Y + Len);
+			Graphics()->SetColor(0.65f, 0.78f, 1.0f, 0.30f);
+			const IGraphics::CFreeformItem Item(A + vec2(0.6f, 0.0f), A - vec2(0.6f, 0.0f), Bp + vec2(0.6f, 0.0f), Bp - vec2(0.6f, 0.0f));
+			Graphics()->QuadsDrawFreeform(&Item, 1);
+		}
+	}
+	if(Grid)
+	{
+		float Step = 32.0f;
+		while(Size.x / Step > 90.0f)
+			Step *= 2.0f;
+		const float Th = std::max(0.4f, Size.y * 0.0007f);
+		Graphics()->SetColor(0.7f, 0.6f, 1.0f, 0.12f);
+		for(float X = std::floor(L / Step) * Step; X < R; X += Step)
+		{
+			const IGraphics::CQuadItem Line(X - Th, T, Th * 2.0f, Size.y);
+			Graphics()->QuadsDrawTL(&Line, 1);
+		}
+		for(float Y = std::floor(T / Step) * Step; Y < B; Y += Step)
+		{
+			const IGraphics::CQuadItem Line(L, Y - Th, Size.x, Th * 2.0f);
+			Graphics()->QuadsDrawTL(&Line, 1);
+		}
+	}
+	Graphics()->QuadsEnd();
+	Graphics()->BlendNormal();
+
+	// --- обычные слои
+	Graphics()->QuadsBegin();
+	if(Tint)
+	{
+		Graphics()->SetColor(0.45f, 0.15f, 0.9f, 0.10f);
+		const IGraphics::CQuadItem Full(L, T, Size.x, Size.y);
+		Graphics()->QuadsDrawTL(&Full, 1);
+	}
+	if(Dark)
+	{
+		const ColorRGBA On(0.0f, 0.0f, 0.0f, 0.65f), Off(0.0f, 0.0f, 0.0f, 0.0f);
+		const float Th = Size.y * 0.28f, Tw = Th * Size.x / Size.y * 0.6f;
+		Graphics()->SetColor4(On, On, Off, Off);
+		IGraphics::CQuadItem Top(L, T, Size.x, Th);
+		Graphics()->QuadsDrawTL(&Top, 1);
+		Graphics()->SetColor4(Off, Off, On, On);
+		IGraphics::CQuadItem Bottom(L, B - Th, Size.x, Th);
+		Graphics()->QuadsDrawTL(&Bottom, 1);
+		Graphics()->SetColor4(On, Off, On, Off);
+		IGraphics::CQuadItem Left(L, T, Tw, Size.y);
+		Graphics()->QuadsDrawTL(&Left, 1);
+		Graphics()->SetColor4(Off, On, Off, On);
+		IGraphics::CQuadItem Right(R - Tw, T, Tw, Size.y);
+		Graphics()->QuadsDrawTL(&Right, 1);
+	}
+	if(Bars)
+	{
+		Graphics()->SetColor(0.0f, 0.0f, 0.0f, 1.0f);
+		const IGraphics::CQuadItem Top(L, T, Size.x, Size.y * 0.11f), Bottom(L, B - Size.y * 0.11f, Size.x, Size.y * 0.11f);
+		Graphics()->QuadsDrawTL(&Top, 1);
+		Graphics()->QuadsDrawTL(&Bottom, 1);
+	}
+	Graphics()->QuadsEnd();
+
+	if(Clock)
+	{
+		const time_t Now = time(nullptr);
+		const tm *pLocal = localtime(&Now);
+		if(pLocal)
+		{
+			char aBuf[16];
+			str_format(aBuf, sizeof(aBuf), "%02d:%02d", pLocal->tm_hour, pLocal->tm_min);
+			const float FontSize = Size.y * 0.032f;
+			const float W = TextRender()->TextWidth(FontSize, aBuf, -1, -1.0f);
+			TextRender()->TextColor(0.92f, 0.88f, 1.0f, 0.9f);
+			TextRender()->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.5f);
+			TextRender()->Text((L + R) / 2.0f - W / 2.0f, T + Size.y * (Bars ? 0.125f : 0.02f), FontSize, aBuf, -1.0f);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+		}
+	}
+	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
 void CVisuals::OnRender()
 {
 	const int State = Client()->State();
@@ -904,6 +1072,7 @@ void CVisuals::OnRender()
 
 	UpdateAutoSkin(std::min(Client()->RenderFrameTime(), 0.1f));
 	RenderSpeedFx(std::min(Client()->RenderFrameTime(), 0.1f), Client()->LocalTime());
+	RenderExtraFx(Client()->LocalTime());
 
 	const bool Snow = g_Config.m_ClVisualsSnow;
 	const bool Fireflies = g_Config.m_ClVisualsFireflies;

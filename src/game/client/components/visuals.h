@@ -262,6 +262,7 @@ class CVisuals : public CComponent
 	std::vector<CPortal> m_vPortals;
 	void RenderSpeedAndCursor(const CScreenRect &View, float DeltaTime, double Time);
 	void RenderSpeedFx(float DeltaTime, double Time);
+	void RenderExtraFx(double Time);
 	vec2 m_SfxPos = vec2(0.0f, 0.0f);
 	bool m_SfxHave = false;
 	float m_SfxSpeed = 0.0f; // px/s
