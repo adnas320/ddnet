@@ -66,7 +66,7 @@ void CTranslator::Translate(const char *pText, const char *pTarget, bool Say, co
 	Job.m_Target = pTarget[0] ? pTarget : "ru";
 	Job.m_Say = Say;
 	Job.m_Name = pName;
-	Job.m_Service = m_Preferred;
+	Job.m_Service = Usable(0, Client()->LocalTime()) ? 0 : m_Preferred;
 
 	// the same text was already translated: show it at once
 	const auto It = m_Cache.find(Job.m_Target + "|" + Job.m_Text);
@@ -89,6 +89,7 @@ enum EKind
 	KIND_LINGVA, // {"translation":..}
 	KIND_SIMPLY, // {"translated-text":..}
 	KIND_LIBRE, // POST json -> {"translatedText":..}
+	KIND_GEMINI, // Gemini API, нужен ключ
 };
 struct SService
 {
@@ -97,6 +98,7 @@ struct SService
 };
 // Много независимых сервисов: если один не отвечает, берётся следующий.
 const SService gs_aServices[] = {
+	{KIND_GEMINI, "generativelanguage.googleapis.com"},
 	{KIND_GTX, "translate.googleapis.com"},
 	{KIND_CHROMEEX, "clients5.google.com"},
 	{KIND_GTX, "translate.google.com"},
@@ -117,6 +119,14 @@ const SService gs_aServices[] = {
 };
 } // namespace
 static const int NUM_SERVICES_TOTAL = (int)(sizeof(gs_aServices) / sizeof(gs_aServices[0]));
+
+// Gemini используется только если включён и есть ключ; после ошибки ненадолго пропускается (лимит, сеть)
+bool CTranslator::Usable(int Index, float Now) const
+{
+	if(gs_aServices[Index % NUM_SERVICES_TOTAL].m_Kind != KIND_GEMINI)
+		return true;
+	return g_Config.m_ClTranslateGemini && g_Config.m_ClTranslateGeminiKey[0] != '\0' && Now >= m_GeminiSkipUntil;
+}
 
 static void JsonEscape(const char *pIn, char *pOut, size_t Size)
 {
@@ -173,9 +183,39 @@ void CTranslator::Start(SJob &Job)
 	case KIND_LIBRE:
 		str_format(aUrl, sizeof(aUrl), "https://%s/translate", Service.m_pHost);
 		break;
+	case KIND_GEMINI:
+		str_format(aUrl, sizeof(aUrl), "https://%s/v1beta/models/%s:generateContent", Service.m_pHost, g_Config.m_ClTranslateGeminiModel);
+		break;
 	}
 
-	if(Service.m_Kind == KIND_LIBRE)
+	if(Service.m_Kind == KIND_GEMINI)
+	{
+		const char *pLang = Job.m_Target.c_str();
+		const char *pLangName = pLang;
+		if(str_comp_nocase_num(pLang, "ru", 2) == 0)
+			pLangName = "Russian";
+		else if(str_comp_nocase_num(pLang, "en", 2) == 0)
+			pLangName = "English";
+		else if(str_comp_nocase(pLang, "zh-CN") == 0 || str_comp_nocase(pLang, "zh") == 0)
+			pLangName = "Simplified Chinese";
+		char aText[2048];
+		JsonEscape(Job.m_Text.c_str(), aText, sizeof(aText));
+		char aJson[4600];
+		str_format(aJson, sizeof(aJson),
+			"{\"systemInstruction\":{\"parts\":[{\"text\":\"You are a professional translator for the in-game chat of DDNet/Teeworlds, a fast multiplayer platformer. "
+			"Translate the user's chat message into %s. Rules: keep the exact meaning, tone and register; understand gamer slang and abbreviations "
+			"(gg, wp, ez, afk, brb, lol, noob, rip, hf, gl, ty, np, hook, freeze, unfreeze, tele, shotgun, grenade, laser, tee, map names) and render them naturally in the target language, "
+			"keep player names, map names, numbers, URLs and emoticons unchanged, never censor or soften swearing, never add explanations, quotes or notes. "
+			"If the message is already in the target language, output it unchanged. Output ONLY the translation.\"}]},"
+			"\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"%s\"}]}],"
+			"\"generationConfig\":{\"temperature\":0.1,\"maxOutputTokens\":600},"
+			"\"safetySettings\":[{\"category\":\"HARM_CATEGORY_HARASSMENT\",\"threshold\":\"BLOCK_NONE\"},{\"category\":\"HARM_CATEGORY_HATE_SPEECH\",\"threshold\":\"BLOCK_NONE\"},"
+			"{\"category\":\"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\"threshold\":\"BLOCK_NONE\"},{\"category\":\"HARM_CATEGORY_DANGEROUS_CONTENT\",\"threshold\":\"BLOCK_NONE\"}]}",
+			pLangName, aText);
+		Job.m_pRequest = HttpPostJson(aUrl, aJson);
+		Job.m_pRequest->HeaderString("x-goog-api-key", g_Config.m_ClTranslateGeminiKey);
+	}
+	else if(Service.m_Kind == KIND_LIBRE)
 	{
 		char aText[2048];
 		JsonEscape(Job.m_Text.c_str(), aText, sizeof(aText));
@@ -186,7 +226,7 @@ void CTranslator::Start(SJob &Job)
 	else
 		Job.m_pRequest = HttpGet(aUrl);
 	Job.m_pRequest->WriteToMemory();
-	Job.m_pRequest->Timeout(CTimeout{3500, 6000, 0, 0});
+	Job.m_pRequest->Timeout(CTimeout{4000, Service.m_Kind == KIND_GEMINI ? 9000 : 6000, 0, 0});
 	Job.m_pRequest->MaxResponseSize(256 * 1024);
 	Job.m_pRequest->LogProgress(HTTPLOG::NONE);
 	Http()->Run(Job.m_pRequest);
@@ -276,6 +316,24 @@ bool CTranslator::Parse(SJob &Job, std::string &Result, std::string &Detected) c
 			Ok = !Result.empty();
 		}
 		break;
+	case KIND_GEMINI:
+		if(pRoot->type == json_object && (*pRoot)["candidates"].type == json_array && (*pRoot)["candidates"].u.array.length > 0)
+		{
+			const json_value &Content = (*pRoot)["candidates"][0]["content"];
+			if(Content.type == json_object && Content["parts"].type == json_array)
+				for(unsigned i = 0; i < Content["parts"].u.array.length; i++)
+					if(Content["parts"][i].type == json_object && Content["parts"][i]["text"].type == json_string)
+						Result += Content["parts"][i]["text"].u.string.ptr;
+			// trim
+			while(!Result.empty() && (Result.back() == '\n' || Result.back() == ' '))
+				Result.pop_back();
+			size_t Start = 0;
+			while(Start < Result.size() && (Result[Start] == '\n' || Result[Start] == ' '))
+				Start++;
+			Result.erase(0, Start);
+			Ok = !Result.empty();
+		}
+		break;
 	}
 	json_value_free(pRoot);
 	return Ok;
@@ -317,7 +375,8 @@ void CTranslator::OnRender()
 		if(Ok)
 		{
 			m_Failures = 0;
-			m_Preferred = Job.m_Service % NUM_SERVICES_TOTAL;
+			if(gs_aServices[Job.m_Service % NUM_SERVICES_TOTAL].m_Kind != KIND_GEMINI)
+				m_Preferred = Job.m_Service % NUM_SERVICES_TOTAL;
 			if(m_Cache.size() >= MAX_CACHE)
 				m_Cache.clear();
 			m_Cache[Job.m_Target + "|" + Job.m_Text] = Result;
@@ -331,7 +390,12 @@ void CTranslator::OnRender()
 
 		// the service failed: try the next one, wait a bit more each time
 		Job.m_pRequest = nullptr;
-		Job.m_Service = (Job.m_Service + 1) % NUM_SERVICES_TOTAL;
+		if(gs_aServices[Job.m_Service % NUM_SERVICES_TOTAL].m_Kind == KIND_GEMINI)
+			m_GeminiSkipUntil = Now + 45.0f;
+		do
+		{
+			Job.m_Service = (Job.m_Service + 1) % NUM_SERVICES_TOTAL;
+		} while(!Usable(Job.m_Service, Now));
 		Job.m_Tried++;
 		if(Job.m_Tried < NUM_SERVICES_TOTAL * 2)
 		{

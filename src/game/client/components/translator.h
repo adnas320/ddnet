@@ -31,7 +31,9 @@ class CTranslator : public CComponent
 	std::map<std::string, std::string> m_Cache;
 	float m_NextStart = 0.0f;
 	int m_Failures = 0;
-	int m_Preferred = 0; // last working service
+	int m_Preferred = 1; // last working service
+	float m_GeminiSkipUntil = 0.0f;
+	bool Usable(int Index, float Now) const;
 
 	void Start(SJob &Job);
 	bool Parse(SJob &Job, std::string &Result, std::string &Detected) const;

@@ -5,6 +5,7 @@
 #include <engine/client.h>
 #include <engine/shared/config.h>
 #include <engine/storage.h>
+#include <engine/textrender.h>
 
 #include <game/client/gameclient.h>
 
@@ -760,6 +761,125 @@ ColorRGBA CVisuals::NameShimmerColor(int CharIndex) const
 	return ColorRGBA(From.r + (To.r - From.r) * Blend, From.g + (To.g - From.g) * Blend, From.b + (To.b - From.b) * Blend, 1.0f);
 }
 
+// Три эффекта скорости: линии, свечение по краям и шкала. Скорость считается по смещению своей тишки на экране.
+void CVisuals::RenderSpeedFx(float DeltaTime, double Time)
+{
+	const bool Lines = g_Config.m_ClVisualsSpeedLines, Vignette = g_Config.m_ClVisualsSpeedVignette, Meter = g_Config.m_ClVisualsSpeedMeter;
+	const auto &Snap = GameClient()->m_Snap;
+	if((!Lines && !Vignette && !Meter) || Snap.m_LocalClientId < 0 || !Snap.m_pLocalCharacter || Snap.m_SpecInfo.m_Active || DeltaTime <= 0.0f)
+	{
+		m_SfxHave = false;
+		m_SfxSpeed = 0.0f;
+		m_SfxPower = 0.0f;
+		return;
+	}
+	const vec2 Pos = GameClient()->m_aClients[Snap.m_LocalClientId].m_RenderPos;
+	if(m_SfxHave)
+	{
+		const float Dist = distance(Pos, m_SfxPos);
+		if(Dist < 600.0f) // большой скачок — телепорт, его пропускаем
+			m_SfxSpeed += (Dist / DeltaTime - m_SfxSpeed) * std::min(1.0f, DeltaTime * 10.0f);
+	}
+	m_SfxPos = Pos;
+	m_SfxHave = true;
+	const float Target = std::clamp((m_SfxSpeed - 520.0f) / 1800.0f, 0.0f, 1.0f);
+	m_SfxPower += (Target - m_SfxPower) * std::min(1.0f, DeltaTime * (Target > m_SfxPower ? 6.0f : 3.0f));
+	const float P = m_SfxPower;
+
+	const CScreenRect View = Graphics()->GetScreen();
+	const vec2 Size = View.Size();
+	const vec2 Center = (View.m_TopLeft + View.m_BottomRight) * 0.5f;
+	// цвет: синий -> фиолетовый -> оранжевый
+	const ColorRGBA Cold(0.25f, 0.55f, 1.0f, 1.0f), Mid(0.72f, 0.28f, 1.0f, 1.0f), Hot(1.0f, 0.50f, 0.12f, 1.0f);
+	const auto Mix = [](ColorRGBA A, ColorRGBA B, float t) { return ColorRGBA(A.r + (B.r - A.r) * t, A.g + (B.g - A.g) * t, A.b + (B.b - A.b) * t, 1.0f); };
+	const auto Heat = [&](float t) { return t < 0.5f ? Mix(Cold, Mid, t * 2.0f) : Mix(Mid, Hot, (t - 0.5f) * 2.0f); };
+	const ColorRGBA Tint = Heat(P);
+
+	Graphics()->TextureClear();
+	Graphics()->BlendAdditive();
+	Graphics()->QuadsBegin();
+
+	if(Vignette && P > 0.02f)
+	{
+		const float A = 0.6f * P;
+		const float Th = Size.y * (0.10f + 0.20f * P);
+		const ColorRGBA On(Tint.r, Tint.g, Tint.b, A), Off(Tint.r, Tint.g, Tint.b, 0.0f);
+		const float L = View.m_TopLeft.x, T = View.m_TopLeft.y;
+		Graphics()->SetColor4(On, On, Off, Off);
+		IGraphics::CQuadItem Top(L, T, Size.x, Th);
+		Graphics()->QuadsDrawTL(&Top, 1);
+		Graphics()->SetColor4(Off, Off, On, On);
+		IGraphics::CQuadItem Bottom(L, T + Size.y - Th, Size.x, Th);
+		Graphics()->QuadsDrawTL(&Bottom, 1);
+		const float Tw = Th * Size.x / Size.y * 0.6f;
+		Graphics()->SetColor4(On, Off, On, Off);
+		IGraphics::CQuadItem Left(L, T, Tw, Size.y);
+		Graphics()->QuadsDrawTL(&Left, 1);
+		Graphics()->SetColor4(Off, On, Off, On);
+		IGraphics::CQuadItem Right(L + Size.x - Tw, T, Tw, Size.y);
+		Graphics()->QuadsDrawTL(&Right, 1);
+	}
+
+	if(Lines && P > 0.04f)
+	{
+		const int Count = 40;
+		for(int i = 0; i < Count; i++)
+		{
+			const float Seed = std::fmod(i * 0.6180339f, 1.0f);
+			const float Rate = 1.3f + 1.4f * std::fmod(Seed * 7.13f, 1.0f);
+			const float Phase = (float)std::fmod(Time * Rate + Seed * 5.0f, 1.0);
+			const float Angle = std::fmod(i * 0.381966f, 1.0f) * 2.0f * pi;
+			const vec2 Dir(std::cos(Angle), std::sin(Angle));
+			const float R0 = 0.42f + 0.65f * Phase;
+			const float Len = 0.05f + 0.20f * P;
+			const vec2 Radius = vec2(Dir.x * Size.x, Dir.y * Size.y) * 0.5f;
+			const vec2 A0 = Center + Radius * R0;
+			const vec2 B0 = Center + Radius * (R0 + Len);
+			const vec2 D = B0 - A0;
+			const float DLen = length(D);
+			if(DLen < 1.0f)
+				continue;
+			const vec2 N = vec2(-D.y, D.x) / DLen * (Size.y * 0.0016f * (1.0f + 1.5f * P));
+			const float Alpha = P * 0.55f * std::sin(Phase * pi);
+			Graphics()->SetColor4(ColorRGBA(Tint.r, Tint.g, Tint.b, 0.0f), ColorRGBA(Tint.r, Tint.g, Tint.b, 0.0f), ColorRGBA(1.0f, 1.0f, 1.0f, Alpha), ColorRGBA(1.0f, 1.0f, 1.0f, Alpha));
+			const IGraphics::CFreeformItem Item(A0 + N, A0 - N, B0 + N * 0.2f, B0 - N * 0.2f);
+			Graphics()->QuadsDrawFreeform(&Item, 1);
+		}
+	}
+
+	if(Meter)
+	{
+		const float W = Size.x * 0.26f, H = Size.y * 0.012f;
+		const float X = Center.x - W / 2.0f, Y = View.m_BottomRight.y - Size.y * 0.075f;
+		const float Fill = std::clamp(m_SfxSpeed / 2400.0f, 0.0f, 1.0f);
+		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 0.08f);
+		IGraphics::CQuadItem Back(X, Y, W, H);
+		Graphics()->QuadsDrawTL(&Back, 1);
+		const float Pw = std::clamp((m_SfxSpeed - 520.0f) / 1800.0f, 0.0f, 1.0f);
+		const ColorRGBA FillTint = Heat(Pw);
+		Graphics()->SetColor4(Cold.WithAlpha(0.8f), FillTint.WithAlpha(0.9f), Cold.WithAlpha(0.8f), FillTint.WithAlpha(0.9f));
+		IGraphics::CQuadItem Bar(X, Y, W * Fill, H);
+		Graphics()->QuadsDrawTL(&Bar, 1);
+	}
+
+	Graphics()->QuadsEnd();
+	Graphics()->BlendNormal();
+
+	if(Meter)
+	{
+		const float FontSize = Size.y * 0.028f;
+		char aBuf[32];
+		str_format(aBuf, sizeof(aBuf), "%.1f бл/с", m_SfxSpeed / 32.0f);
+		const float TextW = TextRender()->TextWidth(FontSize, aBuf, -1, -1.0f);
+		TextRender()->TextColor(0.9f, 0.85f, 1.0f, 0.9f);
+		TextRender()->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.5f);
+		TextRender()->Text(Center.x - TextW / 2.0f, View.m_BottomRight.y - Size.y * 0.075f - FontSize * 1.25f, FontSize, aBuf, -1.0f);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+	}
+	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
 void CVisuals::OnRender()
 {
 	const int State = Client()->State();
@@ -783,6 +903,7 @@ void CVisuals::OnRender()
 	}
 
 	UpdateAutoSkin(std::min(Client()->RenderFrameTime(), 0.1f));
+	RenderSpeedFx(std::min(Client()->RenderFrameTime(), 0.1f), Client()->LocalTime());
 
 	const bool Snow = g_Config.m_ClVisualsSnow;
 	const bool Fireflies = g_Config.m_ClVisualsFireflies;

@@ -517,6 +517,24 @@ void CMenus::RenderSettingsTranslate(CUIRect MainView)
 	DoLanguages(Card, 1, g_Config.m_ClTranslateLang, sizeof(g_Config.m_ClTranslateLang));
 	DoToggle(Card, g_Config.m_ClTranslateOwn, "Переводить и мои сообщения");
 	DoText(Card, "Перевод идёт строкой [Перевод] под сообщением.", true);
+
+	Card = BeginCard(Left, "Gemini (самый точный перевод)", 5);
+	DoToggle(Card, g_Config.m_ClTranslateGemini, "Переводить через Gemini");
+	DoText(Card, "Нужен бесплатный ключ API (Google AI Studio).");
+	{
+		static CLineInput s_KeyInput(g_Config.m_ClTranslateGeminiKey, sizeof(g_Config.m_ClTranslateGeminiKey));
+		s_KeyInput.SetEmptyText("Вставьте ключ API сюда");
+		s_KeyInput.SetHidden(true);
+		CUIRect Row = NextRow(Card);
+		Ui()->DoEditBox(&s_KeyInput, &Row, 12.0f);
+	}
+	{
+		static CButtonContainer s_KeyButton;
+		CUIRect Row = NextRow(Card);
+		if(DoButton_Menu(&s_KeyButton, "Получить ключ (откроется сайт)", 0, &Row))
+			Client()->ViewLink("https://aistudio.google.com/apikey");
+	}
+	DoText(Card, g_Config.m_ClTranslateGeminiKey[0] ? "Ключ задан. Остальные сервисы - запасные." : "Без ключа работают запасные сервисы.", true);
 }
 
 

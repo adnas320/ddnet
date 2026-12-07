@@ -139,6 +139,11 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		DoToggle(Card, g_Config.m_ClVisualsKillOwnOnly, "Только мои убийства", true);
 	}
 
+	Card = BeginCard(Right, "Скорость", 3);
+	DoToggle(Card, g_Config.m_ClVisualsSpeedLines, "Линии скорости");
+	DoToggle(Card, g_Config.m_ClVisualsSpeedVignette, "Свечение по краям экрана");
+	DoToggle(Card, g_Config.m_ClVisualsSpeedMeter, "Шкала скорости внизу", true);
+
 	Card = BeginCard(Right, "Переливающийся ник (везде)", 7);
 	DoToggle(Card, g_Config.m_ClVisualsNameShimmer, "Переливающийся ник");
 	{
