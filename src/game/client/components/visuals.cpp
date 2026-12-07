@@ -1030,7 +1030,7 @@ void CVisuals::RenderExtraFx(double Time)
 
 	if(Clock)
 	{
-		const time_t Now = time(nullptr);
+		const time_t Now = ::time(nullptr);
 		const tm *pLocal = localtime(&Now);
 		if(pLocal)
 		{
