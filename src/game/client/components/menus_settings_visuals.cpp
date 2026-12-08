@@ -3,6 +3,7 @@
 #include <base/color.h>
 
 #include <engine/graphics.h>
+#include <engine/keys.h>
 #include <engine/shared/config.h>
 #include <engine/textrender.h>
 
@@ -104,17 +105,28 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	DoToggle(Card, g_Config.m_ClVisualsCursorTrail, "Белый след курсора", true);
 
 	// средняя колонка
-	Card = BeginCard(Middle, "Ещё 10 эффектов", 10);
-	DoToggle(Card, g_Config.m_ClVisualsTeeRing, "Кольцо вокруг тишки");
-	DoToggle(Card, g_Config.m_ClVisualsCursorRing, "Кольцо у прицела");
-	DoToggle(Card, g_Config.m_ClVisualsAimLine, "Пунктир к прицелу");
-	DoToggle(Card, g_Config.m_ClVisualsStars, "Мерцающие звёзды");
-	DoToggle(Card, g_Config.m_ClVisualsRain, "Дождь");
-	DoToggle(Card, g_Config.m_ClVisualsBars, "Кино-полосы сверху и снизу");
-	DoToggle(Card, g_Config.m_ClVisualsDarkVignette, "Тёмная виньетка");
-	DoToggle(Card, g_Config.m_ClVisualsTint, "Фиолетовый оттенок экрана");
-	DoToggle(Card, g_Config.m_ClVisualsGrid, "Сетка блоков");
-	DoToggle(Card, g_Config.m_ClVisualsClock, "Часы на экране", true);
+	Card = BeginCard(Middle, "Линейка", 4);
+	DoToggle(Card, g_Config.m_ClVisualsRuler, "Линейка блоков");
+	{
+		char aKey[64] = "";
+		GameClient()->m_Binds.GetKey("ruler", aKey, sizeof(aKey));
+		CUIRect Row = NextRow(Card, false);
+		static CButtonContainer s_RulerBind;
+		if(aKey[0])
+		{
+			char aLabel[128];
+			str_format(aLabel, sizeof(aLabel), "Клавиша линейки: %s", aKey);
+			Ui()->DoLabel(&Row, aLabel, 13.0f, TEXTALIGN_ML);
+		}
+		else if(DoButton_Menu(&s_RulerBind, "Назначить клавишу R", 0, &Row))
+			GameClient()->m_Binds.Bind(KEY_R, "ruler", true);
+	}
+	{
+		CUIRect Row = NextRow(Card, false);
+		Ui()->DoLabel(&Row, "1-е нажатие: начало, 2-е: конец, 3-е: сброс", 11.0f, TEXTALIGN_ML);
+		Row = NextRow(Card, true);
+		Ui()->DoLabel(&Row, "Своя клавиша: bind <клавиша> ruler", 11.0f, TEXTALIGN_ML);
+	}
 
 	Card = BeginCard(Middle, "Эффекты тишки", 5);
 	DoToggle(Card, g_Config.m_ClVisualsAura, "Аура цвета скина");

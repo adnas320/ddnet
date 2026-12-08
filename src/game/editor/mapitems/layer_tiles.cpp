@@ -12,6 +12,8 @@
 #include <game/editor/editor_actions.h>
 #include <game/editor/enums.h>
 
+#include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <numeric>
 
@@ -587,6 +589,44 @@ void CLayerTiles::BrushDraw(CLayer *pBrush, vec2 WorldPos)
 	int sy = ConvertY(WorldPos.y);
 
 	bool Destructive = Editor()->m_BrushDrawDestructive || pTileLayer->IsEmpty();
+
+	if(Editor()->m_ShapeMode != 0 && !pTileLayer->IsEmpty())
+	{
+		// фигура вокруг курсора; кисть повторяется как узор
+		const int R = Editor()->m_ShapeSize;
+		const int Mode = Editor()->m_ShapeMode;
+		for(int dy = -R; dy <= R; dy++)
+			for(int dx = -R; dx <= R; dx++)
+			{
+				bool Inside = true;
+				if(Mode == 2)
+					Inside = dx * dx + dy * dy <= R * R + R / 2;
+				else if(Mode == 3)
+				{
+					// кристалл: вытянутый ромб с самой широкой частью выше середины, как у трапецоэдра
+					const float Wide = std::max(1.0f, R * 0.75f);
+					const float Third = R / 3.0f;
+					const float Half = dy <= -Third ? Wide * (dy + R + 0.5f) / (R - Third + 0.5f) : Wide * (R + 0.5f - dy) / (R + Third + 0.5f);
+					Inside = std::abs(dx) <= Half && dy >= -R && dy <= R;
+				}
+				if(!Inside)
+					continue;
+				const int fx = sx + dx, fy = sy + dy;
+				if(fx < 0 || fx >= m_Width || fy < 0 || fy >= m_Height)
+					continue;
+				if(!Destructive && GetTile(fx, fy).m_Index)
+					continue;
+				const int px = ((dx + R) % pTileLayer->m_Width + pTileLayer->m_Width) % pTileLayer->m_Width;
+				const int py = ((dy + R) % pTileLayer->m_Height + pTileLayer->m_Height) % pTileLayer->m_Height;
+				SetTile(fx, fy, pTileLayer->CLayerTiles::GetTile(px, py));
+			}
+		{
+			const int X0 = std::max(0, sx - R), Y0 = std::max(0, sy - R), X1 = std::min(m_Width - 1, sx + R), Y1 = std::min(m_Height - 1, sy + R);
+			if(X1 >= X0 && Y1 >= Y0)
+				FlagModified(X0, Y0, X1 - X0 + 1, Y1 - Y0 + 1);
+		}
+		return;
+	}
 
 	if(Editor()->m_FillMode && !pTileLayer->IsEmpty() && sx >= 0 && sx < m_Width && sy >= 0 && sy < m_Height)
 	{

@@ -27,9 +27,16 @@ void CMenus::RenderSettings(CUIRect MainView)
 	// render background
 	CUIRect Button, TabBar, RestartBar;
 	MainView.VSplitRight(120.0f, &MainView, &TabBar);
-	// панель только под содержимым; сами вкладки справа без подложки
-	DrawSparkiGradient(MainView, IGraphics::CORNER_B, 10.0f);
-	DrawSparkiBorder(MainView, IGraphics::CORNER_B, 10.0f);
+	// одна цельная панель: содержимое + верхний блок правой колонки; сами вкладки справа без подложки
+	{
+		CUIRect Top, Rest = TabBar;
+		Rest.HSplitTop(50.0f, &Top, &Rest);
+		CUIRect Frame = MainView;
+		Frame.w += TabBar.w;
+		DrawSparkiGradientIn(Frame, MainView, IGraphics::CORNER_B, 10.0f);
+		DrawSparkiGradientIn(Frame, Top, IGraphics::CORNER_BR, 10.0f);
+		DrawSparkiBorderSettings(MainView, Top, 10.0f);
+	}
 	MainView.Margin(20.0f, &MainView);
 
 	const bool NeedRestart = m_NeedRestartGraphics || m_NeedRestartSound || m_NeedRestartUpdate;
@@ -79,7 +86,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 			const bool Selected = (Group == 0) == InSparki;
 			TabBar.HSplitTop(4.0f, nullptr, &TabBar);
 			TabBar.HSplitTop(30.0f, &Button, &TabBar);
-			static const ColorRGBA s_GroupDefault(0.34f, 0.16f, 0.66f, 0.42f), s_GroupActive(0.46f, 0.22f, 0.86f, 0.68f), s_GroupHover(0.52f, 0.30f, 0.92f, 0.58f);
+			static const ColorRGBA s_GroupDefault(0.10f, 0.04f, 0.22f, 0.92f), s_GroupActive(0.20f, 0.08f, 0.42f, 0.96f), s_GroupHover(0.16f, 0.07f, 0.34f, 0.95f);
 			if(DoButton_MenuTab(&s_aGroupButtons[Group], apGroups[Group], Selected, &Button, IGraphics::CORNER_R, &s_aGroupAnimators[Group], &s_GroupDefault, &s_GroupActive, &s_GroupHover) && !Selected)
 				g_Config.m_UiSettingsPage = Group == 0 ? s_LastSparkiPage : s_LastDDNetPage;
 		}

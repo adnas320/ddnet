@@ -827,6 +827,31 @@ void CEditor::DoToolbarLayers(CUIRect ToolBar)
 				(m_Dialog == DIALOG_NONE && CLineInput::GetActiveInput() == nullptr && Input()->KeyPress(KEY_F) && ModPressed && !ShiftPressed))
 				m_FillMode = !m_FillMode;
 			ToolbarBottom.VSplitLeft(5.0f, &Button, &ToolbarBottom);
+
+			// фигуры: квадрат, круг, кристалл (трапецоэдр) + размер
+			{
+				static const char *s_apShapeNames[4] = {"Фигура: нет", "Квадрат", "Круг", "Кристалл"};
+				ToolbarBottom.VSplitLeft(85.0f, &Button, &ToolbarBottom);
+				static int s_ShapeButton = 0;
+				if(DoButton_Editor(&s_ShapeButton, s_apShapeNames[m_ShapeMode], m_ShapeMode != 0, &Button, BUTTONFLAG_LEFT, "Фигура: клик ставит заполненную кистью фигуру (квадрат, круг или кристалл). ПКМ - назад."))
+					m_ShapeMode = (m_ShapeMode + 1) % 4;
+				else if(Ui()->HotItem() == &s_ShapeButton && Ui()->MouseButtonClicked(1))
+					m_ShapeMode = (m_ShapeMode + 3) % 4;
+				ToolbarBottom.VSplitLeft(2.0f, nullptr, &ToolbarBottom);
+				ToolbarBottom.VSplitLeft(20.0f, &Button, &ToolbarBottom);
+				static int s_ShapeMinus = 0;
+				if(DoButton_Editor(&s_ShapeMinus, "-", 0, &Button, BUTTONFLAG_LEFT, "Меньше"))
+					m_ShapeSize = std::max(1, m_ShapeSize - 1);
+				ToolbarBottom.VSplitLeft(26.0f, &Button, &ToolbarBottom);
+				char aSize[16];
+				str_format(aSize, sizeof(aSize), "%d", m_ShapeSize);
+				Ui()->DoLabel(&Button, aSize, 12.0f, TEXTALIGN_MC);
+				ToolbarBottom.VSplitLeft(20.0f, &Button, &ToolbarBottom);
+				static int s_ShapePlus = 0;
+				if(DoButton_Editor(&s_ShapePlus, "+", 0, &Button, BUTTONFLAG_LEFT, "Больше"))
+					m_ShapeSize = std::min(40, m_ShapeSize + 1);
+				ToolbarBottom.VSplitLeft(5.0f, &Button, &ToolbarBottom);
+			}
 		}
 	}
 }

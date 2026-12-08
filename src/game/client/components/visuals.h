@@ -4,6 +4,7 @@
 #include <base/color.h>
 #include <base/vmath.h>
 
+#include <engine/console.h>
 #include <engine/graphics.h>
 
 #include <game/client/component.h>
@@ -262,7 +263,11 @@ class CVisuals : public CComponent
 	std::vector<CPortal> m_vPortals;
 	void RenderSpeedAndCursor(const CScreenRect &View, float DeltaTime, double Time);
 	void RenderSpeedFx(float DeltaTime, double Time);
-	void RenderExtraFx(double Time);
+	void RenderRuler();
+	static void ConRuler(IConsole::IResult *pResult, void *pUserData);
+	int m_RulerStage = 0; // 0 nothing, 1 start set, 2 end set
+	ivec2 m_RulerA = ivec2(0, 0);
+	ivec2 m_RulerB = ivec2(0, 0);
 	vec2 m_SfxPos = vec2(0.0f, 0.0f);
 	bool m_SfxHave = false;
 	float m_SfxSpeed = 0.0f; // px/s
@@ -316,6 +321,7 @@ class CVisuals : public CComponent
 
 public:
 	int Sizeof() const override { return sizeof(*this); }
+	void OnConsoleInit() override;
 	void OnInit() override;
 	void OnReset() override;
 	void OnRender() override;

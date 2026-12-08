@@ -372,6 +372,8 @@ public:
 
 	bool m_BrushDrawDestructive;
 	bool m_FillMode; // bucket fill: a click fills the whole closed area with the brush
+	int m_ShapeMode = 0; // 0 off, 1 square, 2 circle, 3 crystal: a click stamps the shape filled with the brush
+	int m_ShapeSize = 4; // radius in tiles
 
 	int m_Mentions = 0;
 	bool m_IngameMoved = false;

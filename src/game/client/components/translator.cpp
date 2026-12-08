@@ -11,7 +11,7 @@
 
 #include <algorithm>
 
-static const int MAX_ACTIVE = 3;
+static const int MAX_ACTIVE = 4;
 static const size_t MAX_QUEUE = 24;
 static const size_t MAX_CACHE = 400;
 
@@ -40,8 +40,8 @@ void CTranslator::ConTrSay(IConsole::IResult *pResult, void *pUserData)
 void CTranslator::OnReset()
 {
 	for(SJob &Job : m_vActive)
-		if(Job.m_pRequest)
-			Job.m_pRequest->Abort();
+		for(auto &Req : Job.m_vReqs)
+			Req.second->Abort();
 	m_vActive.clear();
 	m_Queue.clear();
 }
@@ -152,6 +152,7 @@ static void JsonEscape(const char *pIn, char *pOut, size_t Size)
 void CTranslator::Start(SJob &Job)
 {
 	const SService &Service = gs_aServices[Job.m_Service % NUM_SERVICES_TOTAL];
+	std::shared_ptr<IHttpRequest> pReq;
 	char aEscaped[2048];
 	EscapeUrl(aEscaped, Job.m_Text.c_str());
 	char aLang[32];
@@ -212,8 +213,8 @@ void CTranslator::Start(SJob &Job)
 			"\"safetySettings\":[{\"category\":\"HARM_CATEGORY_HARASSMENT\",\"threshold\":\"BLOCK_NONE\"},{\"category\":\"HARM_CATEGORY_HATE_SPEECH\",\"threshold\":\"BLOCK_NONE\"},"
 			"{\"category\":\"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\"threshold\":\"BLOCK_NONE\"},{\"category\":\"HARM_CATEGORY_DANGEROUS_CONTENT\",\"threshold\":\"BLOCK_NONE\"}]}",
 			pLangName, aText);
-		Job.m_pRequest = HttpPostJson(aUrl, aJson);
-		Job.m_pRequest->HeaderString("x-goog-api-key", g_Config.m_ClTranslateGeminiKey);
+		pReq = HttpPostJson(aUrl, aJson);
+		pReq->HeaderString("x-goog-api-key", g_Config.m_ClTranslateGeminiKey);
 	}
 	else if(Service.m_Kind == KIND_LIBRE)
 	{
@@ -221,26 +222,28 @@ void CTranslator::Start(SJob &Job)
 		JsonEscape(Job.m_Text.c_str(), aText, sizeof(aText));
 		char aJson[2400];
 		str_format(aJson, sizeof(aJson), "{\"q\":\"%s\",\"source\":\"auto\",\"target\":\"%s\",\"format\":\"text\"}", aText, Job.m_Target.c_str());
-		Job.m_pRequest = HttpPostJson(aUrl, aJson);
+		pReq = HttpPostJson(aUrl, aJson);
 	}
 	else
-		Job.m_pRequest = HttpGet(aUrl);
-	Job.m_pRequest->WriteToMemory();
-	Job.m_pRequest->Timeout(CTimeout{4000, Service.m_Kind == KIND_GEMINI ? 9000 : 6000, 0, 0});
-	Job.m_pRequest->MaxResponseSize(256 * 1024);
-	Job.m_pRequest->LogProgress(HTTPLOG::NONE);
-	Http()->Run(Job.m_pRequest);
+		pReq = HttpGet(aUrl);
+	pReq->WriteToMemory();
+	pReq->Timeout(CTimeout{2500, Service.m_Kind == KIND_GEMINI ? 7000 : 4500, 0, 0});
+	pReq->MaxResponseSize(256 * 1024);
+	pReq->LogProgress(HTTPLOG::NONE);
+	Http()->Run(pReq);
+	Job.m_vReqs.emplace_back(Job.m_Service % NUM_SERVICES_TOTAL, pReq);
+	Job.m_Started++;
 }
 
-bool CTranslator::Parse(SJob &Job, std::string &Result, std::string &Detected) const
+bool CTranslator::Parse(int Service, const IHttpRequest &Req, std::string &Result, std::string &Detected) const
 {
-	json_value *pRoot = Job.m_pRequest->ResultJson();
+	json_value *pRoot = Req.ResultJson();
 	if(!pRoot)
 		return false;
 	bool Ok = false;
 	Result.clear();
 	Detected.clear();
-	switch(gs_aServices[Job.m_Service % NUM_SERVICES_TOTAL].m_Kind)
+	switch(gs_aServices[Service % NUM_SERVICES_TOTAL].m_Kind)
 	{
 	case KIND_GTX:
 		if(pRoot->type == json_array && pRoot->u.array.length > 0 && (*pRoot)[0].type == json_array)
@@ -363,59 +366,99 @@ void CTranslator::OnRender()
 	for(size_t i = 0; i < m_vActive.size();)
 	{
 		SJob &Job = m_vActive[i];
-		const EHttpState State = Job.m_pRequest->State();
-		if(State == EHttpState::QUEUED || State == EHttpState::RUNNING)
+		bool Done = false;
+		int Running = 0;
+
+		// первый удачный ответ побеждает, остальные запросы отменяются
+		for(size_t r = 0; r < Job.m_vReqs.size() && !Done;)
+		{
+			const int Service = Job.m_vReqs[r].first;
+			const std::shared_ptr<IHttpRequest> pReq = Job.m_vReqs[r].second;
+			const EHttpState State = pReq->State();
+			if(State == EHttpState::QUEUED || State == EHttpState::RUNNING)
+			{
+				Running++;
+				r++;
+				continue;
+			}
+			std::string Result, Detected;
+			if(State == EHttpState::DONE && Parse(Service, *pReq, Result, Detected))
+			{
+				if(gs_aServices[Service].m_Kind != KIND_GEMINI)
+					m_Preferred = Service;
+				if(m_Cache.size() >= MAX_CACHE)
+					m_Cache.clear();
+				m_Cache[Job.m_Target + "|" + Job.m_Text] = Result;
+				const bool SameLanguage = !Detected.empty() && str_comp_nocase_num(Detected.c_str(), Job.m_Target.c_str(), 2) == 0;
+				const bool SameText = str_comp_nocase(Result.c_str(), Job.m_Text.c_str()) == 0;
+				if(Job.m_Say || (!SameLanguage && !SameText))
+					Deliver(Job, Result);
+				Done = true;
+				break;
+			}
+			// ошибка этого сервиса: запоминаем причину
+			char aErr[128];
+			str_format(aErr, sizeof(aErr), "%s: %s (HTTP %d); ", gs_aServices[Service].m_pHost, State == EHttpState::DONE ? "неверный ответ" : "нет соединения", pReq->StatusCode());
+			if(Job.m_Errors.size() < 700)
+				Job.m_Errors += aErr;
+			if(gs_aServices[Service].m_Kind == KIND_GEMINI)
+				m_GeminiSkipUntil = Now + 45.0f;
+			Job.m_vReqs.erase(Job.m_vReqs.begin() + r);
+		}
+
+		if(Done)
+		{
+			for(auto &Req : Job.m_vReqs)
+				Req.second->Abort();
+			m_vActive.erase(m_vActive.begin() + i);
+			continue;
+		}
+
+		// следующий сервис запускается, если предыдущих нет или они отвечают слишком долго (гонка сервисов)
+		const bool TimeLeft = Now < Job.m_Deadline && Job.m_Started < NUM_SERVICES_TOTAL * 2;
+		if(TimeLeft && (Running == 0 || (Now - Job.m_LastStart > 1.2f && Running < 3)))
+		{
+			do
+			{
+				Job.m_Service = (Job.m_Service + 1) % NUM_SERVICES_TOTAL;
+			} while(!Usable(Job.m_Service, Now));
+			Start(Job);
+			Job.m_LastStart = Now;
+			i++;
+			continue;
+		}
+		if(Running > 0 && Now < Job.m_Deadline)
 		{
 			i++;
 			continue;
 		}
 
-		std::string Result, Detected;
-		const bool Ok = State == EHttpState::DONE && Parse(Job, Result, Detected);
-		if(Ok)
-		{
-			m_Failures = 0;
-			if(gs_aServices[Job.m_Service % NUM_SERVICES_TOTAL].m_Kind != KIND_GEMINI)
-				m_Preferred = Job.m_Service % NUM_SERVICES_TOTAL;
-			if(m_Cache.size() >= MAX_CACHE)
-				m_Cache.clear();
-			m_Cache[Job.m_Target + "|" + Job.m_Text] = Result;
-			const bool SameLanguage = !Detected.empty() && str_comp_nocase_num(Detected.c_str(), Job.m_Target.c_str(), 2) == 0;
-			const bool SameText = str_comp_nocase(Result.c_str(), Job.m_Text.c_str()) == 0;
-			if(Job.m_Say || (!SameLanguage && !SameText))
-				Deliver(Job, Result);
-			m_vActive.erase(m_vActive.begin() + i);
-			continue;
-		}
-
-		// the service failed: try the next one, wait a bit more each time
-		Job.m_pRequest = nullptr;
-		if(gs_aServices[Job.m_Service % NUM_SERVICES_TOTAL].m_Kind == KIND_GEMINI)
-			m_GeminiSkipUntil = Now + 45.0f;
-		do
-		{
-			Job.m_Service = (Job.m_Service + 1) % NUM_SERVICES_TOTAL;
-		} while(!Usable(Job.m_Service, Now));
-		Job.m_Tried++;
-		if(Job.m_Tried < NUM_SERVICES_TOTAL * 2)
-		{
-			m_Failures++;
-			m_Queue.push_front(std::move(Job));
-		}
-		else if(Job.m_Say)
+		// сдаёмся: сообщение не теряем, причину пишем в консоль (F1)
+		for(auto &Req : Job.m_vReqs)
+			Req.second->Abort();
+		char aMsg[900];
+		str_format(aMsg, sizeof(aMsg), "Не удалось перевести: %s", Job.m_Errors.c_str());
+		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "translator", aMsg);
+		if(Job.m_Say)
 		{
 			GameClient()->m_Chat.m_SkipTranslate = true;
-			GameClient()->m_Chat.SendChat(Job.m_Team, Job.m_Text.c_str()); // do not lose the message
+			GameClient()->m_Chat.SendChat(Job.m_Team, Job.m_Text.c_str());
 			GameClient()->m_Chat.m_SkipTranslate = false;
 		}
+		else if(Now - m_LastErrorEcho > 30.0f)
+		{
+			m_LastErrorEcho = Now;
+			GameClient()->m_Chat.Echo("[Перевод] сервисы не отвечают, подробности в консоли (F1)");
+		}
 		m_vActive.erase(m_vActive.begin() + i);
-		m_NextStart = Now + std::min(0.05f * m_Failures, 0.5f);
 	}
 
-	while(!m_Queue.empty() && (int)m_vActive.size() < MAX_ACTIVE && Now >= m_NextStart)
+	while(!m_Queue.empty() && (int)m_vActive.size() < MAX_ACTIVE)
 	{
 		SJob Job = std::move(m_Queue.front());
 		m_Queue.pop_front();
+		Job.m_Deadline = Now + (Job.m_Say ? 6.0f : 12.0f);
+		Job.m_LastStart = Now;
 		Start(Job);
 		m_vActive.push_back(std::move(Job));
 	}
