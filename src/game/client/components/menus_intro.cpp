@@ -45,14 +45,16 @@ void CMenus::DrawSparkiGradientIn(const CUIRect &Frame, const CUIRect &Rect, int
 	};
 	Rect.Draw4(Base(Rect.x, Rect.y), Base(Rect.x + Rect.w, Rect.y), Base(Rect.x, Rect.y + Rect.h), Base(Rect.x + Rect.w, Rect.y + Rect.h), Corners, Rounding);
 
-	// перелив: четыре угла панели медленно меняют цвет между тёмным фиолетовым и чёрным.
-	// Один цельный четырёхугольник, поэтому никаких полос и швов
-	const auto Wave = [&](float Phase, float Speed) { return 0.5f + 0.5f * std::sin(T * Speed + Phase); };
-	const auto Corner = [&](float U, float V, float Phase, float Speed) {
-		const float K = std::pow(Wave(Phase + (U * 1.3f - V * 1.1f) * 2.4f, Speed), 1.5f);
+	// перелив: цвет зависит только от положения в общем Frame, поэтому составные панели выглядят одним целым
+	const auto Corner = [&](float X, float Y) {
+		const float U = Frame.w > 0.0f ? (X - Frame.x) / Frame.w : 0.0f;
+		const float V = Frame.h > 0.0f ? (Y - Frame.y) / Frame.h : 0.0f;
+		const float W1 = 0.5f + 0.5f * std::sin(T * 0.45f + (U * 1.3f - V * 1.1f) * 2.4f);
+		const float W2 = 0.5f + 0.5f * std::sin(T * 0.38f + 1.7f + (U * 0.9f + V * 1.4f) * 2.0f);
+		const float K = std::pow(0.6f * W1 + 0.4f * W2, 1.5f);
 		return ColorRGBA(0.30f * K, 0.08f * K, 0.62f * K, 0.34f * K);
 	};
-	Rect.Draw4(Corner(0, 0, 0.0f, 0.45f), Corner(1, 0, 1.7f, 0.38f), Corner(0, 1, 3.4f, 0.5f), Corner(1, 1, 5.0f, 0.42f), Corners, Rounding);
+	Rect.Draw4(Corner(Rect.x, Rect.y), Corner(Rect.x + Rect.w, Rect.y), Corner(Rect.x, Rect.y + Rect.h), Corner(Rect.x + Rect.w, Rect.y + Rect.h), Corners, Rounding);
 }
 
 // Неоновая обводка: тонкая линия и две «кометы» по замкнутому контуру. Контур задан вершинами (x, y, радиус скругления)
@@ -552,7 +554,7 @@ void DrawPoly(IGraphics *pG, const std::vector<vec2> &vPoints, float Frac, float
 
 void CMenus::RenderGalaxyTitle(const CUIRect &Area)
 {
-	// Шрифт Audiowide (SIL OFL). Анимация проигрывается один раз за запуск: надпись «проявляется» слева направо
+	// Шрифт Yeseva One (SIL OFL). Анимация проигрывается один раз за запуск: надпись «проявляется» слева направо
 	// светлым неоновым контуром, затем внутри разгорается тёмно-фиолетовая заливка, переливающаяся чёрным.
 	static int64_t s_Start = 0;
 	const int64_t Now = time_get();
@@ -561,7 +563,7 @@ void CMenus::RenderGalaxyTitle(const CUIRect &Area)
 	const float T = (float)(Now - s_Start) / (float)time_freq();
 	const float Clock = (float)(Now % (time_freq() * 3600)) / (float)time_freq();
 
-	TextRender()->SetPreferredFont("fonts/Audiowide-Regular.ttf");
+	TextRender()->SetPreferredFont("fonts/YesevaOne-Regular.ttf");
 
 	const char *pText = "GALAXY CLIENT";
 	float Size = Area.h * 0.55f;

@@ -602,13 +602,7 @@ void CLayerTiles::BrushDraw(CLayer *pBrush, vec2 WorldPos)
 				if(Mode == 2)
 					Inside = dx * dx + dy * dy <= R * R + R / 2;
 				else if(Mode == 3)
-				{
-					// кристалл: вытянутый ромб с самой широкой частью выше середины, как у трапецоэдра
-					const float Wide = std::max(1.0f, R * 0.75f);
-					const float Third = R / 3.0f;
-					const float Half = dy <= -Third ? Wide * (dy + R + 0.5f) / (R - Third + 0.5f) : Wide * (R + 0.5f - dy) / (R + Third + 0.5f);
-					Inside = std::abs(dx) <= Half && dy >= -R && dy <= R;
-				}
+					Inside = std::abs(dx) + std::abs(dy) <= R; // ромб
 				if(!Inside)
 					continue;
 				const int fx = sx + dx, fy = sy + dy;

@@ -830,10 +830,10 @@ void CEditor::DoToolbarLayers(CUIRect ToolBar)
 
 			// фигуры: квадрат, круг, кристалл (трапецоэдр) + размер
 			{
-				static const char *s_apShapeNames[4] = {"Фигура: нет", "Квадрат", "Круг", "Кристалл"};
+				static const char *s_apShapeNames[4] = {"Фигура: нет", "Квадрат", "Круг", "Ромб"};
 				ToolbarBottom.VSplitLeft(85.0f, &Button, &ToolbarBottom);
 				static int s_ShapeButton = 0;
-				if(DoButton_Editor(&s_ShapeButton, s_apShapeNames[m_ShapeMode], m_ShapeMode != 0, &Button, BUTTONFLAG_LEFT, "Фигура: клик ставит заполненную кистью фигуру (квадрат, круг или кристалл). ПКМ - назад."))
+				if(DoButton_Editor(&s_ShapeButton, s_apShapeNames[m_ShapeMode], m_ShapeMode != 0, &Button, BUTTONFLAG_LEFT, "Фигура: клик ставит заполненную кистью фигуру (квадрат, круг или ромб). ПКМ - назад."))
 					m_ShapeMode = (m_ShapeMode + 1) % 4;
 				else if(Ui()->HotItem() == &s_ShapeButton && Ui()->MouseButtonClicked(1))
 					m_ShapeMode = (m_ShapeMode + 3) % 4;

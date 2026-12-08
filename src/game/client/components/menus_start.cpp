@@ -383,8 +383,9 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 	Menu.HSplitBottom(40.0f, &Menu, &Button);
 	static CButtonContainer s_QuitButton;
 	GrowStartButton(Button, &s_QuitButton);
+	const float QuitGlow = s_StartGrow[&s_QuitButton]; // слегка подсвечивается фиолетовым при наведении
 	bool UsedEscape = false;
-	if(GameClient()->m_Menus.DoButton_Menu(&s_QuitButton, Localize("Quit"), 0, &Button, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, Rounding, 0.5f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f)) || (UsedEscape = Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE)) || CheckHotKey(KEY_Q))
+	if(GameClient()->m_Menus.DoButton_Menu(&s_QuitButton, Localize("Quit"), 0, &Button, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, Rounding, 0.5f, ColorRGBA(0.50f * QuitGlow, 0.20f * QuitGlow, 0.95f * QuitGlow, 0.25f + 0.2f * QuitGlow)) || (UsedEscape = Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE)) || CheckHotKey(KEY_Q))
 	{
 		if(UsedEscape || GameClient()->Editor()->HasUnsavedData() || (GameClient()->CurrentRaceTime() / 60 >= g_Config.m_ClConfirmQuitTime && g_Config.m_ClConfirmQuitTime >= 0))
 		{
@@ -603,28 +604,6 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 				Ui()->DoLabel(&Value, apValues[Line], 10.5f, TEXTALIGN_ML);
 				TextRender()->TextColor(TextRender()->DefaultTextColor());
 			}
-		}
-	}
-
-	// чат друзей: кнопка слева сверху и окно под ней
-	{
-		CFriendChat &Chat = GameClient()->m_FriendChat;
-		CUIRect ChatButton(MainView.x + 12.0f, MainView.y + 12.0f, 120.0f, 26.0f);
-		static CButtonContainer s_ChatButton;
-		const int Badge = Chat.TotalUnread() + Chat.Pending();
-		char aLabel[48];
-		if(Badge > 0)
-			str_format(aLabel, sizeof(aLabel), "Чат друзей (%d)", Badge);
-		else
-			str_copy(aLabel, "Чат друзей");
-		if(GameClient()->m_Menus.DoButton_Menu(&s_ChatButton, aLabel, Chat.IsOpen(), &ChatButton, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 7.0f, 0.0f, Badge > 0 ? ColorRGBA(0.8f, 0.3f, 0.9f, 0.6f) : ColorRGBA(0.45f, 0.22f, 0.85f, 0.5f)))
-			Chat.Toggle();
-		if(Chat.IsOpen())
-		{
-			CUIRect Panel(MainView.x + 12.0f, MainView.y + 44.0f, 330.0f, std::min(430.0f, MainView.h - 60.0f));
-			static CButtonContainer s_ChatBlock;
-			Ui()->DoButtonLogic(&s_ChatBlock, 0, &Panel, BUTTONFLAG_LEFT); // клики не проходят к кнопкам меню под окном
-			Chat.RenderPanel(Panel);
 		}
 	}
 

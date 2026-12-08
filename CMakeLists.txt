@@ -1655,7 +1655,7 @@ set(EXPECTED_DATA
   fonts/SourceHanSans.ttc
   fonts/index.json
   fonts/OFL-fonts.txt
-  fonts/Audiowide-Regular.ttf
+  fonts/YesevaOne-Regular.ttf
   fonts/Inter-ExtraBold.otf
   fonts/Pacifico-Regular.ttf
   fonts/PressStart2P-Regular.ttf
@@ -2777,8 +2777,6 @@ if(CLIENT)
     components/touch_controls.h
     components/translator.cpp
     components/translator.h
-    components/friend_chat.cpp
-    components/friend_chat.h
     components/fx.cpp
     components/fx.h
     components/visuals.cpp
