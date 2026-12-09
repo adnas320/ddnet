@@ -281,7 +281,7 @@ void CMenus::RenderScanner(const CUIRect &Area)
 	static vec2 s_Mouse(0.0f, 0.0f);
 	static int64_t s_Last = 0;
 
-	const float Scale = 1.5f, Frequency = 2.0f, Ripple = 0.22f, Density = 11.0f;
+	const float Scale = 1.5f, Frequency = 2.0f, Ripple = 0.22f, Density = 9.0f;
 	const float SweepWidth = 1.6f, Trail = 0.5f, Glow = 0.6f, Spread = 0.7f;
 	const float MouseRadius = 0.5f, MouseStrength = 0.7f;
 	const ColorRGBA Color1(0.34f, 0.16f, 1.0f, 1.0f), Color2(1.0f, 0.62f, 0.99f, 1.0f), Color3(1.0f, 1.0f, 1.0f, 1.0f);
@@ -332,7 +332,7 @@ void CMenus::RenderScanner(const CUIRect &Area)
 	const float IntroFront = (-1.6f + 3.2f * ScSmoother(s_Intro)) / Scale;
 	const float IntroLeft = 1.0f - s_Intro;
 
-	const int Samples = 80;
+	const int Samples = 52; // меньше выборок = заметно дешевле на слабых ПК
 	const int KMin = (int)std::floor((-1.0f / Scale - 0.45f) * Density);
 	const int KMax = (int)std::ceil((1.0f / Scale + 0.45f) * Density);
 
@@ -440,12 +440,20 @@ void CMenus::RenderScanner(const CUIRect &Area)
 	Graphics()->TextureClear();
 	Graphics()->QuadsBegin();
 	Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.14f);
-	const float Step = 3.0f * PxToUnit;
+	const float Step = 4.0f * PxToUnit;
+	IGraphics::CQuadItem aLines[256];
+	int NumLines = 0;
 	for(float Y = Area.y; Y < Area.y + Area.h; Y += Step)
 	{
-		const IGraphics::CQuadItem Line(Area.x, Y, Area.w, 1.3f * PxToUnit);
-		Graphics()->QuadsDrawTL(&Line, 1);
+		aLines[NumLines++] = IGraphics::CQuadItem(Area.x, Y, Area.w, 1.3f * PxToUnit);
+		if(NumLines == 256)
+		{
+			Graphics()->QuadsDrawTL(aLines, NumLines);
+			NumLines = 0;
+		}
 	}
+	if(NumLines > 0)
+		Graphics()->QuadsDrawTL(aLines, NumLines);
 	Graphics()->QuadsEnd();
 }
 
@@ -568,8 +576,15 @@ void DrawPoly(IGraphics *pG, const std::vector<vec2> &vPoints, float Frac, float
 
 void CMenus::RenderGalaxyTitle(const CUIRect &Area)
 {
-	// Шрифт Yeseva One (SIL OFL). Анимация проигрывается один раз за запуск: надпись «проявляется» слева направо
-	// светлым неоновым контуром, затем внутри разгорается тёмно-фиолетовая заливка, переливающаяся чёрным.
+	// Логотип «Galaxy Client» — картинка data/galaxy_logo.png. Один раз за запуск: появляется с увеличением и лёгким «отскоком»,
+	// дальше спокойно покачивается и мягко пульсирует свечением. Всё это один-два прямоугольника, то есть почти бесплатно.
+	static IGraphics::CTextureHandle s_Logo;
+	static bool s_Tried = false;
+	if(!s_Tried)
+	{
+		s_Tried = true;
+		s_Logo = Graphics()->LoadTexture("galaxy_logo.png", IStorage::TYPE_ALL);
+	}
 	static int64_t s_Start = 0;
 	const int64_t Now = time_get();
 	if(s_Start == 0)
@@ -577,63 +592,50 @@ void CMenus::RenderGalaxyTitle(const CUIRect &Area)
 	const float T = (float)(Now - s_Start) / (float)time_freq();
 	const float Clock = (float)(Now % (time_freq() * 3600)) / (float)time_freq();
 
-	TextRender()->SetPreferredFont("fonts/YesevaOne-Regular.ttf");
+	const float Appear = std::clamp(T / 0.9f, 0.0f, 1.0f);
+	const float Back = 1.0f + 2.70158f * std::pow(Appear - 1.0f, 3.0f) + 1.70158f * std::pow(Appear - 1.0f, 2.0f); // easeOutBack
+	const float Scale = 0.55f + 0.45f * Back;
+	const float Alpha = std::clamp(T / 0.5f, 0.0f, 1.0f);
+	const float Bob = std::sin(Clock * 1.1f) * 2.5f * Appear;
 
-	const char *pText = "GALAXY CLIENT";
-	float Size = Area.h * 0.55f;
-	float W = TextRender()->TextWidth(Size, pText, -1, -1.0f);
-	if(W > Area.w)
+	if(!s_Logo.IsValid())
 	{
-		Size *= Area.w / W;
-		W = Area.w;
+		// запасной вариант, если файл не найден
+		TextRender()->TextColor(0.8f, 0.7f, 1.0f, Alpha);
+		Ui()->DoLabel(&Area, "Galaxy Client", Area.h * 0.5f, TEXTALIGN_MC);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		return;
 	}
-	const float X = Area.x + (Area.w - W) / 2.0f;
-	const float Y = Area.y + (Area.h - Size) / 2.0f;
 
-	const auto Ease = [](float t) {
-		t = std::clamp(t, 0.0f, 1.0f);
-		return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
-	};
-	const float Reveal = Ease(T / 1.3f);
-	const float Fill = Ease((T - 1.1f) / 0.9f);
+	const float Aspect = 512.0f / 214.0f;
+	float W = Area.w, H = W / Aspect;
+	if(H > Area.h)
+	{
+		H = Area.h;
+		W = H * Aspect;
+	}
+	W *= Scale;
+	H *= Scale;
+	const float X = Area.x + (Area.w - W) / 2.0f, Y = Area.y + (Area.h - H) / 2.0f + Bob;
+
+	Graphics()->TextureSet(s_Logo);
+	Graphics()->QuadsBegin();
+	Graphics()->SetColor(1.0f, 1.0f, 1.0f, Alpha);
+	IGraphics::CQuadItem Item(X, Y, W, H);
+	Graphics()->QuadsDrawTL(&Item, 1);
+	Graphics()->QuadsEnd();
+
+	// мягкое пульсирующее свечение: тот же логотип поверх, аддитивно и чуть крупнее
 	const float Pulse = 0.5f + 0.5f * std::sin(Clock * 1.6f);
-	const float Shimmer = 0.5f + 0.5f * std::sin(Clock * 1.3f);
-
-	const auto Put = [&](float Dx, float Dy, ColorRGBA Color) {
-		TextRender()->TextColor(Color);
-		TextRender()->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.0f);
-		TextRender()->Text(X + Dx, Y + Dy, Size, pText, -1.0f);
-	};
-
-	// проявление слева направо
-	const float WipeX = X - 8.0f + (W + 16.0f) * Reveal;
-	Ui()->ClipEnable(&Area);
-	CUIRect Clip(Area.x, Area.y, std::max(0.0f, WipeX - Area.x), Area.h);
-	Ui()->ClipEnable(&Clip);
-
-	// мягкое свечение
-	const float Glow = (0.10f + 0.06f * Pulse) * (0.4f + 0.6f * Fill);
-	for(int i = 0; i < 12; i++)
-	{
-		const float A = i * pi / 6.0f;
-		Put(std::cos(A) * Size * 0.09f, std::sin(A) * Size * 0.09f, ColorRGBA(0.55f, 0.30f, 1.0f, Glow));
-	}
-	// чёткий светлый контур (8 направлений)
-	const float O = std::max(1.0f, Size * 0.045f);
-	for(int i = 0; i < 16; i++)
-	{
-		const float A = i * pi / 8.0f;
-		Put(std::cos(A) * O, std::sin(A) * O, ColorRGBA(0.655f, 0.545f, 0.98f, 1.0f));
-	}
-	// заливка: тёмный фиолетовый, переливающийся чёрным
-	const float K = Shimmer;
-	Put(0.0f, 0.0f, ColorRGBA(0.02f + 0.30f * K * Fill, 0.005f + 0.07f * K * Fill, 0.05f + 0.45f * K * Fill, 1.0f));
-
-	Ui()->ClipDisable();
-	Ui()->ClipDisable();
-	TextRender()->SetPreferredFont("");
-	TextRender()->TextColor(TextRender()->DefaultTextColor());
-	TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+	Graphics()->BlendAdditive();
+	Graphics()->TextureSet(s_Logo);
+	Graphics()->QuadsBegin();
+	Graphics()->SetColor(0.55f, 0.35f, 1.0f, (0.10f + 0.12f * Pulse) * Alpha * Appear);
+	IGraphics::CQuadItem Glow(X - W * 0.015f, Y - H * 0.015f, W * 1.03f, H * 1.03f);
+	Graphics()->QuadsDrawTL(&Glow, 1);
+	Graphics()->QuadsEnd();
+	Graphics()->BlendNormal();
+	Graphics()->TextureClear();
 }
 
 // ---------------------------------------------------------------------------------------------

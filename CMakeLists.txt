@@ -1349,6 +1349,7 @@ set(EXPECTED_DATA
   audio/wp_switch-03.wv
   autoexec_server.cfg
   background_noise.png
+  galaxy_logo.png
   blob.png
   censorlist.txt
   communityicons/none.png
