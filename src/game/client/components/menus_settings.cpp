@@ -33,8 +33,10 @@ void CMenus::RenderSettings(CUIRect MainView)
 		Rest.HSplitTop(50.0f, &Top, &Rest);
 		CUIRect Frame = MainView;
 		Frame.w += TabBar.w;
-		DrawSparkiGradientIn(Frame, MainView, IGraphics::CORNER_B, 10.0f);
-		DrawSparkiGradientIn(Frame, Top, IGraphics::CORNER_BR, 10.0f);
+		// верхняя полоса на всю ширину и основная часть под ней: без шва между ними
+		CUIRect Strip(Frame.x, Frame.y, Frame.w, Top.h), Body(MainView.x, MainView.y + Top.h, MainView.w, MainView.h - Top.h);
+		DrawSparkiGradientIn(Frame, Strip, IGraphics::CORNER_NONE, 0.0f);
+		DrawSparkiGradientIn(Frame, Body, IGraphics::CORNER_B, 10.0f);
 		DrawSparkiBorderSettings(MainView, Top, 10.0f);
 	}
 	MainView.Margin(20.0f, &MainView);

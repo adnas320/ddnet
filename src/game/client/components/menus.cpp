@@ -738,7 +738,7 @@ void CMenus::RenderLoadingDirect(const char *pCaption, const char *pContent, std
 		// the menu background is not loaded yet.
 		return;
 	}
-	RenderScanner(*Ui()->Screen());
+	RenderMenuBackground();
 
 	m_LoadingState.m_LastRender = Now;
 
@@ -1047,7 +1047,7 @@ void CMenus::Render()
 	}
 	else
 	{
-		RenderScanner(*Ui()->Screen());
+		RenderMenuBackground();
 		ms_ColorTabbarInactive = ms_ColorTabbarInactiveOutgame;
 		ms_ColorTabbarActive = ms_ColorTabbarActiveOutgame;
 		ms_ColorTabbarHover = ms_ColorTabbarHoverOutgame;

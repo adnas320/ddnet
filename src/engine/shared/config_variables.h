@@ -854,6 +854,7 @@ MACRO_CONFIG_INT(ClStreakBest, cl_streak_best, 0, 0, 100000, CFGFLAG_CLIENT | CF
 MACRO_CONFIG_INT(ClStatPlaySeconds, cl_stat_play_seconds, 0, 0, 2000000000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Total seconds played on servers")
 MACRO_CONFIG_INT(ClStatSessions, cl_stat_sessions, 0, 0, 2000000000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Number of server joins")
 MACRO_CONFIG_INT(ClStatPets, cl_stat_pets, 0, 0, 2000000000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Times the start menu tee was petted")
+MACRO_CONFIG_INT(ClMenuBg, cl_menu_bg, 0, 0, 2, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Menu background: 0 scanner, 1 purple galaxy, 2 plain dark")
 MACRO_CONFIG_INT(ClMenuPurple, cl_menu_purple, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Purple galaxy menu background")
 MACRO_CONFIG_STR(ClFriendUid, cl_friend_uid, 32, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Own friend chat code")
 MACRO_CONFIG_STR(ClFriendChatServer, cl_friend_chat_server, 128, "https://ntfy.sh", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Relay server for the friend chat (ntfy compatible)")

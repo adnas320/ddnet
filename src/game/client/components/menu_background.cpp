@@ -88,8 +88,7 @@ void CMenuBackground::OnInit()
 
 	m_IsInit = true;
 
-	if(g_Config.m_ClMenuMap[0] != '\0')
-		LoadMenuBackground();
+	// карта фона меню DDNet больше не загружается: фон рисует CMenus::RenderMenuBackground
 
 	m_Camera.m_ZoomSet = false;
 	m_Camera.m_ZoomSmoothingTarget = 0;
@@ -170,6 +169,7 @@ int CMenuBackground::ThemeScan(const char *pName, int IsDir, int DirType, void *
 
 void CMenuBackground::LoadMenuBackground(bool HasDayHint, bool HasNightHint)
 {
+	return;
 	if(!m_IsInit)
 		return;
 

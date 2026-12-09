@@ -686,6 +686,7 @@ public:
 	void RenderPurpleBackground();
 	// частицы на фоне главного меню, название «Galaxy Client» и ползунок громкости с волной
 	void RenderScanner(const CUIRect &Area);
+	void RenderMenuBackground();
 	void RenderGalaxyTitle(const CUIRect &Area);
 	void DoWakeSlider(int *pValue, const CUIRect &Rect, const char *pLabel);
 	// скин друга из списка друзей (если он известен), нужен чату друзей

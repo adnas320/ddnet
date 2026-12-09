@@ -254,6 +254,20 @@ float ScHash(float a, float b)
 
 } // namespace
 
+void CMenus::RenderMenuBackground()
+{
+	if(g_Config.m_ClMenuBg == 1)
+		RenderPurpleBackground();
+	else if(g_Config.m_ClMenuBg == 2)
+	{
+		Ui()->MapScreen();
+		Graphics()->TextureClear();
+		Ui()->Screen()->Draw4(ColorRGBA(0.03f, 0.02f, 0.06f, 1.0f), ColorRGBA(0.01f, 0.01f, 0.03f, 1.0f), ColorRGBA(0.01f, 0.01f, 0.03f, 1.0f), ColorRGBA(0.0f, 0.0f, 0.01f, 1.0f), IGraphics::CORNER_NONE, 0.0f);
+	}
+	else
+		RenderScanner(*Ui()->Screen());
+}
+
 void CMenus::RenderScanner(const CUIRect &Area)
 {
 	struct SPing

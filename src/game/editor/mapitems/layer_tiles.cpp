@@ -602,7 +602,7 @@ void CLayerTiles::BrushDraw(CLayer *pBrush, vec2 WorldPos)
 				if(Mode == 2)
 					Inside = dx * dx + dy * dy <= R * R + R / 2;
 				else if(Mode == 3)
-					Inside = std::abs(dx) + std::abs(dy) <= R; // ромб
+					Inside = (float)std::abs(dx) / (R * 0.55f + 0.5f) + (float)std::abs(dy) / (R + 0.5f) <= 1.0f; // вытянутый ромб (высота ~ вдвое больше ширины)
 				if(!Inside)
 					continue;
 				const int fx = sx + dx, fy = sy + dy;
