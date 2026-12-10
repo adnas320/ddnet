@@ -433,7 +433,9 @@ public:
 	bool m_GeneratorActive = false;
 	bool m_GeneratorDragging = false;
 	bool m_GeneratorPart = false; // replaces a piece of the map instead of building a whole course
-	bool m_GeneratorFly = false; // 3x3 only: adds fly parts with jetpack
+	bool m_GeneratorFly = false; // unused, kept for old configs
+	int m_GeneratorFlyLevel = 1; // 0 off, 1 some, 2 lots of fly parts (pseudofly, gates, halls)
+	int m_GeneratorDuoLevel = 1; // 0 off, 1 some, 2 lots of duo parts (two players needed)
 	bool m_GeneratorReady = false; // settings confirmed with Done, now the zone is selected
 	ivec2 m_GeneratorStart = ivec2(0, 0);
 	ivec2 m_GeneratorEnd = ivec2(0, 0);
@@ -460,8 +462,16 @@ public:
 		std::vector<std::shared_ptr<IEditorAction>> m_vpActions;
 	};
 	SGeneratorJob m_GeneratorJob;
+	struct SGenPlanItem
+	{
+		int m_Id = 0;
+		int m_Len = 0;
+	};
 	struct SGeneratorSearch
 	{
+		std::vector<SGenPlanItem> m_vBestPlan; // the plan (sections in order) of the best course, the search mutates it
+		unsigned m_BestSeed = 0;
+		int m_Improvements = 0;
 		bool m_Active = false;
 		int m_X0 = 0, m_Y0 = 0, m_X1 = 0, m_Y1 = 0;
 		float m_Elapsed = 0.0f;

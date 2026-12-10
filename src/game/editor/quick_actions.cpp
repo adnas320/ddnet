@@ -124,7 +124,9 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 
 	// teleporters are only possible when the tele layer (if there is one) covers the zone
 	std::shared_ptr<CLayerTele> pTeleLayer = Map()->m_pTeleLayer;
-	const bool Fly = m_GeneratorFly && m_GeneratorStyle == 1;
+	const int FlyLevel = std::clamp(m_GeneratorFlyLevel, 0, 2), DuoLevel = std::clamp(m_GeneratorDuoLevel, 0, 2);
+	const bool Fly = FlyLevel > 0;
+	const bool Duo = DuoLevel > 0;
 	const bool Part = m_GeneratorPart;
 
 	// a part has to fit in: the rows where the neighbours on the left and on the right are open are read from the map
@@ -197,6 +199,7 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 	const int Attempts = Stage == 1 ? 1 : 0;
 	for(int Attempt = 0; Attempt < Attempts; Attempt++)
 	{
+	unsigned CurrentSeed = 0;
 	// ---- local buffers, everything starts as solid ----
 	enum
 	{
@@ -282,18 +285,32 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 		S_EDGE,
 		S_ALED,
 		S_FLYRUN,
+		S_DUOSPLIT,
+		S_DUOSYNC,
+		S_DUOGAP,
+		S_FLYGATES,
 		NUM_SECTIONS,
 	};
 	// minimum height of the chamber a section needs
-	const int aNeedHeight[NUM_SECTIONS] = {5, 9, 7, 8, 6, 6, 5, 9, 9, 5, 7, 6, 10, 10, 12, 13, 10, 10, 14, 10, 12, 17, 10, 10, 10, 9};
+	const int aNeedHeight[NUM_SECTIONS] = {5, 9, 7, 8, 6, 6, 5, 9, 9, 5, 7, 6, 10, 10, 12, 13, 10, 10, 14, 10, 12, 17, 10, 10, 10, 9, 13, 12, 10, 12};
 	static const int s_aNovice[] = {S_ALED, S_EDGE, S_STICKS, S_HALL, S_HALL, S_CAVE, S_CAVE, S_CAVE, S_FREEZEROOM, S_PLATFORMS, S_STAIRS, S_NOHOOK, S_ZIGZAG, S_SHAFT, S_BLOCKS};
 	static const int s_aModerate[] = {S_ALED, S_FLYRUN, S_STICKS, S_EDGE, S_TELELINE, S_HALL, S_TELELINE, S_FRLINES, S_FREEZEROOM, S_FRLINES, S_CAVE, S_PLATFORMS, S_BLOCKS, S_ZIGZAG, S_FREEZEFLOOR, S_PIT, S_SHAFT, S_HOOK, S_STAIRS, S_NOHOOK, S_FREEZELINED, S_SQUEEZE, S_BLOCKS};
 	static const int s_aBrutal[] = {S_ALED, S_FLYRUN, S_ALED, S_FLYRUN, S_EDGE, S_STICKS, S_TELELINE, S_LADDER, S_LADDER, S_LADDER, S_FRLINES, S_BLOCKS, S_ZIGZAG, S_PIT, S_SHAFT, S_HOOK, S_SQUEEZE, S_FREEZELINED, S_SQUEEZE, S_PIT, S_PLATFORMS, S_BLOCKS};
 	const int *pPool = Diff == 0 ? s_aNovice : (Diff == 1 ? s_aModerate : s_aBrutal);
 	const int PoolSize = Diff == 0 ? (int)std::size(s_aNovice) : (Diff == 1 ? (int)std::size(s_aModerate) : (int)std::size(s_aBrutal));
 
+	static const int s_aFlyPool[] = {S_PSEUDO, S_DUMMYGAP, S_PSEUDOV, S_FLY, S_FLYRUN, S_ALED, S_FLYGATES, S_FLYGATES, S_FLY, S_FLYRUN};
+	static const int s_aDuoPool[] = {S_DUOSPLIT, S_DUOSYNC, S_DUOGAP, S_DUOSPLIT, S_DUOSYNC, S_DUOGAP};
+	// how hard a section is (1 to 5), the course should get harder towards the end
+	static const int s_aHard[NUM_SECTIONS] = {1, 2, 2, 3, 2, 3, 3, 3, 2, 4, 2, 4, 2, 3, 5, 4, 4, 2, 4, 4, 4, 5, 3, 3, 4, 4, 4, 5, 4, 4};
+	const auto IsFlyId = [](int Id) { return Id == S_PSEUDO || Id == S_DUMMYGAP || Id == S_PSEUDOV || Id == S_FLY || Id == S_FLYRUN || Id == S_ALED || Id == S_FLYGATES; };
+	const auto IsDuoId = [](int Id) { return Id == S_DUOSPLIT || Id == S_DUOSYNC || Id == S_DUOGAP; };
+	const int FlyChance = FlyLevel == 0 ? 0 : (FlyLevel == 1 ? 22 : 45);
+	const int DuoChance = DuoLevel == 0 ? 0 : (DuoLevel == 1 ? 20 : 40);
+
 	int TeleUsed = 0;
 	int DummyParts = 0;
+	int DuoParts = 0;
 	unsigned UsedMask = 0;
 	bool UsedFreeze = false;
 	const auto FreezeAir = [&](int x, int y) {
@@ -856,6 +873,120 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 			}
 			break;
 		}
+		case S_DUOGAP:
+		{
+			// two players: a lake of freeze that is too wide to cross and has a small island in the middle.
+			// One tee waits on the island and pulls the other one over, then they swap.
+			DuoParts++;
+			const int Bank = 5;
+			Fill(x0 + 1, c, x1 - x0 - 2, 2, T_NOHOOK);
+			for(int xx = x0 + 2; xx < x1 - 2; xx++)
+				Put(xx, f + 1, T_SOLID);
+			const int Mid = (x0 + x1) / 2;
+			for(int xx = x0 + 1 + Bank; xx < x1 - 1 - Bank; xx++)
+				for(int yy = f - 2; yy <= f; yy++)
+					Put(xx, yy, T_FREEZE);
+			Fill(Mid - 2, f - 1, 5, 2, T_SOLID);
+			for(int dx = -1; dx <= 1; dx++)
+				Put(Mid + dx, f - 2, T_UNFREEZE);
+			Put(x0 + 2, f, T_UNFREEZE);
+			Put(x1 - 3, f, T_UNFREEZE);
+			// an unhookable bar above the island: it can be used to swing, not to hold on
+			if(Height >= 10)
+				Fill(Mid - 4, c + 4, 8, 1, T_NOHOOK);
+			UsedFreeze = true;
+			break;
+		}
+		case S_DUOSPLIT:
+		{
+			// two players: a hookthrough wall splits the hall into an upper and a lower lane, each tee walks its own lane
+			// and they have to hook each other through the wall to get past the freeze.
+			DuoParts++;
+			if(Height < 12)
+			{
+				for(int xx = x0 + 1; xx < x1 - 1; xx++)
+					FreezeAir(xx, f);
+				break;
+			}
+			const int Div = c + Height / 2;
+			for(int xx = x0 + 2; xx < x1 - 2; xx++)
+			{
+				Put(xx, Div, T_HOOKTHROUGH);
+				if((xx - x0) % 9 < 6)
+					FreezeAir(xx, f);
+				if((xx - x0 + 4) % 10 < 4)
+					FreezeAir(xx, Div + 1);
+			}
+			for(int px = x0 + 5; px + 4 < x1 - 3; px += Rand(7, 10))
+			{
+				const int h = Rand(2, std::max(2, Div - c - 3));
+				Fill(px, Div - h, 2, h, T_SOLID);
+				FreezeAir(px, Div - h - 1);
+				FreezeAir(px + 1, Div - h - 1);
+			}
+			for(int px = x0 + 7; px + 4 < x1 - 3; px += Rand(9, 13))
+			{
+				const int h = Rand(2, std::max(2, f - Div - 3));
+				Fill(px, f - h + 1, 2, h, T_SOLID);
+			}
+			UsedFreeze = true;
+			break;
+		}
+		case S_DUOSYNC:
+		{
+			// two players: two narrow tunnels on top of each other, joined by hookthrough windows.
+			// The freeze patches of the two tunnels are shifted, so the tees have to help each other across.
+			DuoParts++;
+			if(Height < 11)
+			{
+				for(int xx = x0 + 1; xx < x1 - 1; xx++)
+					FreezeAir(xx, f);
+				break;
+			}
+			const int LaneH = 4;
+			const int TopY = c + 1, BotY = f - LaneH;
+			Fill(x0 + 2, c, x1 - x0 - 4, Height, T_SOLID);
+			Fill(x0 + 2, TopY, x1 - x0 - 4, LaneH, T_AIR);
+			Fill(x0 + 2, BotY, x1 - x0 - 4, LaneH, T_AIR);
+			for(int wx = x0 + 6; wx + 3 < x1 - 4; wx += Rand(6, 9))
+				Fill(wx, TopY + LaneH, 2, BotY - (TopY + LaneH), T_HOOKTHROUGH);
+			for(int xx = x0 + 3; xx < x1 - 3; xx++)
+			{
+				if((xx - x0) % 14 >= 4 && (xx - x0) % 14 < 10)
+					Put(xx, TopY + LaneH - 1, T_FREEZE);
+				if((xx - x0 + 7) % 14 >= 4 && (xx - x0 + 7) % 14 < 10)
+					Put(xx, BotY + LaneH - 1, T_FREEZE);
+			}
+			Put(x0 + 3, TopY + LaneH - 1, T_UNFREEZE);
+			Put(x0 + 3, BotY + LaneH - 1, T_UNFREEZE);
+			UsedFreeze = true;
+			break;
+		}
+		case S_FLYGATES:
+		{
+			// fly gates: walls of freeze with a gap that moves up and down, the tee flies through them one after another.
+			DummyParts++;
+			Fill(x0 + 1, c, x1 - x0 - 2, 2, T_NOHOOK);
+			for(int xx = x0 + 2; xx < x1 - 2; xx++)
+			{
+				FreezeAir(xx, c + 2);
+				FreezeAir(xx, f);
+			}
+			const int GapH = Diff == 2 ? 4 : 5;
+			int GapY = Rand(c + 4, std::max(c + 4, f - GapH - 1));
+			for(int px = x0 + 6; px + 4 < x1 - 3; px += Rand(6, 8))
+			{
+				GapY = std::clamp(GapY + Rand(-4, 4), c + 3, std::max(c + 3, f - GapH - 1));
+				for(int yy = c + 2; yy <= f; yy++)
+					if(yy < GapY || yy >= GapY + GapH)
+						for(int dx = 0; dx < 2; dx++)
+							FreezeAir(px + dx, yy);
+			}
+			Put(x0 + 2, f - 1, T_UNFREEZE);
+			Put(x1 - 3, f - 1, T_UNFREEZE);
+			UsedFreeze = true;
+			break;
+		}
 		default:
 			break;
 		}
@@ -872,7 +1003,7 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 	};
 	const auto Decorate = [&](int Id, int x0, int x1, int c, int f) {
 		const int Height = f - c + 1;
-		if(Height < 14 || Id == S_PSEUDO || Id == S_DUMMYGAP || Id == S_PSEUDOV || Id == S_FLY || Id == S_ALED || Id == S_FLYRUN || Id == S_SQUEEZE || Id == S_TELELINE)
+		if(Height < 14 || Id == S_PSEUDO || Id == S_DUMMYGAP || Id == S_PSEUDOV || Id == S_FLY || Id == S_ALED || Id == S_FLYRUN || Id == S_SQUEEZE || Id == S_TELELINE || Id == S_DUOSPLIT || Id == S_DUOSYNC || Id == S_DUOGAP || Id == S_FLYGATES)
 			return;
 		const int Wd = x1 - x0;
 		// floating bars on several levels
@@ -957,26 +1088,82 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 	int x = Part ? 3 : 11;
 	int SinceTele = 0;
 	int LastId = -1;
+	const auto PickId = [&](int Last) {
+		int Pick = pPool[Rand(0, PoolSize - 1)];
+		if(Pick == Last)
+			Pick = pPool[Rand(0, PoolSize - 1)];
+		if(FlyChance > 0 && Rand(0, 99) < FlyChance)
+			Pick = s_aFlyPool[Rand(0, (int)std::size(s_aFlyPool) - 1)];
+		else if(DuoChance > 0 && Rand(0, 99) < DuoChance)
+			Pick = s_aDuoPool[Rand(0, (int)std::size(s_aDuoPool) - 1)];
+		return Pick;
+	};
+	// Search: a run of the generator is not only random. After a few tries the plan of the best course so far is changed a
+	// little (a section is replaced, swapped, removed, inserted or made longer) and rated again, so a long search keeps improving.
+	std::vector<SGenPlanItem> vPlan;
+	std::vector<SGenPlanItem> vWant;
+	size_t PlanIndex = 0;
+	bool Evolve = false;
+	{
+		SGeneratorSearch &Srch = m_GeneratorSearch;
+		Evolve = m_GeneratorThink > 0 && !Srch.m_vBestPlan.empty() && Srch.m_Tries >= 6 && Rand(0, 99) < (m_GeneratorThink == 2 ? 88 : 72);
+		unsigned AttemptSeed = (unsigned)Rng();
+		if(Evolve)
+		{
+			vWant = Srch.m_vBestPlan;
+			AttemptSeed = Rand(0, 99) < 35 ? AttemptSeed : Srch.m_BestSeed;
+			const int Mutations = Rand(1, m_GeneratorThink == 2 ? 3 : 2);
+			for(int Mut = 0; Mut < Mutations && !vWant.empty(); Mut++)
+			{
+				const int Index = Rand(0, (int)vWant.size() - 1);
+				const int Kind = Rand(0, 4);
+				if(Kind == 0)
+					vWant[Index].m_Id = PickId(-1);
+				else if(Kind == 1)
+					std::swap(vWant[Index], vWant[Rand(0, (int)vWant.size() - 1)]);
+				else if(Kind == 2 && vWant.size() > 4)
+					vWant.erase(vWant.begin() + Index);
+				else if(Kind == 3)
+				{
+					SGenPlanItem Item;
+					Item.m_Id = PickId(-1);
+					Item.m_Len = 0;
+					vWant.insert(vWant.begin() + Index, Item);
+				}
+				else
+					vWant[Index].m_Len = std::max(14, vWant[Index].m_Len + Rand(-8, 8));
+			}
+		}
+		CurrentSeed = AttemptSeed;
+		Rng.seed(AttemptSeed);
+	}
 	int &NumTele = TeleUsed;
 	while(x < FinishStart - 8)
 	{
-		int Id = pPool[Rand(0, PoolSize - 1)];
-		if(Id == LastId)
-			Id = pPool[Rand(0, PoolSize - 1)];
-		if(Fly && Rand(0, 99) < 45)
+		int Id;
+		int PlanLen = -1;
+		if(Evolve && PlanIndex < vWant.size())
 		{
-			static const int s_aDummy[] = {S_PSEUDO, S_PSEUDO, S_DUMMYGAP, S_PSEUDOV, S_FLY, S_FLY};
-			Id = s_aDummy[Rand(0, 5)];
+			Id = vWant[PlanIndex].m_Id;
+			PlanLen = vWant[PlanIndex].m_Len;
 		}
+		else
+			Id = PickId(LastId);
+		PlanIndex++;
 		UsedMask |= 1u << Id;
 		LastId = Id;
 		int Len = Rand(Diff == 0 ? 18 : 16, Diff == 0 ? 28 : 26) + (B == 3 ? 4 : 0);
-		if(Id == S_PSEUDO || Id == S_DUMMYGAP || Id == S_FLY || Id == S_FLYRUN)
+		if(Id == S_PSEUDO || Id == S_DUMMYGAP || Id == S_FLY || Id == S_FLYRUN || Id == S_FLYGATES || Id == S_DUOSPLIT || Id == S_DUOSYNC)
 			Len = Rand(30, 44);
+		else if(Id == S_DUOGAP)
+			Len = Rand(26, 34);
 		else if(Id == S_ALED)
 			Len = Rand(26, 34);
 		else if(Id == S_PSEUDOV)
 			Len = Rand(26, 36);
+		if(PlanLen > 0)
+			Len = PlanLen;
+		vPlan.push_back({Id, Len});
 		int End = std::min(x + Len, FinishStart);
 		if(FinishStart - End < 14)
 			End = FinishStart;
@@ -1250,9 +1437,9 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 					if(!Supported(Cur))
 						Unsupported++;
 				}
-				const float Weight = Fly ? 0.4f : 4.0f;
+				const float Weight = (Fly || Duo) ? 0.4f : 4.0f;
 				Score = 1000.0f - Weight * (float)Unsupported + 0.4f * (float)std::min(PathLength, W * 2);
-				if(Unsupported > 12 && !Fly)
+				if(Unsupported > 12 && !Fly && !Duo)
 					Score -= 400.0f;
 			}
 			else
@@ -1267,10 +1454,53 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 			Variety += Mask & 1u;
 		Score += (float)Variety * 12.0f + (float)TeleUsed * 15.0f + (float)(Rng() % 1000) / 100.0f;
 		if(Fly)
-			Score += (float)std::min(DummyParts, 6) * 40.0f;
+			Score += (float)std::min(DummyParts, 6) * 25.0f;
+		if(Duo)
+			Score += (float)std::min(DuoParts, 5) * 30.0f;
+		// quality of the plan: no repetition, many different neighbours, a rising difficulty, the wanted share of fly and duo
+		{
+			const int N = (int)vPlan.size();
+			if(N >= 3)
+			{
+				int aCount[NUM_SECTIONS] = {};
+				std::vector<char> vBigram((size_t)NUM_SECTIONS * NUM_SECTIONS, 0);
+				int SameAdj = 0, Bigrams = 0, FlyItems = 0, DuoItems = 0, MaxCount = 0;
+				float Ramp = 0.0f;
+				for(int i = 0; i < N; i++)
+				{
+					const int PlanId = std::clamp(vPlan[i].m_Id, 0, (int)NUM_SECTIONS - 1);
+					MaxCount = std::max(MaxCount, ++aCount[PlanId]);
+					FlyItems += IsFlyId(PlanId) ? 1 : 0;
+					DuoItems += IsDuoId(PlanId) ? 1 : 0;
+					Ramp += ((float)s_aHard[PlanId] - 3.0f) * ((float)i / (float)(N - 1) - 0.5f);
+					if(i > 0)
+					{
+						const int Prev = std::clamp(vPlan[i - 1].m_Id, 0, (int)NUM_SECTIONS - 1);
+						SameAdj += Prev == PlanId ? 1 : 0;
+						char &Cell = vBigram[(size_t)Prev * NUM_SECTIONS + PlanId];
+						if(!Cell)
+						{
+							Cell = 1;
+							Bigrams++;
+						}
+					}
+				}
+				Score -= 35.0f * (float)SameAdj;
+				Score -= 220.0f * std::max(0.0f, (float)MaxCount / (float)N - 0.28f);
+				Score += 5.0f * (float)Bigrams;
+				Score += (Diff == 0 ? 40.0f : 90.0f) * Ramp / (float)N;
+				const float FlyTarget = FlyLevel == 0 ? 0.08f : (FlyLevel == 1 ? 0.22f : 0.45f);
+				const float DuoTarget = DuoLevel == 0 ? 0.0f : (DuoLevel == 1 ? 0.20f : 0.40f);
+				Score -= 260.0f * std::abs((float)FlyItems / (float)N - FlyTarget);
+				Score -= 260.0f * std::abs((float)DuoItems / (float)N - DuoTarget);
+			}
+		}
 		if(Score > BestScore)
 		{
 			BestScore = Score;
+			m_GeneratorSearch.m_vBestPlan = vPlan;
+			m_GeneratorSearch.m_BestSeed = CurrentSeed;
+			m_GeneratorSearch.m_Improvements++;
 			vOutBuf = vBuf;
 			vOutTeleType = vTeleType;
 			vOutTeleNum = vTeleNum;

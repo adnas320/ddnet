@@ -4310,7 +4310,7 @@ void CEditor::RenderGeneratorOverlay()
 		str_format(aText, sizeof(aText), "Thinking: %d:%02d left", Left / 60, Left % 60);
 		Ui()->DoLabel(&Label, aText, 11.0f, TEXTALIGN_ML);
 		Panel.HSplitTop(14.0f, &Label, &Panel);
-		str_format(aText, sizeof(aText), "%d courses built and checked, best rating %d", Search.m_Tries, (int)Search.m_BestScore);
+		str_format(aText, sizeof(aText), "%d courses built, %d improvements, best rating %d", Search.m_Tries, Search.m_Improvements, (int)Search.m_BestScore);
 		Ui()->DoLabel(&Label, aText, 9.0f, TEXTALIGN_ML);
 		Panel.HSplitTop(4.0f, nullptr, &Bar);
 		Bar.h = 10.0f;
@@ -4349,7 +4349,7 @@ void CEditor::RenderGeneratorOverlay()
 	// "Generation" panel: first choose the settings and press Done, then select the zone
 	if(!m_GeneratorReady)
 	{
-		CUIRect Panel = {Ui()->Screen()->w / 2.0f - 160.0f, 70.0f, 320.0f, (m_GeneratorStyle == 1 ? 175.0f : 154.0f)};
+		CUIRect Panel = {Ui()->Screen()->w / 2.0f - 160.0f, 70.0f, 320.0f, 196.0f};
 		Panel.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.8f), IGraphics::CORNER_ALL, 6.0f);
 		Panel.Margin(6.0f, &Panel);
 		CUIRect Row, Button;
@@ -4392,25 +4392,40 @@ void CEditor::RenderGeneratorOverlay()
 		Panel.HSplitTop(3.0f, nullptr, &Panel);
 		Row.VSplitLeft(62.0f, &Button, &Row);
 		Ui()->DoLabel(&Button, "Thinking", 10.0f, TEXTALIGN_ML);
-		static const char *s_apThink[3] = {"Fast", "Normal", "Long (5 min)"};
+		static const char *s_apThink[3] = {"Fast", "Normal (1 min)", "Long (5 min)"};
 		for(int i = 0; i < 3; i++)
 		{
-			Row.VSplitLeft(i == 2 ? 80.0f : 62.0f, &Button, &Row);
+			Row.VSplitLeft(i == 0 ? 50.0f : (i == 1 ? 90.0f : 84.0f), &Button, &Row);
 			Row.VSplitLeft(2.0f, nullptr, &Row);
 			if(DoButton_Editor(&s_aThink[i], s_apThink[i], m_GeneratorThink == i, &Button, BUTTONFLAG_LEFT, "How long the generator takes. The course is built step by step while it works."))
 				m_GeneratorThink = i;
 		}
 
-		if(m_GeneratorStyle == 1)
 		{
-			static char s_Fly;
+			static char s_aFly[3], s_aDuo[3];
+			static const char *s_apLevels[3] = {"Off", "Some", "Lots"};
 			Panel.HSplitTop(18.0f, &Row, &Panel);
 			Panel.HSplitTop(3.0f, nullptr, &Panel);
 			Row.VSplitLeft(62.0f, &Button, &Row);
-			Ui()->DoLabel(&Button, "Parts", 10.0f, TEXTALIGN_ML);
-			Row.VSplitLeft(70.0f, &Button, &Row);
-			if(DoButton_Editor(&s_Fly, "Fly", m_GeneratorFly, &Button, BUTTONFLAG_LEFT, "Adds fly parts for a dummy (pseudofly): corridors, gaps and lanes that cannot be passed alone."))
-				m_GeneratorFly = !m_GeneratorFly;
+			Ui()->DoLabel(&Button, "Fly", 10.0f, TEXTALIGN_ML);
+			for(int i = 0; i < 3; i++)
+			{
+				Row.VSplitLeft(70.0f, &Button, &Row);
+				Row.VSplitLeft(2.0f, nullptr, &Row);
+				if(DoButton_Editor(&s_aFly[i], s_apLevels[i], m_GeneratorFlyLevel == i, &Button, BUTTONFLAG_LEFT, "Fly parts: pseudofly corridors, freeze gates, fly halls and slaloms. Needs a partner (dummy) or a jetpack."))
+					m_GeneratorFlyLevel = i;
+			}
+			Panel.HSplitTop(18.0f, &Row, &Panel);
+			Panel.HSplitTop(3.0f, nullptr, &Panel);
+			Row.VSplitLeft(62.0f, &Button, &Row);
+			Ui()->DoLabel(&Button, "Duo", 10.0f, TEXTALIGN_ML);
+			for(int i = 0; i < 3; i++)
+			{
+				Row.VSplitLeft(70.0f, &Button, &Row);
+				Row.VSplitLeft(2.0f, nullptr, &Row);
+				if(DoButton_Editor(&s_aDuo[i], s_apLevels[i], m_GeneratorDuoLevel == i, &Button, BUTTONFLAG_LEFT, "Duo parts for two players: islands in a freeze lake, two lanes divided by a hookthrough wall, synchronised tunnels."))
+					m_GeneratorDuoLevel = i;
+			}
 		}
 
 		{
