@@ -290,13 +290,15 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 		S_DUOGAP,
 		S_FLYGATES,
 		S_SNAKE,
+		S_TOWERS,
+		S_HANGERS,
 		NUM_SECTIONS,
 	};
 	// minimum height of the chamber a section needs
-	const int aNeedHeight[NUM_SECTIONS] = {5, 9, 7, 8, 6, 6, 5, 9, 9, 5, 7, 6, 10, 10, 12, 13, 10, 10, 14, 10, 12, 17, 10, 10, 10, 9, 13, 12, 10, 12, 14};
+	const int aNeedHeight[NUM_SECTIONS] = {5, 9, 7, 8, 6, 6, 5, 9, 9, 5, 7, 6, 10, 10, 12, 13, 10, 10, 14, 10, 12, 17, 10, 10, 10, 9, 13, 12, 10, 12, 14, 16, 16};
 	// Novice: mostly a snake of bars (like the sketch of the map maker): thin hookable bars joined corner to corner, so that the tee
 	// hooks from bar to bar over the cracks. Only parts that can be played alone, no dummy parts.
-	static const int s_aNovice[] = {S_SNAKE, S_SNAKE, S_SNAKE, S_SNAKE, S_SNAKE, S_SNAKE, S_STICKS, S_STICKS, S_EDGE, S_EDGE, S_PLATFORMS, S_STAIRS, S_CAVE};
+	static const int s_aNovice[] = {S_TOWERS, S_TOWERS, S_TOWERS, S_TOWERS, S_HANGERS, S_HANGERS, S_HANGERS, S_SNAKE, S_SNAKE, S_STICKS, S_EDGE};
 	static const int s_aModerate[] = {S_ALED, S_FLYRUN, S_STICKS, S_EDGE, S_TELELINE, S_HALL, S_TELELINE, S_FRLINES, S_FREEZEROOM, S_FRLINES, S_CAVE, S_PLATFORMS, S_BLOCKS, S_ZIGZAG, S_FREEZEFLOOR, S_PIT, S_SHAFT, S_HOOK, S_STAIRS, S_NOHOOK, S_FREEZELINED, S_SQUEEZE, S_BLOCKS};
 	static const int s_aBrutal[] = {S_ALED, S_FLYRUN, S_ALED, S_FLYRUN, S_EDGE, S_STICKS, S_TELELINE, S_LADDER, S_LADDER, S_LADDER, S_FRLINES, S_BLOCKS, S_ZIGZAG, S_PIT, S_SHAFT, S_HOOK, S_SQUEEZE, S_FREEZELINED, S_SQUEEZE, S_PIT, S_PLATFORMS, S_BLOCKS};
 	const int *pPool = Diff == 0 ? s_aNovice : (Diff == 1 ? s_aModerate : s_aBrutal);
@@ -305,7 +307,7 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 	static const int s_aFlyPool[] = {S_PSEUDO, S_DUMMYGAP, S_PSEUDOV, S_FLY, S_FLYRUN, S_ALED, S_FLYGATES, S_FLYGATES, S_FLY, S_FLYRUN};
 	static const int s_aDuoPool[] = {S_DUOSPLIT, S_DUOSYNC, S_DUOGAP, S_DUOSPLIT, S_DUOSYNC, S_DUOGAP};
 	// how hard a section is (1 to 5), the course should get harder towards the end
-	static const int s_aHard[NUM_SECTIONS] = {1, 2, 2, 3, 2, 3, 3, 3, 2, 4, 2, 4, 2, 3, 5, 4, 4, 2, 4, 4, 4, 5, 3, 3, 4, 4, 4, 5, 4, 4, 2};
+	static const int s_aHard[NUM_SECTIONS] = {1, 2, 2, 3, 2, 3, 3, 3, 2, 4, 2, 4, 2, 3, 5, 4, 4, 2, 4, 4, 4, 5, 3, 3, 4, 4, 4, 5, 4, 4, 2, 3, 3};
 	const auto IsFlyId = [](int Id) { return Id == S_PSEUDO || Id == S_DUMMYGAP || Id == S_PSEUDOV || Id == S_FLY || Id == S_FLYRUN || Id == S_ALED || Id == S_FLYGATES; };
 	const auto IsDuoId = [](int Id) { return Id == S_DUOSPLIT || Id == S_DUOSYNC || Id == S_DUOGAP; };
 	const int FlyChance = FlyLevel == 0 ? 0 : (FlyLevel == 1 ? 22 : 45);
@@ -1057,6 +1059,72 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 			UsedFreeze = true;
 			break;
 		}
+		case S_TOWERS:
+		{
+			// like the map of the map maker: tall freeze pillars with air in between. The top of a pillar has a thin hookable cap, one
+			// side of the pillar is lined with a two tile wall (the stick), the other side is bare freeze. The tee swings over the
+			// pillars and goes down the narrow gaps along the wall.
+			if(Height < 14 || x1 - x0 < 26)
+				break;
+			Fill(x0, f - 1, 4, 2, T_STICK);
+			Fill(x1 - 4, f - 1, 4, 2, T_STICK);
+			for(int xx = x0 + 4; xx < x1 - 4; xx++)
+			{
+				FreezeAir(xx, f);
+				FreezeAir(xx, f - 1);
+			}
+			const bool WallRight = Rand(0, 1) == 1;
+			int X = x0 + 5;
+			for(int Piece = 0; Piece < 12; Piece++)
+			{
+				const int Gap = Rand(3, 5);
+				const int P = Rand(7, 13);
+				if(X + Gap + P > x1 - 6)
+					break;
+				X += Gap;
+				const int Ytop = c + Rand(4, 7);
+				const int Ph = f - 2 - Ytop + 1;
+				if(Ph < 5)
+					break;
+				Fill(X, Ytop, P, Ph, T_FREEZE);
+				Fill(X - (WallRight ? 0 : 1), Ytop, P + 1, 2, T_STICK);
+				if(WallRight)
+					Fill(X + P - 2, Ytop, 2, Ph, T_STICK);
+				else
+					Fill(X, Ytop, 2, Ph, T_STICK);
+				X += P;
+			}
+			UsedFreeze = true;
+			break;
+		}
+		case S_HANGERS:
+		{
+			// open hall: sticks hang from the ceiling, unhookable resting platforms float below them (like the ladder of the map
+			// maker), the floor is freeze. The tee swings from stick to stick and rests on the platforms.
+			if(Height < 14 || x1 - x0 < 26)
+				break;
+			Fill(x0, f - 1, 4, 2, T_STICK);
+			Fill(x1 - 4, f - 1, 4, 2, T_STICK);
+			for(int xx = x0 + 4; xx < x1 - 4; xx++)
+			{
+				FreezeAir(xx, f);
+				FreezeAir(xx, f - 1);
+			}
+			int X = x0 + 6;
+			for(int Piece = 0; Piece < 12; Piece++)
+			{
+				const int Yp = Rand(c + 8, std::max(c + 8, f - 4));
+				const int Hl = Rand(3, std::max(3, std::min(9, Yp - c - 3)));
+				const int Pw = Rand(5, 8);
+				if(X + Pw + 8 > x1 - 5)
+					break;
+				Fill(X, c, 2, Hl, T_STICK);
+				Fill(X + 5, Yp, Pw, 1, T_NOHOOK);
+				X += 5 + Pw + Rand(2, 4);
+			}
+			UsedFreeze = true;
+			break;
+		}
 		default:
 			break;
 		}
@@ -1073,7 +1141,7 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 	};
 	const auto Decorate = [&](int Id, int x0, int x1, int c, int f) {
 		const int Height = f - c + 1;
-		if(Height < 14 || Id == S_PSEUDO || Id == S_DUMMYGAP || Id == S_PSEUDOV || Id == S_FLY || Id == S_ALED || Id == S_FLYRUN || Id == S_SQUEEZE || Id == S_TELELINE || Id == S_DUOSPLIT || Id == S_DUOSYNC || Id == S_DUOGAP || Id == S_FLYGATES || Id == S_SNAKE)
+		if(Height < 14 || Id == S_PSEUDO || Id == S_DUMMYGAP || Id == S_PSEUDOV || Id == S_FLY || Id == S_ALED || Id == S_FLYRUN || Id == S_SQUEEZE || Id == S_TELELINE || Id == S_DUOSPLIT || Id == S_DUOSYNC || Id == S_DUOGAP || Id == S_FLYGATES || Id == S_SNAKE || Id == S_TOWERS || Id == S_HANGERS)
 			return;
 		const int Wd = x1 - x0;
 		// floating bars on several levels
@@ -1229,6 +1297,8 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 			Len = Rand(26, 34);
 		else if(Id == S_SNAKE)
 			Len = Rand(36, 54);
+		else if(Id == S_TOWERS || Id == S_HANGERS)
+			Len = Rand(40, 60);
 		else if(Id == S_ALED)
 			Len = Rand(26, 34);
 		else if(Id == S_PSEUDOV)
@@ -1587,12 +1657,7 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 	// ---- hollow out: only a wall around the course is kept and the rest of the rock becomes empty ----
 	// The walls are mostly unhookable with a few hookable patches, like in the maps that were studied.
 	{
-		// Novice with 1x1 blocks: a freeze sea. The halls are lined with a wall of two tiles (the "sticks") and all the rest of the
-		// rock behind them is freeze, so a tee that falls over the wall lies in the freeze and the partner pulls it out.
-		const bool Sea = Diff == 0 && BaseB == 1 && !Part;
-		if(Sea)
-			HookPercent = 85;
-		const int Wall = Sea ? 2 : BaseB;
+		const int Wall = BaseB;
 		std::vector<unsigned char> vNew = vOutBuf;
 		const auto IsRock = [&](int xx, int yy) {
 			const unsigned char Tile = vOutBuf[(size_t)yy * W + xx];
@@ -1618,7 +1683,7 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 							Near = true;
 					}
 				if(!Near)
-					vNew[(size_t)yy * W + xx] = Sea ? TILE_FREEZE : TILE_AIR;
+					vNew[(size_t)yy * W + xx] = TILE_AIR;
 				else if(vOutBuf[(size_t)yy * W + xx] == TILE_SOLID)
 					vNew[(size_t)yy * W + xx] = (((unsigned)(xx / 4) * 7919u + (unsigned)(yy / 4) * 104729u + (unsigned)((xx / 4) * (yy / 4)) * 31u) % 100u < (unsigned)HookPercent) ? TILE_SOLID : TILE_NOHOOK;
 			}
