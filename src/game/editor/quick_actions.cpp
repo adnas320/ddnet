@@ -295,7 +295,7 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 		NUM_SECTIONS,
 	};
 	// minimum height of the chamber a section needs
-	const int aNeedHeight[NUM_SECTIONS] = {5, 9, 7, 8, 6, 6, 5, 9, 9, 5, 7, 6, 10, 10, 12, 13, 10, 10, 14, 10, 12, 17, 10, 10, 10, 9, 13, 12, 10, 12, 14, 16, 16};
+	const int aNeedHeight[NUM_SECTIONS] = {5, 9, 7, 8, 6, 6, 5, 9, 9, 5, 7, 6, 10, 10, 12, 13, 10, 10, 14, 10, 12, 17, 10, 10, 10, 9, 13, 12, 10, 12, 14, 20, 20};
 	// Novice: mostly a snake of bars (like the sketch of the map maker): thin hookable bars joined corner to corner, so that the tee
 	// hooks from bar to bar over the cracks. Only parts that can be played alone, no dummy parts.
 	static const int s_aNovice[] = {S_TOWERS, S_TOWERS, S_TOWERS, S_TOWERS, S_HANGERS, S_HANGERS, S_HANGERS, S_SNAKE, S_SNAKE, S_STICKS, S_EDGE};
@@ -1657,7 +1657,12 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 	// ---- hollow out: only a wall around the course is kept and the rest of the rock becomes empty ----
 	// The walls are mostly unhookable with a few hookable patches, like in the maps that were studied.
 	{
-		const int Wall = BaseB;
+		// Novice with 1x1 blocks: the whole map is freeze (the sample of the map maker). The halls are lined with a wall of two
+		// tiles (the sticks), all the rest of the rock behind them is freeze.
+		const bool Sea = Diff == 0 && BaseB == 1 && !Part;
+		if(Sea)
+			HookPercent = 90;
+		const int Wall = Sea ? 2 : BaseB;
 		std::vector<unsigned char> vNew = vOutBuf;
 		const auto IsRock = [&](int xx, int yy) {
 			const unsigned char Tile = vOutBuf[(size_t)yy * W + xx];
@@ -1683,7 +1688,7 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 							Near = true;
 					}
 				if(!Near)
-					vNew[(size_t)yy * W + xx] = TILE_AIR;
+					vNew[(size_t)yy * W + xx] = Sea ? TILE_FREEZE : TILE_AIR;
 				else if(vOutBuf[(size_t)yy * W + xx] == TILE_SOLID)
 					vNew[(size_t)yy * W + xx] = (((unsigned)(xx / 4) * 7919u + (unsigned)(yy / 4) * 104729u + (unsigned)((xx / 4) * (yy / 4)) * 31u) % 100u < (unsigned)HookPercent) ? TILE_SOLID : TILE_NOHOOK;
 			}
