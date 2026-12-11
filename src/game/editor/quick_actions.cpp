@@ -1030,6 +1030,19 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 				}
 				X += Gap + Th;
 			}
+			// everything under the snake is freeze, the bars are only a thin wall on top of it (like on the sketch)
+			for(int xx = x0; xx < x1; xx++)
+			{
+				int Surface = -1;
+				for(int yy = c; yy <= f && Surface < 0; yy++)
+					if(Inside(xx, yy) && At(xx, yy) == T_STICK)
+						Surface = yy;
+				if(Surface < 0)
+					continue;
+				for(int yy = Surface + 1; yy <= f; yy++)
+					if(Inside(xx, yy) && At(xx, yy) == T_AIR)
+						At(xx, yy) = T_FREEZE;
+			}
 			// a floating bar to hook onto near the end of the hall
 			{
 				const int L = Rand(4, 6);
@@ -1574,7 +1587,12 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 	// ---- hollow out: only a wall around the course is kept and the rest of the rock becomes empty ----
 	// The walls are mostly unhookable with a few hookable patches, like in the maps that were studied.
 	{
-		const int Wall = BaseB;
+		// Novice with 1x1 blocks: a freeze sea. The halls are lined with a wall of two tiles (the "sticks") and all the rest of the
+		// rock behind them is freeze, so a tee that falls over the wall lies in the freeze and the partner pulls it out.
+		const bool Sea = Diff == 0 && BaseB == 1 && !Part;
+		if(Sea)
+			HookPercent = 85;
+		const int Wall = Sea ? 2 : BaseB;
 		std::vector<unsigned char> vNew = vOutBuf;
 		const auto IsRock = [&](int xx, int yy) {
 			const unsigned char Tile = vOutBuf[(size_t)yy * W + xx];
@@ -1600,7 +1618,7 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 							Near = true;
 					}
 				if(!Near)
-					vNew[(size_t)yy * W + xx] = TILE_AIR;
+					vNew[(size_t)yy * W + xx] = Sea ? TILE_FREEZE : TILE_AIR;
 				else if(vOutBuf[(size_t)yy * W + xx] == TILE_SOLID)
 					vNew[(size_t)yy * W + xx] = (((unsigned)(xx / 4) * 7919u + (unsigned)(yy / 4) * 104729u + (unsigned)((xx / 4) * (yy / 4)) * 31u) % 100u < (unsigned)HookPercent) ? TILE_SOLID : TILE_NOHOOK;
 			}
