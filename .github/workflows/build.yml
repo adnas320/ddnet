@@ -215,3 +215,22 @@ jobs:
         name: ddnet-android
         path: artifacts
 
+
+  publish-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [build-cmake, build-android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@v6
+      with:
+        path: dl
+    - name: Publish the latest build (Windows zip and Android apk)
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        ls -R dl
+        gh release delete latest --cleanup-tag --yes || true
+        gh release create latest --target "${{ github.sha }}" --prerelease --title "Latest build" --notes "Windows and Android builds of the last commit on master." $(find dl -type f \( -name '*.zip' -o -name '*.apk' \))
