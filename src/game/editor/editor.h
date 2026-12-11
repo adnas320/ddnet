@@ -434,8 +434,8 @@ public:
 	bool m_GeneratorDragging = false;
 	bool m_GeneratorPart = false; // replaces a piece of the map instead of building a whole course
 	bool m_GeneratorFly = false; // unused, kept for old configs
-	int m_GeneratorFlyLevel = 1; // 0 off, 1 some, 2 lots of fly parts (pseudofly, gates, halls)
-	int m_GeneratorDuoLevel = 1; // 0 off, 1 some, 2 lots of duo parts (two players needed)
+	int m_GeneratorFlyLevel = 0; // 0 off, 1 some, 2 lots of fly parts (pseudofly, gates, halls)
+	int m_GeneratorDuoLevel = 0; // 0 off, 1 some, 2 lots of duo parts (two players needed)
 	bool m_GeneratorReady = false; // settings confirmed with Done, now the zone is selected
 	ivec2 m_GeneratorStart = ivec2(0, 0);
 	ivec2 m_GeneratorEnd = ivec2(0, 0);

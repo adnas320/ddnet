@@ -289,11 +289,14 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 		S_DUOSYNC,
 		S_DUOGAP,
 		S_FLYGATES,
+		S_SNAKE,
 		NUM_SECTIONS,
 	};
 	// minimum height of the chamber a section needs
-	const int aNeedHeight[NUM_SECTIONS] = {5, 9, 7, 8, 6, 6, 5, 9, 9, 5, 7, 6, 10, 10, 12, 13, 10, 10, 14, 10, 12, 17, 10, 10, 10, 9, 13, 12, 10, 12};
-	static const int s_aNovice[] = {S_ALED, S_EDGE, S_STICKS, S_HALL, S_HALL, S_CAVE, S_CAVE, S_CAVE, S_FREEZEROOM, S_PLATFORMS, S_STAIRS, S_NOHOOK, S_ZIGZAG, S_SHAFT, S_BLOCKS};
+	const int aNeedHeight[NUM_SECTIONS] = {5, 9, 7, 8, 6, 6, 5, 9, 9, 5, 7, 6, 10, 10, 12, 13, 10, 10, 14, 10, 12, 17, 10, 10, 10, 9, 13, 12, 10, 12, 14};
+	// Novice: mostly a snake of bars (like the sketch of the map maker): thin hookable bars joined corner to corner, so that the tee
+	// hooks from bar to bar over the cracks. Only parts that can be played alone, no dummy parts.
+	static const int s_aNovice[] = {S_SNAKE, S_SNAKE, S_SNAKE, S_SNAKE, S_SNAKE, S_SNAKE, S_STICKS, S_STICKS, S_EDGE, S_EDGE, S_PLATFORMS, S_STAIRS, S_CAVE};
 	static const int s_aModerate[] = {S_ALED, S_FLYRUN, S_STICKS, S_EDGE, S_TELELINE, S_HALL, S_TELELINE, S_FRLINES, S_FREEZEROOM, S_FRLINES, S_CAVE, S_PLATFORMS, S_BLOCKS, S_ZIGZAG, S_FREEZEFLOOR, S_PIT, S_SHAFT, S_HOOK, S_STAIRS, S_NOHOOK, S_FREEZELINED, S_SQUEEZE, S_BLOCKS};
 	static const int s_aBrutal[] = {S_ALED, S_FLYRUN, S_ALED, S_FLYRUN, S_EDGE, S_STICKS, S_TELELINE, S_LADDER, S_LADDER, S_LADDER, S_FRLINES, S_BLOCKS, S_ZIGZAG, S_PIT, S_SHAFT, S_HOOK, S_SQUEEZE, S_FREEZELINED, S_SQUEEZE, S_PIT, S_PLATFORMS, S_BLOCKS};
 	const int *pPool = Diff == 0 ? s_aNovice : (Diff == 1 ? s_aModerate : s_aBrutal);
@@ -302,7 +305,7 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 	static const int s_aFlyPool[] = {S_PSEUDO, S_DUMMYGAP, S_PSEUDOV, S_FLY, S_FLYRUN, S_ALED, S_FLYGATES, S_FLYGATES, S_FLY, S_FLYRUN};
 	static const int s_aDuoPool[] = {S_DUOSPLIT, S_DUOSYNC, S_DUOGAP, S_DUOSPLIT, S_DUOSYNC, S_DUOGAP};
 	// how hard a section is (1 to 5), the course should get harder towards the end
-	static const int s_aHard[NUM_SECTIONS] = {1, 2, 2, 3, 2, 3, 3, 3, 2, 4, 2, 4, 2, 3, 5, 4, 4, 2, 4, 4, 4, 5, 3, 3, 4, 4, 4, 5, 4, 4};
+	static const int s_aHard[NUM_SECTIONS] = {1, 2, 2, 3, 2, 3, 3, 3, 2, 4, 2, 4, 2, 3, 5, 4, 4, 2, 4, 4, 4, 5, 3, 3, 4, 4, 4, 5, 4, 4, 2};
 	const auto IsFlyId = [](int Id) { return Id == S_PSEUDO || Id == S_DUMMYGAP || Id == S_PSEUDOV || Id == S_FLY || Id == S_FLYRUN || Id == S_ALED || Id == S_FLYGATES; };
 	const auto IsDuoId = [](int Id) { return Id == S_DUOSPLIT || Id == S_DUOSYNC || Id == S_DUOGAP; };
 	const int FlyChance = FlyLevel == 0 ? 0 : (FlyLevel == 1 ? 22 : 45);
@@ -987,6 +990,60 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 			UsedFreeze = true;
 			break;
 		}
+		case S_SNAKE:
+		{
+			// a snake of thick bars: horizontal bars and vertical bars joined corner to corner (sometimes with a one tile crack),
+			// going down and up. The tee walks on the bars, hooks around the corners and over the cracks. Freeze lies on the floor.
+			const int Th = B == 3 ? 3 : 2;
+			const int Top = c + 2, Bot = f - 1;
+			for(int xx = x0 + 1; xx < x1 - 1; xx++)
+				FreezeAir(xx, f);
+			if(Bot - Top + 1 < Th * 3 + 2 || x1 - x0 < 24)
+				break;
+			int X = x0 + 2;
+			int Y = Rand(Top, std::min(Top + 4, Bot - Th + 1));
+			for(int Piece = 0; Piece < 14; Piece++)
+			{
+				const int L = Rand(7, 16);
+				if(X + L > x1 - 4)
+					break;
+				Fill(X, Y, L, Th, T_STICK);
+				X += L;
+				const int MaxDown = Bot - Y - 2 * Th + 1, MaxUp = Y - Th - Top;
+				const bool CanDown = MaxDown >= 5, CanUp = MaxUp >= 5;
+				if(!CanDown && !CanUp)
+					break;
+				const bool Down = CanDown && (!CanUp || Rand(0, 1));
+				const int Vl = Rand(5, std::min(10, Down ? MaxDown : MaxUp));
+				const int Gap = Rand(0, 99) < 30 ? 1 : 0;
+				if(X + Gap + Th > x1 - 4)
+					break;
+				if(Down)
+				{
+					Fill(X + Gap, Y + Th, Th, Vl, T_STICK);
+					Y += Th + Vl;
+				}
+				else
+				{
+					Fill(X + Gap, Y - Vl, Th, Vl, T_STICK);
+					Y -= Vl + Th;
+				}
+				X += Gap + Th;
+			}
+			// a floating bar to hook onto near the end of the hall
+			{
+				const int L = Rand(4, 6);
+				const int AX = x1 - 6 - L, AY = Rand(Top + 2, std::max(Top + 2, Bot - 4));
+				bool Free = AX > x0 + 4;
+				for(int yy = AY - 1; yy <= AY + Th && Free; yy++)
+					for(int xx = AX - 1; xx <= AX + L && Free; xx++)
+						Free = !Inside(xx, yy) || At(xx, yy) == T_AIR || At(xx, yy) == T_FREEZE;
+				if(Free)
+					Fill(AX, AY, L, Th, T_STICK);
+			}
+			UsedFreeze = true;
+			break;
+		}
 		default:
 			break;
 		}
@@ -1003,7 +1060,7 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 	};
 	const auto Decorate = [&](int Id, int x0, int x1, int c, int f) {
 		const int Height = f - c + 1;
-		if(Height < 14 || Id == S_PSEUDO || Id == S_DUMMYGAP || Id == S_PSEUDOV || Id == S_FLY || Id == S_ALED || Id == S_FLYRUN || Id == S_SQUEEZE || Id == S_TELELINE || Id == S_DUOSPLIT || Id == S_DUOSYNC || Id == S_DUOGAP || Id == S_FLYGATES)
+		if(Height < 14 || Id == S_PSEUDO || Id == S_DUMMYGAP || Id == S_PSEUDOV || Id == S_FLY || Id == S_ALED || Id == S_FLYRUN || Id == S_SQUEEZE || Id == S_TELELINE || Id == S_DUOSPLIT || Id == S_DUOSYNC || Id == S_DUOGAP || Id == S_FLYGATES || Id == S_SNAKE)
 			return;
 		const int Wd = x1 - x0;
 		// floating bars on several levels
@@ -1157,6 +1214,8 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 			Len = Rand(30, 44);
 		else if(Id == S_DUOGAP)
 			Len = Rand(26, 34);
+		else if(Id == S_SNAKE)
+			Len = Rand(36, 54);
 		else if(Id == S_ALED)
 			Len = Rand(26, 34);
 		else if(Id == S_PSEUDOV)
@@ -1485,8 +1544,9 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 						}
 					}
 				}
-				Score -= 35.0f * (float)SameAdj;
-				Score -= 220.0f * std::max(0.0f, (float)MaxCount / (float)N - 0.28f);
+				const bool SnakeStyle = Diff == 0;
+				Score -= (SnakeStyle ? 6.0f : 35.0f) * (float)SameAdj;
+				Score -= 220.0f * std::max(0.0f, (float)MaxCount / (float)N - (SnakeStyle ? 0.7f : 0.28f));
 				Score += 5.0f * (float)Bigrams;
 				Score += (Diff == 0 ? 40.0f : 90.0f) * Ramp / (float)N;
 				const float FlyTarget = FlyLevel == 0 ? 0.08f : (FlyLevel == 1 ? 0.22f : 0.45f);
