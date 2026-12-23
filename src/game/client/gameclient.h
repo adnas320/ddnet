@@ -45,6 +45,7 @@
 #include "components/freezebars.h"
 #include "components/ghost.h"
 #include "components/hud.h"
+#include "components/hud_layout.h"
 #include "components/important_alert.h"
 #include "components/infomessages.h"
 #include "components/items.h"
@@ -186,6 +187,7 @@ public:
 	CBindWheel m_BindWheel;
 	CTranslator m_Translator;
 	CDdStats m_DdStats;
+	CHudLayout m_HudLayout;
 	CPaint m_Paint;
 	CTouchControls m_TouchControls;
 	CVoting m_Voting;

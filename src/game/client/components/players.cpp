@@ -503,6 +503,8 @@ void CPlayers::RenderHook(
 	float Alpha = (OtherTeam || ClientId < 0) ? g_Config.m_ClShowOthersAlpha / 100.0f : 1.0f;
 	if(ClientId == -2) // ghost
 		Alpha = g_Config.m_ClRaceGhostAlpha / 100.0f;
+	if(ClientId >= 0 && (ClientId == GameClient()->m_aLocalIds[0] || (Client()->DummyConnected() && ClientId == GameClient()->m_aLocalIds[1])))
+		Alpha *= g_Config.m_ClOwnTeeAlpha / 100.0f;
 
 	RenderInfo.m_Size = 64.0f;
 
@@ -604,6 +606,8 @@ void CPlayers::RenderPlayer(
 	float Alpha = (OtherTeam || ClientId < 0) ? g_Config.m_ClShowOthersAlpha / 100.0f : 1.0f;
 	if(ClientId == -2) // ghost
 		Alpha = g_Config.m_ClRaceGhostAlpha / 100.0f;
+	if(ClientId >= 0 && (ClientId == GameClient()->m_aLocalIds[0] || (Client()->DummyConnected() && ClientId == GameClient()->m_aLocalIds[1])))
+		Alpha *= g_Config.m_ClOwnTeeAlpha / 100.0f;
 	// TODO: snd_game_volume_others
 	const float Volume = 1.0f;
 

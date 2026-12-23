@@ -38,6 +38,14 @@ class CFx : public CComponent
 	bool m_FireInitialized = false;
 	float m_LastSwing = -100.0f;
 
+	// last positions of the own tee for the trail
+	static constexpr int TRAIL_LENGTH = 24;
+	vec2 m_aTrail[TRAIL_LENGTH];
+	int m_TrailSize = 0;
+	float m_TrailTime = 0.0f;
+
+	void RenderExtras(vec2 P, float Now);
+
 public:
 	int Sizeof() const override { return sizeof(*this); }
 	void OnReset() override;

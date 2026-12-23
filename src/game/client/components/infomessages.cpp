@@ -463,6 +463,7 @@ void CInfoMessages::OnRender()
 	const float Width = Height * Graphics()->ScreenAspect();
 
 	Graphics()->MapScreenToSize(Width, Height);
+	const CHudLayout::CScope Scope(GameClient()->m_HudLayout, CHudLayout::KILLFEED);
 	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 
 	int Showfps = g_Config.m_ClShowfps;

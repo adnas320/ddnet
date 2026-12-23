@@ -1227,6 +1227,8 @@ void CChat::RenderChat()
 	const float Height = 300.0f;
 	const float Width = Height * Graphics()->ScreenAspect();
 	Graphics()->MapScreenToSize(Width, Height);
+	const CHudLayout::CScope Scope(GameClient()->m_HudLayout, CHudLayout::CHAT);
+	const vec2 LayoutOffset = GameClient()->m_HudLayout.Offset(CHudLayout::CHAT);
 
 	float x = 5.0f;
 	float y = 300.0f - 20.0f * FontSize() / 6.0f;
@@ -1253,7 +1255,7 @@ void CChat::RenderChat()
 		const CUIRect ClippingRect = {InputCursor.m_X, InputCursor.m_Y, MessageMaxWidth, 2.25f * InputCursor.m_FontSize};
 		const float XScale = Graphics()->ScreenWidth() / Width;
 		const float YScale = Graphics()->ScreenHeight() / Height;
-		Graphics()->ClipEnable((int)(ClippingRect.x * XScale), (int)(ClippingRect.y * YScale), (int)(ClippingRect.w * XScale), (int)(ClippingRect.h * YScale));
+		Graphics()->ClipEnable((int)((ClippingRect.x + LayoutOffset.x) * XScale), (int)((ClippingRect.y + LayoutOffset.y) * YScale), (int)(ClippingRect.w * XScale), (int)(ClippingRect.h * YScale));
 
 		float ScrollOffset = m_Input.GetScrollOffset();
 		float ScrollOffsetChange = m_Input.GetScrollOffsetChange();

@@ -2703,6 +2703,8 @@ if(CLIENT)
     components/ghost.h
     components/hud.cpp
     components/hud.h
+    components/hud_layout.cpp
+    components/hud_layout.h
     components/important_alert.cpp
     components/important_alert.h
     components/infomessages.cpp

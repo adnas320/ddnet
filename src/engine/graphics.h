@@ -553,6 +553,8 @@ public:
 	 */
 	virtual void SetColor(float r, float g, float b, float a) = 0;
 	virtual void SetColor(ColorRGBA Color) = 0;
+	// fades everything rendered from now on, used by the HUD layout
+	virtual void SetAlphaMultiplier(float Alpha) = 0;
 	virtual void SetColor2(ColorRGBA First, ColorRGBA Second) = 0;
 	virtual void SetColor4(ColorRGBA TopLeft, ColorRGBA TopRight, ColorRGBA BottomLeft, ColorRGBA BottomRight) = 0;
 	virtual void ChangeColorOfQuadVertices(size_t QuadOffset, unsigned char r, unsigned char g, unsigned char b, unsigned char a) = 0;

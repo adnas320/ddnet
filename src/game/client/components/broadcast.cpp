@@ -58,6 +58,7 @@ void CBroadcast::RenderServerBroadcast()
 	const float Height = 300.0f;
 	const float Width = Height * Graphics()->ScreenAspect();
 	Graphics()->MapScreenToSize(Width, Height);
+	const CHudLayout::CScope Scope(GameClient()->m_HudLayout, CHudLayout::BROADCAST);
 
 	if(m_BroadcastRenderOffset < 0.0f)
 		m_BroadcastRenderOffset = Width / 2.0f - TextRender()->TextWidth(12.0f, m_aBroadcastText, -1, Width) / 2.0f;

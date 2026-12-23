@@ -444,6 +444,54 @@ void CMenus::RenderSettingsFx(CUIRect MainView)
 {
 	CARD_HELPERS
 	CUIRect Left, Middle, Right, Rest;
+
+	// two sub pages and the button of the HUD editor
+	static int s_Page = 0;
+	static CButtonContainer s_aPageButtons[2], s_HudButton;
+	CUIRect TopRow, Tabs, HudButton, Tab;
+	MainView.HSplitTop(24.0f, &TopRow, &MainView);
+	MainView.HSplitTop(8.0f, nullptr, &MainView);
+	TopRow.VSplitRight(180.0f, &Tabs, &HudButton);
+	Tabs.VSplitRight(10.0f, &Tabs, nullptr);
+	static const char *const s_apPages[2] = {"Хук и оружие", "Вокруг тии"};
+	for(int i = 0; i < 2; i++)
+	{
+		Tabs.VSplitLeft(160.0f, &Tab, &Tabs);
+		if(DoButton_MenuTab(&s_aPageButtons[i], s_apPages[i], s_Page == i, &Tab, i == 0 ? IGraphics::CORNER_L : IGraphics::CORNER_R, nullptr, nullptr, nullptr, nullptr, 4.0f))
+			s_Page = i;
+	}
+	static bool s_HudOffline = false;
+	if(DoButton_Menu(&s_HudButton, "Modular HUD", 0, &HudButton))
+	{
+		s_HudOffline = !GameClient()->m_HudLayout.StartEditor();
+		if(!s_HudOffline)
+			SetActive(false);
+	}
+	if(s_HudOffline && Client()->State() == IClient::STATE_OFFLINE)
+	{
+		CUIRect Note;
+		MainView.HSplitTop(18.0f, &Note, &MainView);
+		Ui()->DoLabel(&Note, "Редактор HUD открывается на сервере или в демке.", 12.0f, TEXTALIGN_MR);
+	}
+
+	if(s_Page == 1)
+	{
+		MainView.VSplitMid(&Left, &Right, 10.0f);
+		static const char *const s_apExtras[10] = {"Аура", "Орбитальные шары", "Нимб", "Крылья", "Мерцающие звёзды", "Цветной шлейф", "Радужный круг под ногами", "Электрические искры", "Пиксели вверх", "Корона"};
+		static int s_aExtraButtons[10];
+		CUIRect Card = BeginCard(Left, "Визуалы вокруг тии", 10);
+		for(int i = 0; i < 10; i++)
+		{
+			CUIRect Button = NextRow(Card, i == 9);
+			if(DoButton_CheckBox(&s_aExtraButtons[i], s_apExtras[i], (g_Config.m_ClFxExtra >> i) & 1, &Button))
+				g_Config.m_ClFxExtra ^= 1 << i;
+		}
+		Card = BeginCard(Right, "Прозрачность своего тии", 1);
+		CUIRect Row = NextRow(Card, true);
+		Ui()->DoScrollbarOption(&g_Config.m_ClOwnTeeAlpha, &g_Config.m_ClOwnTeeAlpha, &Row, "Видимость", 1, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
+		return;
+	}
+
 	MainView.VSplitLeft((MainView.w - 20.0f) / 3.0f, &Left, &Rest);
 	Rest.VSplitLeft(10.0f, nullptr, &Rest);
 	Rest.VSplitLeft((MainView.w - 20.0f) / 3.0f, &Middle, &Right);

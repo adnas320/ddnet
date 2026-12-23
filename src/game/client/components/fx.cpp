@@ -259,6 +259,145 @@ void CFx::DrawLaserFx(vec2 From, vec2 To, float Fade, float Time, int Style, flo
 
 // ---------------------------------------------------------------- everything that is drawn between hooks and tees
 
+// ten effects around the own tee, one bit of cl_fx_extra each, in the order of the settings page
+void CFx::RenderExtras(vec2 P, float Now)
+{
+	IGraphics *pG = Graphics();
+	const auto Enabled = [](int Index) { return (g_Config.m_ClFxExtra & (1 << Index)) != 0; };
+	pG->TextureClear();
+	pG->QuadsBegin();
+
+	// 0: pulsing aura
+	if(Enabled(0))
+	{
+		const float Pulse = 0.5f + 0.5f * std::sin(Now * 3.0f);
+		for(int i = 0; i < 4; i++)
+			DrawDisc(pG, P, 36.0f + i * 7.0f + Pulse * 6.0f, Hue(0.75f, 0.07f));
+	}
+	// 1: three orbs circling the tee
+	if(Enabled(1))
+	{
+		for(int i = 0; i < 3; i++)
+		{
+			const float A = Now * 2.5f + i * 2.0f * pi / 3.0f;
+			const vec2 Pos = P + vec2(std::cos(A) * 52.0f, std::sin(A) * 30.0f);
+			DrawDisc(pG, Pos, 10.0f, Hue(0.5f + i * 0.12f, 0.25f));
+			DrawDisc(pG, Pos, 5.0f, Hue(0.5f + i * 0.12f, 0.9f));
+		}
+	}
+	// 2: halo above the head
+	if(Enabled(2))
+	{
+		const vec2 C = P + vec2(0.0f, -46.0f + std::sin(Now * 2.0f) * 3.0f);
+		for(int i = 0; i < 24; i++)
+		{
+			const float A0 = i * 2.0f * pi / 24.0f, A1 = (i + 1) * 2.0f * pi / 24.0f;
+			DrawLine(pG, C + vec2(std::cos(A0) * 24.0f, std::sin(A0) * 7.0f), C + vec2(std::cos(A1) * 24.0f, std::sin(A1) * 7.0f), 4.0f, ColorRGBA(1.0f, 0.85f, 0.3f, 0.9f));
+		}
+	}
+	// 3: flapping wings
+	if(Enabled(3))
+	{
+		const float Flap = std::sin(Now * 6.0f) * 10.0f;
+		for(int Side = -1; Side <= 1; Side += 2)
+		{
+			const vec2 Root = P + vec2(Side * 24.0f, -4.0f);
+			for(int i = 0; i < 5; i++)
+			{
+				const vec2 Tip = Root + vec2(Side * (50.0f - i * 6.0f), -30.0f + i * 11.0f - Flap * (1.0f - i * 0.18f));
+				DrawLine(pG, Root + vec2(0.0f, i * 3.0f), Tip, 7.0f - i * 0.8f, ColorRGBA(0.85f, 0.92f, 1.0f, 0.75f - i * 0.08f));
+			}
+		}
+	}
+	// 4: twinkling stars
+	if(Enabled(4))
+	{
+		for(int i = 0; i < 10; i++)
+		{
+			const float Life = Frac(Now * 0.7f + Hash(i, 1));
+			const int Cycle = (int)(Now * 0.7f + Hash(i, 1));
+			const vec2 Pos = P + vec2((Hash(Cycle * 31 + i, 2) - 0.5f) * 130.0f, (Hash(Cycle * 31 + i, 3) - 0.5f) * 110.0f);
+			const float Size = std::sin(Life * pi) * 8.0f;
+			const ColorRGBA Col(1.0f, 0.97f, 0.7f, std::sin(Life * pi));
+			DrawLine(pG, Pos - vec2(Size, 0.0f), Pos + vec2(Size, 0.0f), 2.0f, Col);
+			DrawLine(pG, Pos - vec2(0.0f, Size), Pos + vec2(0.0f, Size), 2.0f, Col);
+		}
+	}
+	// 5: colored trail behind the tee
+	if(Enabled(5))
+	{
+		if(Now - m_TrailTime > 0.015f || Now < m_TrailTime)
+		{
+			m_TrailTime = Now;
+			// a teleport or respawn starts a new trail
+			if(m_TrailSize > 0 && distance(m_aTrail[0], P) > 300.0f)
+				m_TrailSize = 0;
+			m_TrailSize = std::min(m_TrailSize + 1, TRAIL_LENGTH);
+			for(int i = m_TrailSize - 1; i > 0; i--)
+				m_aTrail[i] = m_aTrail[i - 1];
+			m_aTrail[0] = P;
+		}
+		for(int i = 1; i < m_TrailSize; i++)
+		{
+			const float Left = 1.0f - (float)i / TRAIL_LENGTH;
+			DrawLine(pG, m_aTrail[i - 1], m_aTrail[i], 26.0f * Left, Hue(Now * 0.3f - i * 0.02f, 0.6f * Left));
+		}
+	}
+	// 6: rotating rainbow ring under the feet
+	if(Enabled(6))
+	{
+		const vec2 C = P + vec2(0.0f, 32.0f);
+		for(int i = 0; i < 32; i++)
+		{
+			const float A0 = i * 2.0f * pi / 32.0f, A1 = (i + 1) * 2.0f * pi / 32.0f;
+			DrawLine(pG, C + vec2(std::cos(A0) * 46.0f, std::sin(A0) * 11.0f), C + vec2(std::cos(A1) * 46.0f, std::sin(A1) * 11.0f), 4.0f, Hue(i / 32.0f + Now * 0.5f, 0.85f));
+		}
+	}
+	// 7: electric sparks
+	if(Enabled(7))
+	{
+		const int Step = (int)(Now * 14.0f);
+		for(int i = 0; i < 4; i++)
+		{
+			const float A = Hash(Step + i, 4) * 2.0f * pi;
+			vec2 Last = P + direction(A) * 32.0f;
+			for(int k = 1; k <= 3; k++)
+			{
+				const vec2 Next = P + direction(A + (Hash(Step * 7 + i, k) - 0.5f) * 0.6f) * (32.0f + k * 9.0f);
+				DrawLine(pG, Last, Next, 2.5f, ColorRGBA(0.6f, 0.85f, 1.0f, 1.0f - k * 0.2f));
+				Last = Next;
+			}
+		}
+	}
+	// 8: pixels rising around the tee
+	if(Enabled(8))
+	{
+		for(int i = 0; i < 16; i++)
+		{
+			const float Life = Frac(Now * (0.5f + Hash(i, 5) * 0.5f) + Hash(i, 6));
+			const vec2 Pos = P + vec2((Hash(i, 7) - 0.5f) * 90.0f, 36.0f - Life * 100.0f);
+			DrawLine(pG, Pos, Pos + vec2(0.0f, 6.0f), 6.0f, ColorRGBA(0.3f, 1.0f, 0.5f, (1.0f - Life) * 0.9f));
+		}
+	}
+	// 9: crown
+	if(Enabled(9))
+	{
+		const vec2 C = P + vec2(0.0f, -36.0f);
+		const ColorRGBA Gold(1.0f, 0.78f, 0.15f, 1.0f);
+		DrawLine(pG, C + vec2(-20.0f, 0.0f), C + vec2(20.0f, 0.0f), 8.0f, Gold);
+		for(int i = -1; i <= 1; i++)
+		{
+			const vec2 Tip = C + vec2(i * 17.0f, i == 0 ? -24.0f : -18.0f);
+			pG->SetColor(Gold.r, Gold.g, Gold.b, Gold.a);
+			const IGraphics::CFreeformItem Spike(Tip.x, Tip.y, Tip.x, Tip.y, C.x + i * 13.0f - 8.0f, C.y - 2.0f, C.x + i * 13.0f + 8.0f, C.y - 2.0f);
+			pG->QuadsDrawFreeform(&Spike, 1);
+			DrawDisc(pG, Tip, 3.5f, ColorRGBA(1.0f, 0.3f, 0.35f, 1.0f));
+		}
+	}
+
+	pG->QuadsEnd();
+}
+
 void CFx::RenderEffects()
 {
 	const int State = Client()->State();
@@ -269,7 +408,7 @@ void CFx::RenderEffects()
 		m_vLasers.clear();
 		return;
 	}
-	const bool Any = g_Config.m_ClFxHearts || g_Config.m_ClFxEmbers || g_Config.m_ClFxLightning || g_Config.m_ClFxHookRgb || g_Config.m_ClFxHookPulse || g_Config.m_ClFxHammer || g_Config.m_ClFxLaser;
+	const bool Any = g_Config.m_ClFxHearts || g_Config.m_ClFxEmbers || g_Config.m_ClFxLightning || g_Config.m_ClFxHookRgb || g_Config.m_ClFxHookPulse || g_Config.m_ClFxHammer || g_Config.m_ClFxLaser || g_Config.m_ClFxExtra;
 	if(!Any)
 	{
 		m_vCombos.clear();
@@ -289,6 +428,11 @@ void CFx::RenderEffects()
 	const auto &Snap = GameClient()->m_Snap;
 	const bool HaveTee = Snap.m_pLocalCharacter && !Snap.m_SpecInfo.m_Active && Snap.m_LocalClientId >= 0 && Snap.m_LocalClientId < MAX_CLIENTS;
 	const vec2 P = HaveTee ? GameClient()->m_aClients[Snap.m_LocalClientId].m_RenderPos : vec2(0.0f, 0.0f);
+
+	if(g_Config.m_ClFxExtra && HaveTee)
+		RenderExtras(P, Now);
+	if(!HaveTee || !(g_Config.m_ClFxExtra & (1 << 5)))
+		m_TrailSize = 0;
 
 	// ---- hammer combo: a hit of my hammer on another tee ----
 	if(g_Config.m_ClFxHammer && HaveTee)

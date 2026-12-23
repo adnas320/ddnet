@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <optional>
 
 namespace
 {
@@ -171,6 +172,10 @@ void CChat::RenderOverlay()
 {
 	const float Width = 300.0f * Graphics()->ScreenAspect();
 	Graphics()->MapScreenToSize(Width, 300.0f);
+	// the overlay moves together with the chat, the mouse is compared in the coordinates of the chat
+	const vec2 Mouse = m_CursorPos - GameClient()->m_HudLayout.Offset(CHudLayout::CHAT);
+	std::optional<CHudLayout::CScope> Scope;
+	Scope.emplace(GameClient()->m_HudLayout, CHudLayout::CHAT);
 
 	const bool Click = m_ClickPending;
 	m_ClickPending = false;
@@ -181,8 +186,8 @@ void CChat::RenderOverlay()
 	const int NumRecent = LoadRecentEmojis(aRecent);
 	const float PanelHeight = PANEL_HEIGHT + (NumRecent > 0 ? RECENT_HEIGHT : 0.0f);
 	const CUIRect Panel{std::clamp(Button.x + Button.w / 2.0f - PANEL_WIDTH / 2.0f, PADDING, Width - PANEL_WIDTH - PADDING), Button.y - PanelHeight - PADDING, PANEL_WIDTH, PanelHeight};
-	const bool OverButton = Button.Inside(m_CursorPos);
-	const bool OverPanel = m_EmojiOpen && Panel.Inside(m_CursorPos);
+	const bool OverButton = Button.Inside(Mouse);
+	const bool OverPanel = m_EmojiOpen && Panel.Inside(Mouse);
 
 	// the highlight of the selected message is drawn behind its text in RenderChat
 	if(m_SelectedLine >= 0 && (!m_aLines[m_SelectedLine].m_Initialized || m_aLines[m_SelectedLine].m_Time != m_SelectedTime))
@@ -193,7 +198,7 @@ void CChat::RenderOverlay()
 	{
 		const CVisibleLine &Visible = m_aVisibleLines[i];
 		const CUIRect Rect{5.0f, Visible.m_Y, Visible.m_Width, Visible.m_Height};
-		if(!OverPanel && Rect.Inside(m_CursorPos))
+		if(!OverPanel && Rect.Inside(Mouse))
 			HoveredLine = Visible.m_Line;
 	}
 
@@ -235,7 +240,7 @@ void CChat::RenderOverlay()
 
 		const auto RenderCell = [&](const CUIRect &Cell, int Emoji) {
 			const char *pEmoji = gs_aEmojis[Emoji].m_pUtf8;
-			if(Cell.Inside(m_CursorPos))
+			if(Cell.Inside(Mouse))
 			{
 				Cell.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.3f), IGraphics::CORNER_ALL, 2.0f);
 				if(Click && !ClickUsed)
@@ -292,5 +297,6 @@ void CChat::RenderOverlay()
 		}
 	}
 
+	Scope.reset();
 	RenderTools()->RenderCursor(m_CursorPos, 12.0f);
 }

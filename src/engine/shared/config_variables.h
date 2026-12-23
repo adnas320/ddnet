@@ -808,6 +808,9 @@ MACRO_CONFIG_INT(ClVideoRecorderFPS, cl_video_recorder_fps, 60, 1, 1000, CFGFLAG
  * Add config variables for mods below this comment to avoid merge conflicts.
  */
 
+MACRO_CONFIG_STR(ClHudLayout, cl_hud_layout, 640, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Positions and transparency of the HUD elements, set with hud_editor")
+MACRO_CONFIG_INT(ClOwnTeeAlpha, cl_own_tee_alpha, 100, 1, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Opacity of your own tee in percent")
+MACRO_CONFIG_INT(ClFxExtra, cl_fx_extra, 0, 0, 1023, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Effects around your tee (bit mask)")
 MACRO_CONFIG_INT(ClFxHearts, cl_fx_hearts, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Hearts rise from your tee")
 MACRO_CONFIG_INT(ClFxEmbers, cl_fx_embers, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Embers rising from below")
 MACRO_CONFIG_INT(ClFxLightning, cl_fx_lightning, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Storm flashes and lightning")

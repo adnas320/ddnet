@@ -969,6 +969,8 @@ public:
 
 	void SetColor(float r, float g, float b, float a) override;
 	void SetColor(ColorRGBA Color) override;
+	void SetAlphaMultiplier(float Alpha) override { m_AlphaMultiplier = Alpha; }
+	float m_AlphaMultiplier = 1.0f;
 	void SetColor2(ColorRGBA First, ColorRGBA Second) override;
 	void SetColor4(ColorRGBA TopLeft, ColorRGBA TopRight, ColorRGBA BottomLeft, ColorRGBA BottomRight) override;
 

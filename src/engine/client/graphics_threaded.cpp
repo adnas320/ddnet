@@ -54,6 +54,11 @@ void CGraphics_Threaded::FlushVertices(bool KeepVertices)
 
 	if(Cmd.m_pVertices != nullptr)
 	{
+		if(m_AlphaMultiplier < 1.0f && !KeepVertices)
+		{
+			for(size_t i = 0; i < NumVerts; i++)
+				m_aVertices[i].m_Color.a = (uint8_t)(m_aVertices[i].m_Color.a * m_AlphaMultiplier);
+		}
 		mem_copy(Cmd.m_pVertices, m_aVertices, sizeof(CCommandBuffer::SVertex) * NumVerts);
 	}
 }
@@ -1364,6 +1369,8 @@ void CGraphics_Threaded::RenderText(int BufferContainerIndex, int TextQuadNum, i
 	Cmd.m_TextOutlineTextureIndex = TextureTextOutlineIndex;
 	Cmd.m_TextColor = TextColor;
 	Cmd.m_TextOutlineColor = TextOutlineColor;
+	Cmd.m_TextColor.a *= m_AlphaMultiplier;
+	Cmd.m_TextOutlineColor.a *= m_AlphaMultiplier;
 
 	AddCmd(Cmd);
 
@@ -1669,7 +1676,7 @@ void CGraphics_Threaded::RenderQuadContainerEx(int ContainerIndex, int QuadOffse
 		Cmd.m_VertexColor.r = (float)m_aColor[0].r / 255.f;
 		Cmd.m_VertexColor.g = (float)m_aColor[0].g / 255.f;
 		Cmd.m_VertexColor.b = (float)m_aColor[0].b / 255.f;
-		Cmd.m_VertexColor.a = (float)m_aColor[0].a / 255.f;
+		Cmd.m_VertexColor.a = (float)m_aColor[0].a / 255.f * m_AlphaMultiplier;
 
 		Cmd.m_Rotation = m_Rotation;
 
@@ -1786,7 +1793,7 @@ void CGraphics_Threaded::RenderQuadContainerAsSpriteMultiple(int ContainerIndex,
 		Cmd.m_VertexColor.r = (float)m_aColor[0].r / 255.f;
 		Cmd.m_VertexColor.g = (float)m_aColor[0].g / 255.f;
 		Cmd.m_VertexColor.b = (float)m_aColor[0].b / 255.f;
-		Cmd.m_VertexColor.a = (float)m_aColor[0].a / 255.f;
+		Cmd.m_VertexColor.a = (float)m_aColor[0].a / 255.f * m_AlphaMultiplier;
 
 		// rotate before positioning
 		Cmd.m_Center.x = Quad.m_aVertices[0].m_Pos.x + (Quad.m_aVertices[1].m_Pos.x - Quad.m_aVertices[0].m_Pos.x) / 2.f;

@@ -1689,6 +1689,12 @@ void CHud::OnRender()
 	m_Height = 300.0f;
 	Graphics()->MapScreenToSize(m_Width, m_Height);
 
+	// every element is moved and faded as set up in the HUD editor
+	const auto Draw = [&](CHudLayout::EElement Element, auto &&Render) {
+		CHudLayout::CScope Scope(GameClient()->m_HudLayout, Element);
+		Render();
+	};
+
 #if defined(CONF_VIDEORECORDER)
 	if((IVideo::Current() && g_Config.m_ClVideoShowhud) || (!IVideo::Current() && g_Config.m_ClShowhud))
 #else
@@ -1699,22 +1705,22 @@ void CHud::OnRender()
 		{
 			if(g_Config.m_ClShowhudHealthAmmo)
 			{
-				RenderAmmoHealthAndArmor(GameClient()->m_Snap.m_pLocalCharacter);
+				Draw(CHudLayout::HEALTH, [&] { RenderAmmoHealthAndArmor(GameClient()->m_Snap.m_pLocalCharacter); });
 			}
 			if(GameClient()->m_Snap.m_aCharacters[GameClient()->m_Snap.m_LocalClientId].m_HasExtendedData && g_Config.m_ClShowhudDDRace && GameClient()->m_GameInfo.m_HudDDRace)
 			{
-				RenderPlayerState(GameClient()->m_Snap.m_LocalClientId);
+				Draw(CHudLayout::PLAYER_STATE, [&] { RenderPlayerState(GameClient()->m_Snap.m_LocalClientId); });
 			}
-			RenderSpectatorCount();
-			RenderMovementInformation();
-			RenderDDRaceEffects();
+			Draw(CHudLayout::SPECTATOR_COUNT, [&] { RenderSpectatorCount(); });
+			Draw(CHudLayout::MOVEMENT, [&] { RenderMovementInformation(); });
+			Draw(CHudLayout::RACE_TIME, [&] { RenderDDRaceEffects(); });
 		}
 		else if(GameClient()->m_Snap.m_SpecInfo.m_Active)
 		{
 			int SpectatorId = GameClient()->m_Snap.m_SpecInfo.m_SpectatorId;
 			if(SpectatorId != SPEC_FREEVIEW && g_Config.m_ClShowhudHealthAmmo)
 			{
-				RenderAmmoHealthAndArmor(&GameClient()->m_Snap.m_aCharacters[SpectatorId].m_Cur);
+				Draw(CHudLayout::HEALTH, [&] { RenderAmmoHealthAndArmor(&GameClient()->m_Snap.m_aCharacters[SpectatorId].m_Cur); });
 			}
 			if(SpectatorId != SPEC_FREEVIEW &&
 				GameClient()->m_Snap.m_aCharacters[SpectatorId].m_HasExtendedData &&
@@ -1722,28 +1728,28 @@ void CHud::OnRender()
 				(!GameClient()->m_MultiViewActivated || GameClient()->m_MultiViewShowHud) &&
 				GameClient()->m_GameInfo.m_HudDDRace)
 			{
-				RenderPlayerState(SpectatorId);
+				Draw(CHudLayout::PLAYER_STATE, [&] { RenderPlayerState(SpectatorId); });
 			}
-			RenderMovementInformation();
-			RenderSpectatorHud();
+			Draw(CHudLayout::MOVEMENT, [&] { RenderMovementInformation(); });
+			Draw(CHudLayout::SPECTATOR_INFO, [&] { RenderSpectatorHud(); });
 		}
 
 		if(g_Config.m_ClShowhudTimer)
-			RenderGameTimer();
+			Draw(CHudLayout::TIMER, [&] { RenderGameTimer(); });
 		RenderPauseNotification();
 		RenderSuddenDeath();
 		if(g_Config.m_ClShowhudScore)
-			RenderScoreHud();
-		RenderDummyActions();
-		RenderWarmupTimer();
-		RenderTextInfo();
-		RenderLocalTime((m_Width / 7) * 3);
+			Draw(CHudLayout::SCORE, [&] { RenderScoreHud(); });
+		Draw(CHudLayout::DUMMY_ACTIONS, [&] { RenderDummyActions(); });
+		Draw(CHudLayout::WARMUP, [&] { RenderWarmupTimer(); });
+		Draw(CHudLayout::FPS, [&] { RenderTextInfo(); });
+		Draw(CHudLayout::LOCAL_TIME, [&] { RenderLocalTime((m_Width / 7) * 3); });
 		if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 			RenderConnectionWarning();
 		RenderTeambalanceWarning();
-		GameClient()->m_Voting.Render();
+		Draw(CHudLayout::VOTE, [&] { GameClient()->m_Voting.Render(); });
 		if(g_Config.m_ClShowRecord)
-			RenderRecord();
+			Draw(CHudLayout::RECORD, [&] { RenderRecord(); });
 	}
 	RenderCursor();
 }
