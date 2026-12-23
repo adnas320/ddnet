@@ -47,10 +47,13 @@ void CMenus::RenderSettingsTee(CUIRect MainView)
 
 	{
 		CUIRect BrowserButton;
-		ChangeInfo.VSplitRight(180.0f, &ChangeInfo, &BrowserButton);
+		ChangeInfo.VSplitRight(30.0f, &ChangeInfo, &BrowserButton);
 		static CButtonContainer s_BrowserButton;
-		if(DoButton_Menu(&s_BrowserButton, m_ShowSkinBrowser ? "Назад к скинам" : "Скачать скины...", m_ShowSkinBrowser, &BrowserButton))
+		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+		if(DoButton_Menu(&s_BrowserButton, FontIcon::DOWNLOAD, m_ShowSkinBrowser, &BrowserButton))
 			m_ShowSkinBrowser = !m_ShowSkinBrowser;
+		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+		Ui()->DoToolTip(&s_BrowserButton, &BrowserButton, "Скачать скины");
 	}
 	// clicked skins keep downloading and show up in the list after the browser is closed
 	UpdateSkinBrowserDownloads();

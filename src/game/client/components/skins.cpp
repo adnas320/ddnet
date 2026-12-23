@@ -6,6 +6,7 @@
 #include <base/dbg.h>
 #include <base/log.h>
 #include <base/math.h>
+#include <base/secure.h>
 #include <base/str.h>
 #include <base/time.h>
 
@@ -943,17 +944,34 @@ bool CSkins::IsFavorite(const char *pName) const
 	return m_Favorites.contains(pName);
 }
 
+static float SecureRandomUnit()
+{
+	return secure_rand_below(10001) / 10000.0f;
+}
+
+// a random color whose hue clearly differs from the previous one
+static ColorHSLA RandomTeeColor(unsigned Previous)
+{
+	const float PreviousHue = ColorHSLA(Previous).h;
+	ColorHSLA Color;
+	// at least a fifth of the color circle away, in either direction
+	Color.h = std::fmod(PreviousHue + 0.2f + 0.6f * SecureRandomUnit(), 1.0f);
+	// the game draws tees with a lightness of at least 50%, so light and grey colors would all look alike:
+	// prefer strong colors, pale and grey ones stay possible but rare
+	const float Grey = SecureRandomUnit();
+	const float Light = SecureRandomUnit();
+	Color.s = 1.0f - Grey * Grey * Grey;
+	Color.l = Light * Light * 0.9f;
+	return Color;
+}
+
 void CSkins::RandomizeColors(int Dummy)
 {
-	// every component of body and feet is independent, so any color of the color picker can come up
-	const ColorHSLA Body(random_float(), random_float(), random_float());
-	const ColorHSLA Feet(random_float(), random_float(), random_float());
-
 	unsigned *pColorBody = Dummy ? &g_Config.m_ClDummyColorBody : &g_Config.m_ClPlayerColorBody;
 	unsigned *pColorFeet = Dummy ? &g_Config.m_ClDummyColorFeet : &g_Config.m_ClPlayerColorFeet;
 
-	*pColorBody = Body.Pack(false);
-	*pColorFeet = Feet.Pack(false);
+	*pColorBody = RandomTeeColor(*pColorBody).Pack(false);
+	*pColorFeet = RandomTeeColor(*pColorFeet).Pack(false);
 }
 
 void CSkins::RandomizeSkin(int Dummy)

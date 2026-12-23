@@ -8,11 +8,13 @@
 #include <base/str.h>
 
 #include <engine/client.h>
+#include <engine/font_icons.h>
 #include <engine/gfx/image_loader.h>
 #include <engine/gfx/image_manipulation.h>
 #include <engine/graphics.h>
 #include <engine/shared/config.h>
 #include <engine/storage.h>
+#include <engine/textrender.h>
 
 #include <generated/client_data.h>
 
@@ -90,7 +92,13 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 	if(!S.m_Init)
 	{
 		S.m_Init = true;
-		S.m_Name.Set("my_asset");
+		const std::string Donor = S.m_vPacks.empty() ? "default" : S.m_vPacks[S.m_Donor];
+		const std::string Base = S.m_vPacks.empty() ? g_Config.m_ClAssetGame : S.m_vPacks[S.m_Base];
+		if(S.m_vPacks.empty())
+			S.m_Name.Set("my_asset");
+		S.m_vPacks.clear();
+		S.m_vParts.clear();
+		S.m_DonorDirty = S.m_BaseDirty = true;
 		S.m_vPacks.emplace_back("default");
 		std::vector<std::string> vFound;
 		Storage()->ListDirectory(IStorage::TYPE_ALL, "assets/game", MixerScan, &vFound);
@@ -99,6 +107,12 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 		for(const std::string &Name : vFound)
 			if(Name != "default")
 				S.m_vPacks.push_back(Name);
+		const auto IndexOf = [&](const std::string &Name) {
+			const auto It = std::find(S.m_vPacks.begin(), S.m_vPacks.end(), Name);
+			return It == S.m_vPacks.end() ? 0 : (int)(It - S.m_vPacks.begin());
+		};
+		S.m_Donor = IndexOf(Donor);
+		S.m_Base = IndexOf(Base);
 		// all sprites of the game image can be moved on their own
 		const CDataSpriteset *pGameSet = g_pData->m_aSprites[SPRITE_PICKUP_HEALTH].m_pSet;
 		for(int i = 0; i < NUM_SPRITES; i++)
@@ -190,11 +204,14 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 	// ---- top row: close, name, export, reset ----
 	CUIRect Top, Button;
 	MainView.HSplitTop(30.0f, &Top, &MainView);
-	static CButtonContainer s_Close, s_Export, s_Reset, s_Folder;
-	Top.VSplitLeft(30.0f, &Button, &Top);
-	if(DoButton_Menu(&s_Close, "X", 0, &Button))
-		m_ShowGunpackMixer = false;
-	Top.VSplitLeft(6.0f, nullptr, &Top);
+	static CButtonContainer s_Export, s_Reset, s_Folder, s_Reload;
+	Top.VSplitRight(30.0f, &Top, &Button);
+	Top.VSplitRight(6.0f, &Top, nullptr);
+	TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+	// new gunpacks in the folder are picked up without restarting the game
+	if(DoButton_Menu(&s_Reload, FontIcon::ARROW_ROTATE_RIGHT, 0, &Button))
+		S.m_Init = false;
+	TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 	CUIRect NameRect, ExportRect, ResetRect, FolderRect;
 	Top.VSplitRight(110.0f, &Top, &FolderRect);
 	Top.VSplitRight(6.0f, &Top, nullptr);
@@ -246,7 +263,7 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 	MainView.HSplitBottom(22.0f, &MainView, &Bottom);
 	CUIRect PanelLeft, PanelRight;
 	MainView.VSplitMid(&PanelLeft, &PanelRight, 26.0f);
-	Ui()->DoLabel(&Bottom, S.m_aStatus[0] ? S.m_aStatus : "Перетащите часть слева на любую часть справа. Правый клик по части справа возвращает её как было.", 11.0f, TEXTALIGN_MC);
+	Ui()->DoLabel(&Bottom, S.m_aStatus, 11.0f, TEXTALIGN_MC);
 
 	static CButtonContainer s_aPrev[2], s_aNext[2];
 	CUIRect aImageRect[2];

@@ -578,7 +578,6 @@ protected:
 	void RenderSettingsGunpack(CUIRect MainView);
 	void RenderSettingsDdStats(CUIRect MainView);
 	void RenderSettingsPaint(CUIRect MainView);
-	void RenderSettingsMusic(CUIRect MainView);
 	void RenderSettingsTranslate(CUIRect MainView);
 	void RenderSettingsFonts(CUIRect MainView);
 	void RenderSettingsFx(CUIRect MainView);
@@ -586,7 +585,6 @@ protected:
 	void UpdateSkinBrowserDownloads();
 	void RenderFontEditor(CUIRect MainView);
 	void RenderGunpackMixer(CUIRect MainView);
-	bool m_ShowGunpackMixer = false;
 	bool m_ShowFontEditor = false;
 	bool m_ShowSkinBrowser = false;
 
@@ -753,7 +751,6 @@ public:
 		SETTINGS_SKIN,
 		SETTINGS_GUNPACK,
 		SETTINGS_PAINT,
-		SETTINGS_MUSIC,
 		SETTINGS_TRANSLATE,
 		SETTINGS_FONT,
 		SETTINGS_FX,

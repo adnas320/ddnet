@@ -2754,8 +2754,6 @@ if(CLIENT)
     components/menus_start.h
     components/motd.cpp
     components/motd.h
-    components/musicplayer.cpp
-    components/musicplayer.h
     components/nameplates.cpp
     components/nameplates.h
     components/paint.cpp

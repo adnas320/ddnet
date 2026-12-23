@@ -4,6 +4,7 @@
 #include <base/str.h>
 
 #include <engine/client.h>
+#include <engine/font_icons.h>
 #include <engine/graphics.h>
 #include <engine/http.h>
 #include <engine/shared/config.h>
@@ -56,13 +57,15 @@ void CMenus::RenderSettingsDdStats(CUIRect MainView)
 	Top.VSplitRight(6.0f, &Top, nullptr);
 	Top.VSplitRight(90.0f, &Top, &Mine);
 	Top.VSplitRight(6.0f, &Top, nullptr);
-	Top.VSplitRight(100.0f, &Name, &Load);
+	Top.VSplitRight(34.0f, &Name, &Load);
 	Name.VSplitRight(6.0f, &Name, nullptr);
 	Ui()->DoEditBox(&s_Name, &Name, 13.0f);
 
 	static CButtonContainer s_Load, s_Mine, s_Site;
-	if(DoButton_Menu(&s_Load, "Показать", 0, &Load))
+	TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+	if(DoButton_Menu(&s_Load, FontIcon::MAGNIFYING_GLASS, 0, &Load))
 		Stats.Request(s_Name.GetString(), true);
+	TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 	if(DoButton_Menu(&s_Mine, "Мой ник", 0, &Mine))
 	{
 		s_Name.Set(g_Config.m_PlayerName[0] ? g_Config.m_PlayerName : Client()->PlayerName());
@@ -82,7 +85,7 @@ void CMenus::RenderSettingsDdStats(CUIRect MainView)
 	{
 		CUIRect Label;
 		MainView.HSplitTop(20.0f, &Label, &MainView);
-		const char *pText = "Введите ник и нажмите «Показать».";
+		const char *pText = "Введите ник и нажмите на лупу.";
 		if(Stats.State() == CDdStats::EState::LOADING)
 			pText = "Загрузка...";
 		else if(Stats.State() == CDdStats::EState::FAILED)

@@ -156,7 +156,6 @@ void CGameClient::OnConsoleInit()
 					      &m_Spectator,
 					      &m_Emoticon,
 					      &m_BindWheel,
-					      &m_MusicPlayer,
 					      &m_Translator,
 					      &m_DdStats,
 					      &m_InfoMessages,

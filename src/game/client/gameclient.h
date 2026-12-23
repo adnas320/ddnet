@@ -68,7 +68,6 @@
 #include "components/statboard.h"
 #include "components/touch_controls.h"
 #include "components/bindwheel.h"
-#include "components/musicplayer.h"
 #include "components/translator.h"
 #include "components/ddstats.h"
 #include "components/paint.h"
@@ -185,7 +184,6 @@ public:
 	CVisuals m_Visuals;
 	CFx m_Fx;
 	CBindWheel m_BindWheel;
-	CMusicPlayer m_MusicPlayer;
 	CTranslator m_Translator;
 	CDdStats m_DdStats;
 	CPaint m_Paint;
@@ -749,8 +747,6 @@ public:
 	protocol7::CNetObjHandler *GetNetObjHandler7() override;
 
 	void LoadGameSkin(const char *pPath, bool AsDir = false);
-	// replaces parts of the game skin with the same parts of the second gunpack (cl_gunpack_second)
-	void MixGunpack(CImageInfo &Base) const;
 	void LoadEmoticonsSkin(const char *pPath, bool AsDir = false);
 	void LoadParticlesSkin(const char *pPath, bool AsDir = false);
 	void LoadHudSkin(const char *pPath, bool AsDir = false);

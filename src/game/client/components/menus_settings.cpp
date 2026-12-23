@@ -66,7 +66,6 @@ void CMenus::RenderSettings(CUIRect MainView)
 		"Скин и цвета",
 		"Ганпаки",
 		"Рисование",
-		"Музыка",
 		"Перевод",
 		"Шрифт",
 		"Эффекты",
@@ -202,11 +201,6 @@ void CMenus::RenderSettings(CUIRect MainView)
 	{
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_CREDITS);
 		RenderSettingsPaint(MainView);
-	}
-	else if(g_Config.m_UiSettingsPage == SETTINGS_MUSIC)
-	{
-		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_CREDITS);
-		RenderSettingsMusic(MainView);
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_DDSTATS)
 	{

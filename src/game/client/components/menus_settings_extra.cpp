@@ -1,6 +1,5 @@
 #include "menus.h"
 
-#include "musicplayer.h"
 #include "paint.h"
 
 #include <base/color.h>
@@ -33,21 +32,6 @@ const float CARD_PADDING = 10.0f;
 const float CARD_TITLE_HEIGHT = 30.0f;
 const float ROW_HEIGHT = 20.0f;
 const float ROW_SPACING = 5.0f;
-
-std::vector<std::string> gs_vGunpacks;
-bool gs_GunpacksLoaded = false;
-
-int GunpackScan(const char *pName, int IsDir, int StorageType, void *pUser)
-{
-	if(pName[0] == '.')
-		return 0;
-	std::vector<std::string> &vList = *(std::vector<std::string> *)pUser;
-	if(IsDir)
-		vList.emplace_back(pName);
-	else if(str_endswith(pName, ".png"))
-		vList.emplace_back(std::string(pName, str_length(pName) - 4));
-	return 0;
-}
 
 } // namespace
 
@@ -171,170 +155,7 @@ void CMenus::RenderSettingsSkin(CUIRect MainView)
 
 void CMenus::RenderSettingsGunpack(CUIRect MainView)
 {
-	if(m_ShowGunpackMixer)
-	{
-		RenderGunpackMixer(MainView);
-		return;
-	}
-	CARD_HELPERS
-	if(!gs_GunpacksLoaded)
-	{
-		gs_GunpacksLoaded = true;
-		gs_vGunpacks.clear();
-		gs_vGunpacks.emplace_back("default");
-		Storage()->ListDirectory(IStorage::TYPE_ALL, "assets/game", GunpackScan, &gs_vGunpacks);
-		std::sort(gs_vGunpacks.begin() + 1, gs_vGunpacks.end());
-		gs_vGunpacks.erase(std::unique(gs_vGunpacks.begin(), gs_vGunpacks.end()), gs_vGunpacks.end());
-	}
-	if(g_Config.m_ClGunpackSecond[0] == '\0')
-		str_copy(g_Config.m_ClGunpackSecond, "default");
-
-	// the two packs are shown as textures: the first on the left half, the second on the right half
-	static IGraphics::CTextureHandle s_aTextures[2];
-	static char s_aLoadedNames[2][64] = {"\x01", "\x01"};
-	char *apNames[2] = {g_Config.m_ClAssetGame, g_Config.m_ClGunpackSecond};
-	for(int Side = 0; Side < 2; Side++)
-	{
-		if(str_comp(s_aLoadedNames[Side], apNames[Side]) == 0)
-			continue;
-		str_copy(s_aLoadedNames[Side], apNames[Side], sizeof(s_aLoadedNames[Side]));
-		Graphics()->UnloadTexture(&s_aTextures[Side]);
-		CImageInfo Image;
-		char aPath[IO_MAX_PATH_LENGTH];
-		bool Loaded;
-		if(str_comp(apNames[Side], "default") == 0)
-			Loaded = Graphics()->LoadPng(Image, "game.png", IStorage::TYPE_ALL);
-		else
-		{
-			str_format(aPath, sizeof(aPath), "assets/game/%s.png", apNames[Side]);
-			Loaded = Graphics()->LoadPng(Image, aPath, IStorage::TYPE_ALL);
-			if(!Loaded)
-			{
-				str_format(aPath, sizeof(aPath), "assets/game/%s/game.png", apNames[Side]);
-				Loaded = Graphics()->LoadPng(Image, aPath, IStorage::TYPE_ALL);
-			}
-		}
-		if(Loaded)
-			s_aTextures[Side] = Graphics()->LoadTextureRawMove(Image, 0, "gunpack preview");
-	}
-
-	// an element is one part of a gunpack that can be taken from either side: bit number, name, preview region of the game image (in grid cells)
-	struct SElement
-	{
-		const char *m_pName;
-		int m_X, m_Y, m_W, m_H;
-	};
-	static const SElement s_aElements[13] = {
-		{"Молоток", 2, 1, 4, 3}, {"Пистолет", 2, 4, 4, 2}, {"Дробовик", 2, 6, 8, 2}, {"Граната", 2, 8, 7, 2}, {"Лазер", 2, 10, 8, 2}, {"Меч ниндзя", 2, 12, 7, 3},
-		{"Прицелы", 0, 4, 2, 2}, {"Снаряды", 6, 4, 2, 2}, {"Вспышки выстрелов", 8, 4, 4, 2}, {"Хук", 3, 0, 2, 1}, {"Сердца, броня, пикапы", 10, 2, 4, 2}, {"Флаги", 21, 0, 4, 4}, {"Звёзды и частицы", 15, 0, 2, 2}};
-
-	MainView.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f), IGraphics::CORNER_ALL, 10.0f);
-	MainView.Margin(CARD_PADDING, &MainView);
-	CUIRect Header;
-	MainView.HSplitTop(34.0f, &Header, &MainView);
-	CUIRect HeaderLeft, HeaderRight;
-	Header.VSplitMid(&HeaderLeft, &HeaderRight, 10.0f);
-
-	// pack choosers: "<" name ">" for each half
-	static CButtonContainer s_aPrev[2], s_aNext[2];
-	for(int Side = 0; Side < 2; Side++)
-	{
-		CUIRect Area = Side == 0 ? HeaderLeft : HeaderRight, Prev, Next, Name;
-		Area.VSplitLeft(36.0f, &Prev, &Area);
-		Area.VSplitRight(36.0f, &Name, &Next);
-		int Current = 0;
-		for(size_t i = 0; i < gs_vGunpacks.size(); i++)
-			if(str_comp(gs_vGunpacks[i].c_str(), apNames[Side]) == 0)
-				Current = (int)i;
-		int Step = 0;
-		if(DoButton_Menu(&s_aPrev[Side], "<", 0, &Prev))
-			Step = -1;
-		if(DoButton_Menu(&s_aNext[Side], ">", 0, &Next))
-			Step = 1;
-		if(Step != 0)
-		{
-			const int Count = (int)gs_vGunpacks.size();
-			const int NewIndex = (Current + Step + Count) % Count;
-			str_copy(apNames[Side], gs_vGunpacks[NewIndex].c_str(), 50);
-			GameClient()->LoadGameSkin(g_Config.m_ClAssetGame);
-		}
-		char aTitle[96];
-		str_format(aTitle, sizeof(aTitle), "%s: %s", Side == 0 ? "Ганпак 1" : "Ганпак 2", apNames[Side]);
-		Ui()->DoLabel(&Name, aTitle, 15.0f, TEXTALIGN_MC);
-	}
-	MainView.HSplitTop(4.0f, nullptr, &MainView);
-
-	// every element: the left cell takes it from the first pack, the right cell from the second one
-	const float RowHeight = std::min(44.0f, (MainView.h - 40.0f) / 13.0f);
-	static CButtonContainer s_aCells[13][2];
-	for(int Element = 0; Element < 13; Element++)
-	{
-		CUIRect Row;
-		MainView.HSplitTop(RowHeight, &Row, &MainView);
-		Row.HMargin(1.0f, &Row);
-		CUIRect Left, Right, Middle;
-		Row.VSplitMid(&Left, &Right, 10.0f);
-		const bool FromSecond = (g_Config.m_ClGunpackMask >> Element) & 1;
-		for(int Side = 0; Side < 2; Side++)
-		{
-			CUIRect Cell = Side == 0 ? Left : Right;
-			const bool Chosen = (Side == 1) == FromSecond;
-			Cell.Draw(Chosen ? ColorRGBA(0.2f, 0.85f, 0.5f, 0.35f) : ColorRGBA(1.0f, 1.0f, 1.0f, 0.06f), IGraphics::CORNER_ALL, 6.0f);
-			if(Chosen)
-			{
-				CUIRect Edge = Cell;
-				Edge.Draw(ColorRGBA(0.3f, 1.0f, 0.6f, 0.0f), IGraphics::CORNER_ALL, 6.0f);
-			}
-			const SElement &Info = s_aElements[Element];
-			CUIRect Preview, Label;
-			Cell.VSplitLeft(Cell.h * 1.8f, &Preview, &Label);
-			Label.VMargin(6.0f, &Label);
-			Ui()->DoLabel(&Label, Info.m_pName, 13.0f, TEXTALIGN_ML);
-			if(s_aTextures[Side].IsValid())
-			{
-				// the picture keeps its proportions inside the preview area
-				const float Aspect = (float)Info.m_W / (float)Info.m_H;
-				float W = Preview.w - 6.0f, H = Preview.h - 4.0f;
-				if(W / H > Aspect)
-					W = H * Aspect;
-				else
-					H = W / Aspect;
-				Graphics()->TextureSet(s_aTextures[Side]);
-				Graphics()->QuadsBegin();
-				Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
-				Graphics()->QuadsSetSubset(Info.m_X / 32.0f, Info.m_Y / 16.0f, (Info.m_X + Info.m_W) / 32.0f, (Info.m_Y + Info.m_H) / 16.0f);
-				const IGraphics::CQuadItem Item(Preview.x + (Preview.w - W) / 2.0f, Preview.y + (Preview.h - H) / 2.0f, W, H);
-				Graphics()->QuadsDrawTL(&Item, 1);
-				Graphics()->QuadsEnd();
-			}
-			// the whole cell is the button
-			if(Ui()->DoButtonLogic(&s_aCells[Element][Side], 0, &Cell, BUTTONFLAG_LEFT) && !Chosen)
-			{
-				g_Config.m_ClGunpackMask ^= 1 << Element;
-				GameClient()->LoadGameSkin(g_Config.m_ClAssetGame);
-			}
-		}
-	}
-
-	CUIRect Bottom;
-	MainView.HSplitTop(30.0f, &Bottom, &MainView);
-	Bottom.HMargin(3.0f, &Bottom);
-	CUIRect Hint, ButtonA, ButtonB;
-	Bottom.VSplitRight(180.0f, &Hint, &ButtonB);
-	Hint.VSplitRight(180.0f, &Hint, &ButtonA);
-	CUIRect ButtonMixer;
-	Hint.VSplitRight(180.0f, &Hint, &ButtonMixer);
-	static CButtonContainer s_ResetButton, s_RefreshButton, s_MixerButton;
-	if(DoButton_Menu(&s_MixerButton, "Миксер (перетаскивание)", 0, &ButtonMixer))
-		m_ShowGunpackMixer = true;
-	if(DoButton_Menu(&s_ResetButton, "Всё из ганпака 1", 0, &ButtonA))
-	{
-		g_Config.m_ClGunpackMask = 0;
-		GameClient()->LoadGameSkin(g_Config.m_ClAssetGame);
-	}
-	if(DoButton_Menu(&s_RefreshButton, "Обновить список", 0, &ButtonB))
-		gs_GunpacksLoaded = false;
-	Ui()->DoLabel(&Hint, "Нажмите на левую или правую сторону у каждой части, чтобы выбрать, откуда её взять. Ганпаки кладите в assets/game.", 12.0f, TEXTALIGN_ML);
+	RenderGunpackMixer(MainView);
 }
 
 // ---------------------------------------------------------------- Рисование
@@ -391,94 +212,6 @@ void CMenus::RenderSettingsPaint(CUIRect MainView)
 			Paint.Undo();
 	}
 
-}
-
-// ---------------------------------------------------------------- Музыка
-
-void CMenus::RenderSettingsMusic(CUIRect MainView)
-{
-	CARD_HELPERS
-	CUIRect Left, Right;
-	MainView.VSplitMid(&Left, &Right, 10.0f);
-	CMusicPlayer &Music = GameClient()->m_MusicPlayer;
-
-	CUIRect Card = BeginCard(Left, "Музыка", 11);
-	{
-		char aText[256];
-		if(Music.Current() >= 0 && Music.Current() < (int)Music.Tracks().size())
-			str_format(aText, sizeof(aText), "Сейчас: %s%s", Music.Tracks()[Music.Current()].c_str(), Music.IsPlaying() ? "" : " (пауза)");
-		else
-			str_copy(aText, "Ничего не играет");
-		CUIRect Row = NextRow(Card);
-		Ui()->DoLabel(&Row, aText, 13.0f, TEXTALIGN_ML);
-	}
-	{
-		CUIRect Row = NextRow(Card), A, B, C;
-		Row.VSplitLeft(Row.w / 3.0f, &A, &Row);
-		Row.VSplitMid(&B, &C, 0.0f);
-		static CButtonContainer s_Prev, s_Play, s_Next;
-		A.VMargin(2.0f, &A);
-		B.VMargin(2.0f, &B);
-		C.VMargin(2.0f, &C);
-		if(DoButton_Menu(&s_Prev, "Назад", 0, &A))
-			Music.Previous();
-		if(DoButton_Menu(&s_Play, Music.IsPlaying() ? "Пауза" : "Играть", 0, &B))
-			Music.TogglePause();
-		if(DoButton_Menu(&s_Next, "Вперёд", 0, &C))
-			Music.Next();
-	}
-	{
-		CUIRect Row = NextRow(Card);
-		Ui()->DoScrollbarOption(&g_Config.m_ClMusicVolume, &g_Config.m_ClMusicVolume, &Row, "Громкость", 0, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
-	}
-	DoToggle(Card, g_Config.m_ClMusicShuffle, "Случайный порядок");
-	DoToggle(Card, g_Config.m_ClMusicAutoplay, "Включать музыку при запуске игры");
-	{
-		static CButtonContainer s_RefreshButton;
-		CUIRect Row = NextRow(Card);
-		if(DoButton_Menu(&s_RefreshButton, "Обновить список", 0, &Row))
-			Music.Refresh();
-	}
-	{
-		static CButtonContainer s_FolderButton;
-		CUIRect Row = NextRow(Card);
-		if(DoButton_Menu(&s_FolderButton, "Открыть папку с музыкой", 0, &Row))
-			Music.OpenFolder();
-	}
-	DoText(Card, "Положите сюда файлы mp3, opus или wv:");
-	{
-		char aFolder[IO_MAX_PATH_LENGTH];
-		Music.GetFolder(aFolder, sizeof(aFolder));
-		CUIRect Row = NextRow(Card);
-		Ui()->DoLabel(&Row, aFolder, 10.0f, TEXTALIGN_ML);
-	}
-	if(Music.Error()[0] != '\0')
-		DoText(Card, Music.Error(), true);
-
-	Right.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f), IGraphics::CORNER_ALL, 10.0f);
-	Right.Margin(CARD_PADDING, &Right);
-
-	CUIRect Title;
-	Right.HSplitTop(CARD_TITLE_HEIGHT, &Title, &Right);
-	Ui()->DoLabel(&Title, "Ваши треки (нажмите, чтобы включить)", 16.0f, TEXTALIGN_ML);
-	if(Music.Tracks().empty())
-	{
-		Ui()->DoLabel(&Right, "Папка пуста. Добавьте песни и нажмите «Обновить список».", 13.0f, TEXTALIGN_TL);
-		return;
-	}
-	static CListBox s_ListBox;
-	int Selected = Music.Current();
-	s_ListBox.DoStart(24.0f, Music.Tracks().size(), 1, 3, Selected, &Right);
-	for(size_t i = 0; i < Music.Tracks().size(); i++)
-	{
-		const CListboxItem Item = s_ListBox.DoNextItem(&Music.Tracks()[i], Selected == (int)i);
-		if(!Item.m_Visible)
-			continue;
-		Ui()->DoLabel(&Item.m_Rect, Music.Tracks()[i].c_str(), 13.0f, TEXTALIGN_ML);
-	}
-	const int NewSelected = s_ListBox.DoEnd();
-	if(NewSelected != Selected && NewSelected >= 0)
-		Music.Play(NewSelected);
 }
 
 // ---------------------------------------------------------------- Перевод
@@ -807,11 +540,12 @@ namespace
 	{
 		const char *m_pName;
 		const char *m_pBase;
+		const char *m_pFallback; // tried when a skin is not found at the base url
 	};
-	const SSkinSource SKIN_SOURCES[3] = {
-		{"DDNet: сообщество", "https://skins.ddnet.org/skin/community/"},
-		{"DDNet: основные", "https://skins.ddnet.org/skin/"},
-		{"DDstats", "https://skins.ddstats.tw/"}};
+	constexpr int NUM_SKIN_SOURCES = 2;
+	const SSkinSource SKIN_SOURCES[NUM_SKIN_SOURCES] = {
+		{"DDSkins", "https://skins.ddstats.tw/", nullptr},
+		{"DDNet", "https://skins.ddnet.org/skin/", "https://skins.ddnet.org/skin/community/"}};
 
 	struct SSkinBrowser
 	{
@@ -819,6 +553,7 @@ namespace
 		std::vector<char> m_vHave;
 		std::vector<std::shared_ptr<IHttpRequest>> m_vActive;
 		std::vector<int> m_vActiveIndex;
+		std::vector<char> m_vActiveFallback;
 		std::vector<int> m_vQueue;
 		size_t m_QueuePos = 0;
 		int m_Done = 0;
@@ -833,6 +568,7 @@ namespace
 		std::shared_ptr<IHttpRequest> m_pRequest;
 		std::unique_ptr<CSkin> m_pSkin;
 		bool m_Failed = false;
+		bool m_Fallback = false;
 		int m_LastFrame = 0;
 	};
 
@@ -850,6 +586,20 @@ namespace
 void CMenus::UpdateSkinBrowserDownloads()
 {
 	SSkinBrowser &Browser = gs_SkinBrowser;
+	const auto Start = [&](int Index, bool Fallback) {
+		char aPath[128], aEscaped[128], aUrl[256];
+		SkinPath(Index, aPath, sizeof(aPath));
+		EscapeUrl(aEscaped, Browser.m_vNames[Index].c_str());
+		const SSkinSource &Source = SKIN_SOURCES[Browser.m_Source];
+		str_format(aUrl, sizeof(aUrl), "%s%s.png", Fallback ? Source.m_pFallback : Source.m_pBase, aEscaped);
+		std::shared_ptr<IHttpRequest> pRequest = HttpGetFile(aUrl, Storage(), aPath, IStorage::TYPE_SAVE);
+		pRequest->MaxResponseSize(2 * 1024 * 1024);
+		pRequest->LogProgress(HTTPLOG::NONE);
+		Http()->Run(pRequest);
+		Browser.m_vActive.push_back(pRequest);
+		Browser.m_vActiveIndex.push_back(Index);
+		Browser.m_vActiveFallback.push_back(Fallback);
+	};
 	for(size_t i = 0; i < Browser.m_vActive.size();)
 	{
 		const EHttpState State = Browser.m_vActive[i]->State();
@@ -859,11 +609,19 @@ void CMenus::UpdateSkinBrowserDownloads()
 			continue;
 		}
 		const int Index = Browser.m_vActiveIndex[i];
+		const bool WasFallback = Browser.m_vActiveFallback[i];
+		Browser.m_vActive.erase(Browser.m_vActive.begin() + i);
+		Browser.m_vActiveIndex.erase(Browser.m_vActiveIndex.begin() + i);
+		Browser.m_vActiveFallback.erase(Browser.m_vActiveFallback.begin() + i);
 		if(State == EHttpState::DONE)
 		{
 			Browser.m_Done++;
 			Browser.m_vHave[Index] = 1;
 			GameClient()->m_Skins.AddDownloadedSkin(Browser.m_vNames[Index].c_str());
+		}
+		else if(!WasFallback && SKIN_SOURCES[Browser.m_Source].m_pFallback != nullptr)
+		{
+			Start(Index, true);
 		}
 		else
 		{
@@ -872,23 +630,9 @@ void CMenus::UpdateSkinBrowserDownloads()
 			SkinPath(Index, aPath, sizeof(aPath));
 			Storage()->RemoveFile(aPath, IStorage::TYPE_SAVE);
 		}
-		Browser.m_vActive.erase(Browser.m_vActive.begin() + i);
-		Browser.m_vActiveIndex.erase(Browser.m_vActiveIndex.begin() + i);
 	}
 	while(Browser.m_vActive.size() < 6 && Browser.m_QueuePos < Browser.m_vQueue.size())
-	{
-		const int Index = Browser.m_vQueue[Browser.m_QueuePos++];
-		char aPath[128], aEscaped[128], aUrl[256];
-		SkinPath(Index, aPath, sizeof(aPath));
-		EscapeUrl(aEscaped, Browser.m_vNames[Index].c_str());
-		str_format(aUrl, sizeof(aUrl), "%s%s.png", SKIN_SOURCES[Browser.m_Source].m_pBase, aEscaped);
-		std::shared_ptr<IHttpRequest> pRequest = HttpGetFile(aUrl, Storage(), aPath, IStorage::TYPE_SAVE);
-		pRequest->MaxResponseSize(2 * 1024 * 1024);
-		pRequest->LogProgress(HTTPLOG::NONE);
-		Http()->Run(pRequest);
-		Browser.m_vActive.push_back(pRequest);
-		Browser.m_vActiveIndex.push_back(Index);
-	}
+		Start(Browser.m_vQueue[Browser.m_QueuePos++], false);
 }
 
 void CMenus::RenderSkinBrowser(CUIRect MainView)
@@ -958,16 +702,16 @@ void CMenus::RenderSkinBrowser(CUIRect MainView)
 		NumPreviewRequests += Preview.m_pRequest != nullptr;
 	int NumDecodes = 0;
 
-	// source buttons
+	// one tab for each source
 	CUIRect Row, Button;
 	MainView.HSplitTop(24.0f, &Row, &MainView);
-	static CButtonContainer s_aSourceButtons[3];
-	const float ButtonWidth = (Row.w - 12.0f) / 3.0f;
-	for(int i = 0; i < 3; i++)
+	static CButtonContainer s_aSourceButtons[NUM_SKIN_SOURCES];
+	const float ButtonWidth = Row.w / NUM_SKIN_SOURCES;
+	for(int i = 0; i < NUM_SKIN_SOURCES; i++)
 	{
 		Row.VSplitLeft(ButtonWidth, &Button, &Row);
-		Row.VSplitLeft(6.0f, nullptr, &Row);
-		if(DoButton_Menu(&s_aSourceButtons[i], SKIN_SOURCES[i].m_pName, s_Source == i, &Button) && s_Source != i)
+		const int Corners = i == 0 ? IGraphics::CORNER_L : IGraphics::CORNER_R;
+		if(DoButton_MenuTab(&s_aSourceButtons[i], SKIN_SOURCES[i].m_pName, s_Source == i, &Button, Corners, nullptr, nullptr, nullptr, nullptr, 4.0f) && s_Source != i)
 		{
 			s_Source = i;
 			for(auto &[_, Preview] : s_Previews)
@@ -1001,9 +745,9 @@ void CMenus::RenderSkinBrowser(CUIRect MainView)
 
 	// bottom: buttons and the hint for ddstats
 	CUIRect Bottom;
-	MainView.HSplitBottom(92.0f, &MainView, &Bottom);
+	MainView.HSplitBottom(28.0f, &MainView, &Bottom);
 	CUIRect ActionRow;
-	Bottom.HSplitTop(22.0f, &ActionRow, &Bottom);
+	Bottom.HSplitBottom(22.0f, &Bottom, &ActionRow);
 	CUIRect AllButton, StopButton, ApplyButton;
 	ActionRow.VSplitLeft(250.0f, &AllButton, &ActionRow);
 	ActionRow.VSplitLeft(6.0f, nullptr, &ActionRow);
@@ -1026,17 +770,10 @@ void CMenus::RenderSkinBrowser(CUIRect MainView)
 	if(DoButton_Menu(&s_ApplyButton, "Включить скины сообщества в игре", g_Config.m_ClDownloadCommunitySkins, &ApplyButton))
 	{
 		g_Config.m_ClDownloadCommunitySkins = 1;
-		str_copy(g_Config.m_ClSkinCommunityDownloadUrl, SKIN_SOURCES[s_Source].m_pBase, sizeof(g_Config.m_ClSkinCommunityDownloadUrl));
+		// the game already downloads the official DDNet skins itself, only the other source has to be set
+		const SSkinSource &Source = SKIN_SOURCES[s_Source];
+		str_copy(g_Config.m_ClSkinCommunityDownloadUrl, Source.m_pFallback != nullptr ? Source.m_pFallback : Source.m_pBase, sizeof(g_Config.m_ClSkinCommunityDownloadUrl));
 	}
-	Bottom.HSplitTop(4.0f, nullptr, &Bottom);
-	CUIRect Hint;
-	Bottom.HSplitTop(14.0f, &Hint, &Bottom);
-	Ui()->DoLabel(&Hint, "Чтобы в игре показывались скины из ddstats, напишите в консоли (F1):", 11.0f, TEXTALIGN_ML);
-	Bottom.HSplitTop(14.0f, &Hint, &Bottom);
-	Ui()->DoLabel(&Hint, "cl_download_community_skins 1; cl_skin_community_download_url \"https://skins.ddstats.tw/\"", 11.0f, TEXTALIGN_ML);
-	Bottom.HSplitTop(14.0f, &Hint, &Bottom);
-	Ui()->DoLabel(&Hint, "Скачанные скины сразу попадают в папку со скинами. Имена, которых нет на выбранном сервере, дадут ошибку.", 10.0f, TEXTALIGN_ML);
-
 	// grid of tees: the skin is shown as it looks in the game, the name only appears while hovering
 	static CScrollRegion s_Scroll;
 	static std::vector<char> s_vQueued;
@@ -1099,7 +836,7 @@ void CMenus::RenderSkinBrowser(CUIRect MainView)
 				{
 					char aEscaped[128], aUrl[256];
 					EscapeUrl(aEscaped, pName);
-					str_format(aUrl, sizeof(aUrl), "%s%s.png", SKIN_SOURCES[s_Source].m_pBase, aEscaped);
+					str_format(aUrl, sizeof(aUrl), "%s%s.png", Preview.m_Fallback ? SKIN_SOURCES[s_Source].m_pFallback : SKIN_SOURCES[s_Source].m_pBase, aEscaped);
 					std::shared_ptr<IHttpRequest> pRequest = HttpGet(aUrl);
 					pRequest->MaxResponseSize(2 * 1024 * 1024);
 					pRequest->LogProgress(HTTPLOG::NONE);
@@ -1117,7 +854,10 @@ void CMenus::RenderSkinBrowser(CUIRect MainView)
 						Preview.m_pRequest->Result(&pResult, &ResultSize);
 						Preview.m_pSkin = GameClient()->m_Skins.LoadPreviewSkin(pName, pResult, ResultSize);
 					}
-					Preview.m_Failed = !Preview.m_pSkin;
+					if(!Preview.m_pSkin && !Preview.m_Fallback && SKIN_SOURCES[s_Source].m_pFallback != nullptr)
+						Preview.m_Fallback = true; // requested again on the next frame
+					else
+						Preview.m_Failed = !Preview.m_pSkin;
 					Preview.m_pRequest = nullptr;
 					NumPreviewRequests--;
 				}
