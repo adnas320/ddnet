@@ -1,8 +1,10 @@
-// Gunpack mixer: drag parts of the game image from a donor pack into a result image and save it as a new gunpack.
+// Gunpack mixer: drag parts of the game image from a donor pack onto any part of a result image and save it as a new gunpack.
+// A part dropped onto a different slot (gun onto grenade launcher etc.) is scaled into it, keeping its proportions.
 #include "menus.h"
 
 #include <base/color.h>
 #include <base/io.h>
+#include <base/mem.h>
 #include <base/str.h>
 
 #include <engine/client.h>
@@ -21,40 +23,41 @@
 #include <string>
 #include <vector>
 
-namespace {
-
-struct CMixPart
+namespace
 {
-	int m_X, m_Y, m_W, m_H; // in grid cells of the game image (32 x 16)
-};
 
-int MixerScan(const char *pName, int IsDir, int StorageType, void *pUser)
-{
-	if(pName[0] == '.')
+	struct CMixPart
+	{
+		int m_X, m_Y, m_W, m_H; // in grid cells of the game image (32 x 16)
+	};
+
+	int MixerScan(const char *pName, int IsDir, int StorageType, void *pUser)
+	{
+		if(pName[0] == '.')
+			return 0;
+		std::vector<std::string> &vList = *(std::vector<std::string> *)pUser;
+		if(IsDir)
+			vList.emplace_back(pName);
+		else if(str_endswith(pName, ".png"))
+			vList.emplace_back(std::string(pName, str_length(pName) - 4));
 		return 0;
-	std::vector<std::string> &vList = *(std::vector<std::string> *)pUser;
-	if(IsDir)
-		vList.emplace_back(pName);
-	else if(str_endswith(pName, ".png"))
-		vList.emplace_back(std::string(pName, str_length(pName) - 4));
-	return 0;
-}
+	}
 
-struct CMixerState
-{
-	std::vector<std::string> m_vPacks;
-	std::vector<CMixPart> m_vParts;
-	std::vector<char> m_vChanged;
-	int m_Donor = 0;
-	int m_Base = 0;
-	CImageInfo m_DonorImage, m_ResultImage, m_BaseImage;
-	IGraphics::CTextureHandle m_DonorTexture, m_ResultTexture;
-	bool m_DonorDirty = true, m_ResultDirty = true, m_BaseDirty = true;
-	int m_Drag = -1;
-	char m_aStatus[160] = "";
-	CLineInputBuffered<32> m_Name;
-	bool m_Init = false;
-};
+	struct CMixerState
+	{
+		std::vector<std::string> m_vPacks;
+		std::vector<CMixPart> m_vParts;
+		std::vector<char> m_vChanged;
+		int m_Donor = 0;
+		int m_Base = 0;
+		CImageInfo m_DonorImage, m_ResultImage, m_BaseImage;
+		IGraphics::CTextureHandle m_DonorTexture, m_ResultTexture;
+		bool m_DonorDirty = true, m_ResultDirty = true, m_BaseDirty = true;
+		int m_Drag = -1;
+		char m_aStatus[IO_MAX_PATH_LENGTH + 64] = "";
+		CLineInputBuffered<32> m_Name;
+		bool m_Init = false;
+	};
 
 } // namespace
 
@@ -153,6 +156,37 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 			}
 	};
 
+	// puts a donor part into any slot of the result, scaled to fit and centered
+	const auto MapPart = [&](const CMixPart &Source, const CMixPart &Target) {
+		const CImageInfo &From = S.m_DonorImage;
+		CImageInfo &To = S.m_ResultImage;
+		if(From.m_pData == nullptr || To.m_pData == nullptr)
+			return;
+		const int FromW = (int)From.m_Width, FromH = (int)From.m_Height;
+		const int ToW = (int)To.m_Width, ToH = (int)To.m_Height;
+		const int SrcX = Source.m_X * FromW / 32, SrcY = Source.m_Y * FromH / 16;
+		const int SrcW = (Source.m_X + Source.m_W) * FromW / 32 - SrcX, SrcH = (Source.m_Y + Source.m_H) * FromH / 16 - SrcY;
+		const int DstX = Target.m_X * ToW / 32, DstY = Target.m_Y * ToH / 16;
+		const int DstW = (Target.m_X + Target.m_W) * ToW / 32 - DstX, DstH = (Target.m_Y + Target.m_H) * ToH / 16 - DstY;
+		if(SrcW <= 0 || SrcH <= 0 || DstW <= 0 || DstH <= 0)
+			return;
+		const float Scale = std::min((float)DstW / SrcW, (float)DstH / SrcH);
+		const int W = std::clamp((int)(SrcW * Scale + 0.5f), 1, DstW);
+		const int H = std::clamp((int)(SrcH * Scale + 0.5f), 1, DstH);
+
+		std::vector<uint8_t> vSource((size_t)SrcW * SrcH * 4);
+		for(int y = 0; y < SrcH; y++)
+			mem_copy(&vSource[(size_t)y * SrcW * 4], &From.m_pData[((SrcY + y) * From.m_Width + SrcX) * 4], (size_t)SrcW * 4);
+		uint8_t *pScaled = ResizeImage(vSource.data(), SrcW, SrcH, W, H, 4);
+
+		for(int y = 0; y < DstH; y++)
+			mem_zero(&To.m_pData[((DstY + y) * To.m_Width + DstX) * 4], (size_t)DstW * 4);
+		const int OffX = DstX + (DstW - W) / 2, OffY = DstY + (DstH - H) / 2;
+		for(int y = 0; y < H; y++)
+			mem_copy(&To.m_pData[((OffY + y) * To.m_Width + OffX) * 4], &pScaled[(size_t)y * W * 4], (size_t)W * 4);
+		free(pScaled);
+	};
+
 	// ---- top row: close, name, export, reset ----
 	CUIRect Top, Button;
 	MainView.HSplitTop(30.0f, &Top, &MainView);
@@ -168,7 +202,7 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 	Top.VSplitRight(6.0f, &Top, nullptr);
 	Top.VSplitRight(130.0f, &NameRect, &ExportRect);
 	Ui()->DoEditBox(&S.m_Name, &NameRect, 13.0f);
-	if(DoButton_Menu(&s_Export, "Скачать ганпак", 0, &ExportRect))
+	if(DoButton_Menu(&s_Export, "Скачать ганпак", 0, &ExportRect) && S.m_ResultImage.m_pData != nullptr)
 	{
 		char aName[64];
 		str_copy(aName, S.m_Name.GetString(), sizeof(aName));
@@ -186,7 +220,11 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 		{
 			str_copy(g_Config.m_ClAssetGame, aName, sizeof(g_Config.m_ClAssetGame));
 			GameClient()->LoadGameSkin(g_Config.m_ClAssetGame);
-			str_format(S.m_aStatus, sizeof(S.m_aStatus), "Сохранено: assets/game/%s.png, ганпак включён.", aName);
+			if(std::find(S.m_vPacks.begin(), S.m_vPacks.end(), aName) == S.m_vPacks.end())
+				S.m_vPacks.emplace_back(aName);
+			char aFull[IO_MAX_PATH_LENGTH];
+			Storage()->GetCompletePath(IStorage::TYPE_SAVE, aPath, aFull, sizeof(aFull));
+			str_format(S.m_aStatus, sizeof(S.m_aStatus), "Сохранено и включено: %s", aFull);
 		}
 		else
 			str_copy(S.m_aStatus, "Не удалось сохранить файл.");
@@ -208,7 +246,7 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 	MainView.HSplitBottom(22.0f, &MainView, &Bottom);
 	CUIRect PanelLeft, PanelRight;
 	MainView.VSplitMid(&PanelLeft, &PanelRight, 26.0f);
-	Ui()->DoLabel(&Bottom, S.m_aStatus[0] ? S.m_aStatus : "Перетащите часть слева направо. Правый клик по части справа возвращает её как было.", 11.0f, TEXTALIGN_MC);
+	Ui()->DoLabel(&Bottom, S.m_aStatus[0] ? S.m_aStatus : "Перетащите часть слева на любую часть справа. Правый клик по части справа возвращает её как было.", 11.0f, TEXTALIGN_MC);
 
 	static CButtonContainer s_aPrev[2], s_aNext[2];
 	CUIRect aImageRect[2];
@@ -282,8 +320,13 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 	{
 		if(Ui()->MouseInside(&aImageRect[1]))
 		{
-			CopyPart(S.m_DonorImage, S.m_ResultImage, S.m_vParts[S.m_Drag]);
-			S.m_vChanged[S.m_Drag] = 1;
+			// dropped on a slot: map into it, dropped next to the slots: into the same slot
+			const int Target = HoverResult >= 0 ? HoverResult : S.m_Drag;
+			if(Target == S.m_Drag)
+				CopyPart(S.m_DonorImage, S.m_ResultImage, S.m_vParts[Target]);
+			else
+				MapPart(S.m_vParts[S.m_Drag], S.m_vParts[Target]);
+			S.m_vChanged[Target] = 1;
 			S.m_ResultDirty = true;
 			str_copy(S.m_aStatus, "Часть перенесена в результат.");
 		}
@@ -322,7 +365,7 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 	{
 		Outline(aImageRect[0], S.m_Drag, ColorRGBA(1.0f, 0.85f, 0.3f, 1.0f));
 		if(Ui()->MouseInside(&aImageRect[1]))
-			Outline(aImageRect[1], S.m_Drag, ColorRGBA(1.0f, 0.85f, 0.3f, 0.7f));
+			Outline(aImageRect[1], HoverResult >= 0 ? HoverResult : S.m_Drag, ColorRGBA(1.0f, 0.85f, 0.3f, 0.7f));
 		// the dragged part follows the mouse
 		if(S.m_DonorTexture.IsValid())
 		{

@@ -461,8 +461,8 @@ void CTranslator::UpdateSayQueue(float Now)
 		return;
 
 	// a failed or unusable translation never replaces what was written: send the original
-	const bool Usable = !Job.m_Result.empty() && Job.m_Result.size() < MAX_CHAT_LENGTH && Job.m_Result[0] != '/';
-	GameClient()->m_Chat.SendChatRaw(Job.m_Team, Usable ? Job.m_Result.c_str() : Job.m_Text.c_str());
+	const bool CanSend = !Job.m_Result.empty() && Job.m_Result.size() < MAX_CHAT_LENGTH && Job.m_Result[0] != '/';
+	GameClient()->m_Chat.SendChatRaw(Job.m_Team, CanSend ? Job.m_Result.c_str() : Job.m_Text.c_str());
 	m_LastSay = Now;
 	m_SayQueue.pop_front();
 }
