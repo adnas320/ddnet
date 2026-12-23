@@ -52,6 +52,8 @@ void CMenus::RenderSettingsTee(CUIRect MainView)
 		if(DoButton_Menu(&s_BrowserButton, m_ShowSkinBrowser ? "Назад к скинам" : "Скачать скины...", m_ShowSkinBrowser, &BrowserButton))
 			m_ShowSkinBrowser = !m_ShowSkinBrowser;
 	}
+	// clicked skins keep downloading and show up in the list after the browser is closed
+	UpdateSkinBrowserDownloads();
 	if(m_ShowSkinBrowser)
 	{
 		RenderSkinBrowser(MainView);

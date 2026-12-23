@@ -583,6 +583,7 @@ protected:
 	void RenderSettingsFonts(CUIRect MainView);
 	void RenderSettingsFx(CUIRect MainView);
 	void RenderSkinBrowser(CUIRect MainView);
+	void UpdateSkinBrowserDownloads();
 	void RenderFontEditor(CUIRect MainView);
 	void RenderGunpackMixer(CUIRect MainView);
 	bool m_ShowGunpackMixer = false;

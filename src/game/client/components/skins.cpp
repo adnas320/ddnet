@@ -412,9 +412,9 @@ bool CSkins::LoadSkinData(const char *pName, CSkinLoadData &Data) const
 	return true;
 }
 
-void CSkins::LoadSkinFinish(CSkinContainer *pSkinContainer, const CSkinLoadData &Data)
+CSkin CSkins::CreateSkin(const char *pName, const CSkinLoadData &Data)
 {
-	CSkin Skin{pSkinContainer->Name()};
+	CSkin Skin{pName};
 
 	// people load the jankiest skins, so we ignore empty sprites
 	Skin.m_OriginalSkin.m_Body = Graphics()->LoadSpriteTexture(Data.m_Info, std::nullopt, &g_pData->m_aSprites[SPRITE_TEE_BODY]);
@@ -441,6 +441,61 @@ void CSkins::LoadSkinFinish(CSkinContainer *pSkinContainer, const CSkinLoadData 
 
 	Skin.m_Metrics = Data.m_Metrics;
 	Skin.m_BloodColor = Data.m_BloodColor;
+	return Skin;
+}
+
+std::unique_ptr<CSkin> CSkins::LoadPreviewSkin(const char *pName, const uint8_t *pPngData, size_t PngSize)
+{
+	CSkinLoadData Data;
+	if(!Graphics()->LoadPng(Data.m_Info, pPngData, PngSize, pName) || !LoadSkinData(pName, Data))
+	{
+		Data.m_Info.Free();
+		return nullptr;
+	}
+	auto pSkin = std::make_unique<CSkin>(CreateSkin(pName, Data));
+	Data.m_Info.Free();
+	Data.m_InfoGrayscale.Free();
+	return pSkin;
+}
+
+void CSkins::UnloadPreviewSkin(CSkin &Skin)
+{
+	Skin.m_OriginalSkin.Unload(Graphics());
+	Skin.m_ColorableSkin.Unload(Graphics());
+}
+
+void CSkins::AddDownloadedSkin(const char *pName)
+{
+	if(!CSkin::IsValidName(pName))
+	{
+		return;
+	}
+	auto ExistingSkin = m_Skins.find(pName);
+	if(ExistingSkin == m_Skins.end())
+	{
+		CSkinContainer SkinContainer(this, pName, CSkinContainer::EType::LOCAL, IStorage::TYPE_SAVE);
+		auto &&pSkinContainer = std::make_unique<CSkinContainer>(std::move(SkinContainer));
+		pSkinContainer->SetState(pSkinContainer->DetermineInitialState());
+		m_Skins.insert({pSkinContainer->Name(), std::move(pSkinContainer)});
+	}
+	else
+	{
+		// The game may already have tried to download this skin from another source
+		CSkinContainer *pSkinContainer = ExistingSkin->second.get();
+		if(pSkinContainer->m_State != CSkinContainer::EState::LOADING &&
+			pSkinContainer->m_State != CSkinContainer::EState::LOADED)
+		{
+			pSkinContainer->m_Type = CSkinContainer::EType::LOCAL;
+			pSkinContainer->m_StorageType = IStorage::TYPE_SAVE;
+			pSkinContainer->SetState(pSkinContainer->DetermineInitialState());
+		}
+	}
+	m_SkinList.ForceRefresh();
+}
+
+void CSkins::LoadSkinFinish(CSkinContainer *pSkinContainer, const CSkinLoadData &Data)
+{
+	CSkin Skin = CreateSkin(pSkinContainer->Name(), Data);
 
 	if(g_Config.m_Debug)
 	{
@@ -890,19 +945,9 @@ bool CSkins::IsFavorite(const char *pName) const
 
 void CSkins::RandomizeColors(int Dummy)
 {
-	static const float s_aSchemes[] = {1.0f / 2.0f, 1.0f / 3.0f, 1.0f / -3.0f, 1.0f / 12.0f, 1.0f / -12.0f}; // complementary, triadic, analogous
-	float GoalSat = random_float(0.3f, 1.0f);
-	float MaxBodyLht = 1.0f - GoalSat * GoalSat; // max allowed lightness before we start losing saturation
-
-	ColorHSLA Body;
-	Body.h = random_float();
-	Body.l = random_float(0.0f, MaxBodyLht);
-	Body.s = std::clamp(GoalSat * GoalSat / (1.0f - Body.l), 0.0f, 1.0f);
-
-	ColorHSLA Feet;
-	Feet.h = std::fmod(Body.h + s_aSchemes[rand() % std::size(s_aSchemes)], 1.0f);
-	Feet.l = random_float();
-	Feet.s = std::clamp(GoalSat * GoalSat / (1.0f - Feet.l), 0.0f, 1.0f);
+	// every component of body and feet is independent, so any color of the color picker can come up
+	const ColorHSLA Body(random_float(), random_float(), random_float());
+	const ColorHSLA Feet(random_float(), random_float(), random_float());
 
 	unsigned *pColorBody = Dummy ? &g_Config.m_ClDummyColorBody : &g_Config.m_ClPlayerColorBody;
 	unsigned *pColorFeet = Dummy ? &g_Config.m_ClDummyColorFeet : &g_Config.m_ClPlayerColorFeet;

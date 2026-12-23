@@ -4,8 +4,10 @@
 
 #include <base/str.h>
 
+#include <engine/font_icons.h>
 #include <engine/graphics.h>
 #include <engine/input.h>
+#include <engine/shared/config.h>
 #include <engine/textrender.h>
 
 #include <game/client/gameclient.h>
@@ -24,6 +26,11 @@ namespace
 	constexpr float CELL = 12.0f;
 	constexpr float SEARCH_HEIGHT = 11.0f;
 	constexpr float PADDING = 2.0f;
+	constexpr float CLOCK_HEIGHT = 8.0f;
+	constexpr int MAX_RECENT = 10;
+	static_assert(MAX_RECENT <= COLUMNS, "recent emojis are shown in one row");
+	// clock icon, one row of emojis and the gap to the full list
+	constexpr float RECENT_HEIGHT = CLOCK_HEIGHT + CELL + PADDING;
 	constexpr float PANEL_WIDTH = COLUMNS * CELL + 2 * PADDING;
 	constexpr float PANEL_HEIGHT = ROWS * CELL + SEARCH_HEIGHT + 3 * PADDING;
 	constexpr int NUM_EMOJIS = std::size(gs_aEmojis);
@@ -35,6 +42,45 @@ namespace
 			if(pSearch[0] == '\0' || str_utf8_find_nocase(gs_aEmojis[i].m_pKeywords, pSearch))
 				aResult[Num++] = i;
 		return Num;
+	}
+
+	// indices into gs_aEmojis, newest first
+	int LoadRecentEmojis(int (&aResult)[MAX_RECENT])
+	{
+		int Num = 0;
+		const char *pRest = g_Config.m_ClChatRecentEmojis;
+		char aToken[32];
+		while(Num < MAX_RECENT && (pRest = str_next_token(pRest, " ", aToken, sizeof(aToken))))
+		{
+			for(int i = 0; i < NUM_EMOJIS; i++)
+			{
+				if(str_comp(gs_aEmojis[i].m_pUtf8, aToken) == 0)
+				{
+					aResult[Num++] = i;
+					break;
+				}
+			}
+		}
+		return Num;
+	}
+
+	void AddRecentEmoji(const char *pEmoji)
+	{
+		int aRecent[MAX_RECENT];
+		const int Num = LoadRecentEmojis(aRecent);
+		char aNew[sizeof(g_Config.m_ClChatRecentEmojis)];
+		str_copy(aNew, pEmoji);
+		int NumNew = 1;
+		for(int i = 0; i < Num && NumNew < MAX_RECENT; i++)
+		{
+			const char *pOld = gs_aEmojis[aRecent[i]].m_pUtf8;
+			if(str_comp(pOld, pEmoji) == 0)
+				continue;
+			str_append(aNew, " ");
+			str_append(aNew, pOld);
+			NumNew++;
+		}
+		str_copy(g_Config.m_ClChatRecentEmojis, aNew);
 	}
 
 } // namespace
@@ -71,6 +117,7 @@ void CChat::InsertEmoji(const char *pEmoji)
 	// the chat input is inactive while searching, inserting works anyway
 	m_Input.Insert(pEmoji, m_Input.GetCursorOffset());
 	m_CompletionUsed = false;
+	AddRecentEmoji(pEmoji);
 }
 
 bool CChat::OnOverlayInput(const IInput::CEvent &Event)
@@ -130,15 +177,17 @@ void CChat::RenderOverlay()
 	bool ClickUsed = false;
 
 	const CUIRect Button = EmojiButtonRect();
-	const CUIRect Panel{std::clamp(Button.x + Button.w / 2.0f - PANEL_WIDTH / 2.0f, PADDING, Width - PANEL_WIDTH - PADDING), Button.y - PANEL_HEIGHT - PADDING, PANEL_WIDTH, PANEL_HEIGHT};
+	int aRecent[MAX_RECENT];
+	const int NumRecent = LoadRecentEmojis(aRecent);
+	const float PanelHeight = PANEL_HEIGHT + (NumRecent > 0 ? RECENT_HEIGHT : 0.0f);
+	const CUIRect Panel{std::clamp(Button.x + Button.w / 2.0f - PANEL_WIDTH / 2.0f, PADDING, Width - PANEL_WIDTH - PADDING), Button.y - PanelHeight - PADDING, PANEL_WIDTH, PanelHeight};
 	const bool OverButton = Button.Inside(m_CursorPos);
 	const bool OverPanel = m_EmojiOpen && Panel.Inside(m_CursorPos);
 
-	// selected chat message and its copy label
+	// the highlight of the selected message is drawn behind its text in RenderChat
 	if(m_SelectedLine >= 0 && (!m_aLines[m_SelectedLine].m_Initialized || m_aLines[m_SelectedLine].m_Time != m_SelectedTime))
 		m_SelectedLine = -1;
 
-	CUIRect CopyRect{0.0f, 0.0f, 0.0f, 0.0f};
 	int HoveredLine = -1;
 	for(int i = 0; i < m_NumVisibleLines; i++)
 	{
@@ -146,14 +195,6 @@ void CChat::RenderOverlay()
 		const CUIRect Rect{5.0f, Visible.m_Y, Visible.m_Width, Visible.m_Height};
 		if(!OverPanel && Rect.Inside(m_CursorPos))
 			HoveredLine = Visible.m_Line;
-		if(Visible.m_Line == m_SelectedLine)
-		{
-			Rect.Draw(ColorRGBA(0.65f, 0.45f, 1.0f, 0.25f), IGraphics::CORNER_ALL, MessageRounding());
-			const char *pLabel = m_Copied ? "Скопировано" : "Копировать";
-			CopyRect = CUIRect{Rect.x + Rect.w + PADDING, Rect.y, TextRender()->TextWidth(FontSize(), pLabel) + 2 * PADDING, FontSize() + 2.0f};
-			CopyRect.Draw(ColorRGBA(0.2f, 0.1f, 0.35f, 0.9f), IGraphics::CORNER_ALL, 3.0f);
-			TextRender()->Text(CopyRect.x + PADDING, CopyRect.y + 1.0f, FontSize(), pLabel);
-		}
 	}
 
 	if(Click && OverButton)
@@ -165,16 +206,15 @@ void CChat::RenderOverlay()
 			m_EmojiOpen = true;
 	}
 
-	// button
-	Button.Draw(ColorRGBA(0.3f, 0.2f, 0.45f, OverButton || m_EmojiOpen ? 0.95f : 0.6f), IGraphics::CORNER_ALL, Button.w / 2.0f);
-	const char *pFace = "\xf0\x9f\x98\x80";
-	const float FaceSize = BUTTON_SIZE * 0.7f;
+	// button, only the emoji itself
+	const char *pFace = "\xf0\x9f\x98\x8e";
+	const float FaceSize = BUTTON_SIZE * (OverButton || m_EmojiOpen ? 0.95f : 0.8f);
 	TextRender()->Text(Button.x + (Button.w - TextRender()->TextWidth(FaceSize, pFace)) / 2.0f, Button.y + (Button.h - FaceSize) / 2.0f - 0.5f, FaceSize, pFace);
 
 	// picker
 	if(m_EmojiOpen)
 	{
-		Panel.Draw(ColorRGBA(0.06f, 0.03f, 0.12f, 0.95f), IGraphics::CORNER_ALL, 4.0f);
+		Panel.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.35f), IGraphics::CORNER_ALL, 4.0f);
 
 		const CUIRect Search{Panel.x + PADDING, Panel.y + PADDING, Panel.w - 2 * PADDING, SEARCH_HEIGHT};
 		Search.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.15f), IGraphics::CORNER_ALL, 3.0f);
@@ -193,23 +233,40 @@ void CChat::RenderOverlay()
 		const int Num = FilterEmojis(m_EmojiSearch.GetString(), aFiltered);
 		m_EmojiScroll = std::clamp(m_EmojiScroll, 0, std::max(0, (Num + COLUMNS - 1) / COLUMNS - ROWS));
 
-		const float GridY = Search.y + Search.h + PADDING;
+		const auto RenderCell = [&](const CUIRect &Cell, int Emoji) {
+			const char *pEmoji = gs_aEmojis[Emoji].m_pUtf8;
+			if(Cell.Inside(m_CursorPos))
+			{
+				Cell.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.3f), IGraphics::CORNER_ALL, 2.0f);
+				if(Click && !ClickUsed)
+				{
+					ClickUsed = true;
+					InsertEmoji(pEmoji);
+				}
+			}
+			TextRender()->Text(Cell.x + (CELL - TextRender()->TextWidth(8.0f, pEmoji)) / 2.0f, Cell.y + 1.5f, 8.0f, pEmoji);
+		};
+
+		float GridY = Search.y + Search.h + PADDING;
+		if(NumRecent > 0)
+		{
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.7f);
+			TextRender()->Text(Panel.x + PADDING + 2.0f, GridY + 1.0f, 6.0f, FontIcon::CLOCK);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			for(int i = 0; i < NumRecent; i++)
+				RenderCell(CUIRect{Panel.x + PADDING + i * CELL, GridY + CLOCK_HEIGHT, CELL, CELL}, aRecent[i]);
+			GridY += RECENT_HEIGHT;
+			const CUIRect Separator{Panel.x + PADDING, GridY - PADDING / 2.0f - 0.25f, Panel.w - 2 * PADDING, 0.5f};
+			Separator.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_NONE, 0.0f);
+		}
+
 		const int First = m_EmojiScroll * COLUMNS;
 		for(int i = First; i < Num && i < First + ROWS * COLUMNS; i++)
 		{
 			const int Index = i - First;
-			const CUIRect Cell{Panel.x + PADDING + (Index % COLUMNS) * CELL, GridY + (Index / COLUMNS) * CELL, CELL, CELL};
-			if(Cell.Inside(m_CursorPos))
-			{
-				Cell.Draw(ColorRGBA(0.65f, 0.45f, 1.0f, 0.45f), IGraphics::CORNER_ALL, 2.0f);
-				if(Click && !ClickUsed)
-				{
-					ClickUsed = true;
-					InsertEmoji(gs_aEmojis[aFiltered[i]].m_pUtf8);
-				}
-			}
-			const char *pEmoji = gs_aEmojis[aFiltered[i]].m_pUtf8;
-			TextRender()->Text(Cell.x + (CELL - TextRender()->TextWidth(8.0f, pEmoji)) / 2.0f, Cell.y + 1.5f, 8.0f, pEmoji);
+			RenderCell(CUIRect{Panel.x + PADDING + (Index % COLUMNS) * CELL, GridY + (Index / COLUMNS) * CELL, CELL, CELL}, aFiltered[i]);
 		}
 		if(Num == 0)
 			TextRender()->Text(Panel.x + 4.0f, GridY + 2.0f, 6.0f, "Ничего не найдено");
@@ -220,8 +277,9 @@ void CChat::RenderOverlay()
 	{
 		if(m_EmojiOpen)
 			CloseEmojiPanel();
-		else if(m_SelectedLine >= 0 && (CopyRect.Inside(m_CursorPos) || HoveredLine == m_SelectedLine))
+		else if(m_SelectedLine >= 0 && HoveredLine == m_SelectedLine)
 		{
+			// second click on the selected message copies it
 			Input()->SetClipboardText(m_aLines[m_SelectedLine].m_aText);
 			m_Copied = true;
 		}

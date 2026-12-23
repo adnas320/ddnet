@@ -247,6 +247,17 @@ public:
 	void RemoveFavorite(const char *pName);
 	bool IsFavorite(const char *pName) const;
 
+	/**
+	 * Creates a skin from PNG data without adding it to the skin list. The caller owns the textures
+	 * and has to release them with @link UnloadPreviewSkin @endlink.
+	 */
+	std::unique_ptr<CSkin> LoadPreviewSkin(const char *pName, const uint8_t *pPngData, size_t PngSize);
+	void UnloadPreviewSkin(CSkin &Skin);
+	/**
+	 * Adds a skin which was saved into the skins folder while the game is running to the skin list.
+	 */
+	void AddDownloadedSkin(const char *pName);
+
 	void RandomizeSkin(int Dummy);
 	void RandomizeColors(int Dummy);
 
@@ -309,6 +320,7 @@ private:
 	char m_aEventSkinPrefix[MAX_SKIN_LENGTH];
 
 	bool LoadSkinData(const char *pName, CSkinLoadData &Data) const;
+	CSkin CreateSkin(const char *pName, const CSkinLoadData &Data);
 	void LoadSkinFinish(CSkinContainer *pSkinContainer, const CSkinLoadData &Data);
 	void LoadSkinDirect(const char *pName);
 	const CSkinContainer *FindContainerImpl(const char *pName);

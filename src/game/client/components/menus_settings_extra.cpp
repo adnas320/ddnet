@@ -22,6 +22,7 @@
 #include <cmath>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // Все тексты на этих страницах намеренно только на русском (без Localize).
@@ -799,33 +800,125 @@ void CMenus::RenderSettingsFx(CUIRect MainView)
 
 // ---------------------------------------------------------------- Скачивание скинов
 
-void CMenus::RenderSkinBrowser(CUIRect MainView)
+namespace
 {
-	struct CSource
+
+	struct SSkinSource
 	{
 		const char *m_pName;
 		const char *m_pBase;
 	};
-	static const CSource s_aSources[3] = {
+	const SSkinSource SKIN_SOURCES[3] = {
 		{"DDNet: сообщество", "https://skins.ddnet.org/skin/community/"},
 		{"DDNet: основные", "https://skins.ddnet.org/skin/"},
 		{"DDstats", "https://skins.ddstats.tw/"}};
-	static std::vector<std::string> s_vNames;
-	static std::vector<char> s_vHave;
+
+	struct SSkinBrowser
+	{
+		std::vector<std::string> m_vNames;
+		std::vector<char> m_vHave;
+		std::vector<std::shared_ptr<IHttpRequest>> m_vActive;
+		std::vector<int> m_vActiveIndex;
+		std::vector<int> m_vQueue;
+		size_t m_QueuePos = 0;
+		int m_Done = 0;
+		int m_Failed = 0;
+		int m_Source = 0;
+	};
+	SSkinBrowser gs_SkinBrowser;
+
+	// Previews are only kept by the browser, so looking at a skin does not add it to the skin list
+	struct SSkinPreview
+	{
+		std::shared_ptr<IHttpRequest> m_pRequest;
+		std::unique_ptr<CSkin> m_pSkin;
+		bool m_Failed = false;
+		int m_LastFrame = 0;
+	};
+
+	constexpr int MAX_PREVIEW_REQUESTS = 16;
+	constexpr int MAX_PREVIEW_DECODES_PER_FRAME = 4;
+	constexpr size_t MAX_PREVIEWS = 600;
+
+	void SkinPath(int Index, char *pBuf, size_t Size)
+	{
+		str_format(pBuf, Size, "skins/%s.png", gs_SkinBrowser.m_vNames[Index].c_str());
+	}
+
+} // namespace
+
+void CMenus::UpdateSkinBrowserDownloads()
+{
+	SSkinBrowser &Browser = gs_SkinBrowser;
+	for(size_t i = 0; i < Browser.m_vActive.size();)
+	{
+		const EHttpState State = Browser.m_vActive[i]->State();
+		if(State == EHttpState::RUNNING || State == EHttpState::QUEUED)
+		{
+			i++;
+			continue;
+		}
+		const int Index = Browser.m_vActiveIndex[i];
+		if(State == EHttpState::DONE)
+		{
+			Browser.m_Done++;
+			Browser.m_vHave[Index] = 1;
+			GameClient()->m_Skins.AddDownloadedSkin(Browser.m_vNames[Index].c_str());
+		}
+		else
+		{
+			Browser.m_Failed++;
+			char aPath[128];
+			SkinPath(Index, aPath, sizeof(aPath));
+			Storage()->RemoveFile(aPath, IStorage::TYPE_SAVE);
+		}
+		Browser.m_vActive.erase(Browser.m_vActive.begin() + i);
+		Browser.m_vActiveIndex.erase(Browser.m_vActiveIndex.begin() + i);
+	}
+	while(Browser.m_vActive.size() < 6 && Browser.m_QueuePos < Browser.m_vQueue.size())
+	{
+		const int Index = Browser.m_vQueue[Browser.m_QueuePos++];
+		char aPath[128], aEscaped[128], aUrl[256];
+		SkinPath(Index, aPath, sizeof(aPath));
+		EscapeUrl(aEscaped, Browser.m_vNames[Index].c_str());
+		str_format(aUrl, sizeof(aUrl), "%s%s.png", SKIN_SOURCES[Browser.m_Source].m_pBase, aEscaped);
+		std::shared_ptr<IHttpRequest> pRequest = HttpGetFile(aUrl, Storage(), aPath, IStorage::TYPE_SAVE);
+		pRequest->MaxResponseSize(2 * 1024 * 1024);
+		pRequest->LogProgress(HTTPLOG::NONE);
+		Http()->Run(pRequest);
+		Browser.m_vActive.push_back(pRequest);
+		Browser.m_vActiveIndex.push_back(Index);
+	}
+}
+
+void CMenus::RenderSkinBrowser(CUIRect MainView)
+{
+	std::vector<std::string> &s_vNames = gs_SkinBrowser.m_vNames;
+	std::vector<char> &s_vHave = gs_SkinBrowser.m_vHave;
+	std::vector<std::shared_ptr<IHttpRequest>> &s_vActive = gs_SkinBrowser.m_vActive;
+	std::vector<int> &s_vActiveIndex = gs_SkinBrowser.m_vActiveIndex;
+	std::vector<int> &s_vQueue = gs_SkinBrowser.m_vQueue;
+	size_t &s_QueuePos = gs_SkinBrowser.m_QueuePos;
+	int &s_Done = gs_SkinBrowser.m_Done;
+	int &s_Failed = gs_SkinBrowser.m_Failed;
+	int &s_Source = gs_SkinBrowser.m_Source;
 	static std::vector<CButtonContainer> s_vButtons;
 	static std::vector<int> s_vShown;
 	static std::string s_LastFilter = "\x01";
-	static int s_Source = 0;
 	static CLineInputBuffered<32> s_Filter;
-	static std::vector<std::shared_ptr<IHttpRequest>> s_vActive;
-	static std::vector<int> s_vActiveIndex;
-	static std::vector<int> s_vQueue;
-	static size_t s_QueuePos = 0;
-	static int s_Done = 0, s_Failed = 0;
 	static bool s_Loaded = false;
 	static std::string s_HoveredName;
+	static std::unordered_map<int, SSkinPreview> s_Previews;
+	static int s_Frame = 0;
+	s_Frame++;
 
-	const auto SkinPath = [&](int Index, char *pBuf, size_t Size) { str_format(pBuf, Size, "skins/%s.png", s_vNames[Index].c_str()); };
+	const auto ClearPreview = [&](SSkinPreview &Preview) {
+		if(Preview.m_pRequest)
+			Preview.m_pRequest->Abort();
+		if(Preview.m_pSkin)
+			GameClient()->m_Skins.UnloadPreviewSkin(*Preview.m_pSkin);
+	};
+
 	if(!s_Loaded)
 	{
 		s_Loaded = true;
@@ -860,49 +953,10 @@ void CMenus::RenderSkinBrowser(CUIRect MainView)
 		}
 	}
 
-	// progress of the running downloads
-	bool AnyFinished = false;
-	for(size_t i = 0; i < s_vActive.size();)
-	{
-		const EHttpState State = s_vActive[i]->State();
-		if(State == EHttpState::RUNNING || State == EHttpState::QUEUED)
-		{
-			i++;
-			continue;
-		}
-		const int Index = s_vActiveIndex[i];
-		if(State == EHttpState::DONE)
-		{
-			s_Done++;
-			s_vHave[Index] = 1;
-		}
-		else
-		{
-			s_Failed++;
-			char aPath[128];
-			SkinPath(Index, aPath, sizeof(aPath));
-			Storage()->RemoveFile(aPath, IStorage::TYPE_SAVE);
-		}
-		AnyFinished = true;
-		s_vActive.erase(s_vActive.begin() + i);
-		s_vActiveIndex.erase(s_vActiveIndex.begin() + i);
-	}
-	while(s_vActive.size() < 6 && s_QueuePos < s_vQueue.size())
-	{
-		const int Index = s_vQueue[s_QueuePos++];
-		char aPath[128], aEscaped[128], aUrl[256];
-		SkinPath(Index, aPath, sizeof(aPath));
-		EscapeUrl(aEscaped, s_vNames[Index].c_str());
-		str_format(aUrl, sizeof(aUrl), "%s%s.png", s_aSources[s_Source].m_pBase, aEscaped);
-		std::shared_ptr<IHttpRequest> pRequest = HttpGetFile(aUrl, Storage(), aPath, IStorage::TYPE_SAVE);
-		pRequest->MaxResponseSize(2 * 1024 * 1024);
-		pRequest->LogProgress(HTTPLOG::NONE);
-		Http()->Run(pRequest);
-		s_vActive.push_back(pRequest);
-		s_vActiveIndex.push_back(Index);
-	}
-	if(AnyFinished && s_vActive.empty() && s_QueuePos >= s_vQueue.size())
-		GameClient()->m_Skins.SkinList().ForceRefresh();
+	int NumPreviewRequests = 0;
+	for(const auto &[_, Preview] : s_Previews)
+		NumPreviewRequests += Preview.m_pRequest != nullptr;
+	int NumDecodes = 0;
 
 	// source buttons
 	CUIRect Row, Button;
@@ -913,17 +967,13 @@ void CMenus::RenderSkinBrowser(CUIRect MainView)
 	{
 		Row.VSplitLeft(ButtonWidth, &Button, &Row);
 		Row.VSplitLeft(6.0f, nullptr, &Row);
-		if(DoButton_Menu(&s_aSourceButtons[i], s_aSources[i].m_pName, s_Source == i, &Button))
+		if(DoButton_Menu(&s_aSourceButtons[i], SKIN_SOURCES[i].m_pName, s_Source == i, &Button) && s_Source != i)
 		{
 			s_Source = i;
-			// previews use the same download settings as the game, so they follow the chosen source
-			g_Config.m_ClDownloadSkins = 1;
-			if(i != 1)
-			{
-				g_Config.m_ClDownloadCommunitySkins = 1;
-				str_copy(g_Config.m_ClSkinCommunityDownloadUrl, s_aSources[i].m_pBase, sizeof(g_Config.m_ClSkinCommunityDownloadUrl));
-			}
-			GameClient()->m_Skins.SkinList().ForceRefresh();
+			for(auto &[_, Preview] : s_Previews)
+				ClearPreview(Preview);
+			s_Previews.clear();
+			NumPreviewRequests = 0;
 		}
 	}
 	MainView.HSplitTop(6.0f, nullptr, &MainView);
@@ -976,7 +1026,7 @@ void CMenus::RenderSkinBrowser(CUIRect MainView)
 	if(DoButton_Menu(&s_ApplyButton, "Включить скины сообщества в игре", g_Config.m_ClDownloadCommunitySkins, &ApplyButton))
 	{
 		g_Config.m_ClDownloadCommunitySkins = 1;
-		str_copy(g_Config.m_ClSkinCommunityDownloadUrl, s_aSources[s_Source].m_pBase, sizeof(g_Config.m_ClSkinCommunityDownloadUrl));
+		str_copy(g_Config.m_ClSkinCommunityDownloadUrl, SKIN_SOURCES[s_Source].m_pBase, sizeof(g_Config.m_ClSkinCommunityDownloadUrl));
 	}
 	Bottom.HSplitTop(4.0f, nullptr, &Bottom);
 	CUIRect Hint;
@@ -1029,7 +1079,50 @@ void CMenus::RenderSkinBrowser(CUIRect MainView)
 			if(Hot)
 				Back.a += 0.25f;
 			CellRect.Draw(Back, IGraphics::CORNER_ALL, 6.0f);
-			const CSkin *pSkin = GameClient()->m_Skins.FindOrNullptr(s_vNames[Index].c_str());
+			SSkinPreview &Preview = s_Previews[Index];
+			Preview.m_LastFrame = s_Frame;
+			if(!Preview.m_pSkin && !Preview.m_Failed && NumDecodes < MAX_PREVIEW_DECODES_PER_FRAME)
+			{
+				const char *pName = s_vNames[Index].c_str();
+				void *pFileData = nullptr;
+				unsigned FileSize = 0;
+				char aPath[128];
+				SkinPath(Index, aPath, sizeof(aPath));
+				if(!Preview.m_pRequest && s_vHave[Index] && Storage()->ReadFile(aPath, IStorage::TYPE_ALL, &pFileData, &FileSize))
+				{
+					NumDecodes++;
+					Preview.m_pSkin = GameClient()->m_Skins.LoadPreviewSkin(pName, static_cast<const uint8_t *>(pFileData), FileSize);
+					Preview.m_Failed = !Preview.m_pSkin;
+					free(pFileData);
+				}
+				else if(!Preview.m_pRequest && NumPreviewRequests < MAX_PREVIEW_REQUESTS)
+				{
+					char aEscaped[128], aUrl[256];
+					EscapeUrl(aEscaped, pName);
+					str_format(aUrl, sizeof(aUrl), "%s%s.png", SKIN_SOURCES[s_Source].m_pBase, aEscaped);
+					std::shared_ptr<IHttpRequest> pRequest = HttpGet(aUrl);
+					pRequest->MaxResponseSize(2 * 1024 * 1024);
+					pRequest->LogProgress(HTTPLOG::NONE);
+					Preview.m_pRequest = pRequest;
+					Http()->Run(pRequest);
+					NumPreviewRequests++;
+				}
+				else if(Preview.m_pRequest && Preview.m_pRequest->State() != EHttpState::RUNNING && Preview.m_pRequest->State() != EHttpState::QUEUED)
+				{
+					if(Preview.m_pRequest->State() == EHttpState::DONE)
+					{
+						NumDecodes++;
+						unsigned char *pResult;
+						size_t ResultSize;
+						Preview.m_pRequest->Result(&pResult, &ResultSize);
+						Preview.m_pSkin = GameClient()->m_Skins.LoadPreviewSkin(pName, pResult, ResultSize);
+					}
+					Preview.m_Failed = !Preview.m_pSkin;
+					Preview.m_pRequest = nullptr;
+					NumPreviewRequests--;
+				}
+			}
+			const CSkin *pSkin = Preview.m_pSkin.get();
 			if(pSkin != nullptr)
 			{
 				CTeeRenderInfo Info;
@@ -1038,7 +1131,7 @@ void CMenus::RenderSkinBrowser(CUIRect MainView)
 				RenderTools()->RenderIdleTeeAtCenter(&Info, vec2(CellRect.x + CellRect.w / 2.0f, CellRect.y + CellRect.h / 2.0f));
 			}
 			else
-				Ui()->DoLabel(&CellRect, "...", 12.0f, TEXTALIGN_MC);
+				Ui()->DoLabel(&CellRect, Preview.m_Failed ? "×" : "...", 12.0f, TEXTALIGN_MC);
 			if(Clicked && !s_vHave[Index] && !s_vQueued[Index])
 			{
 				if(s_QueuePos >= s_vQueue.size())
@@ -1052,6 +1145,17 @@ void CMenus::RenderSkinBrowser(CUIRect MainView)
 		}
 	}
 	s_Scroll.End();
+	// requests of skins which were scrolled away must not block the visible ones
+	for(auto It = s_Previews.begin(); It != s_Previews.end();)
+	{
+		if(It->second.m_LastFrame != s_Frame && (It->second.m_pRequest || s_Previews.size() > MAX_PREVIEWS))
+		{
+			ClearPreview(It->second);
+			It = s_Previews.erase(It);
+		}
+		else
+			++It;
+	}
 	(void)pHovered;
 	s_HoveredName = HoveredIndex >= 0 ? s_vNames[HoveredIndex] : std::string();
 }

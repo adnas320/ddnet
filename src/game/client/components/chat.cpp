@@ -1357,6 +1357,10 @@ void CChat::RenderChat()
 			}
 		}
 
+		// white highlight of the selected message, brighter once it was copied
+		if(m_Mode != MODE_NONE && ((m_CurrentLine - i) + MAX_LINES) % MAX_LINES == m_SelectedLine && Line.m_Time == m_SelectedTime)
+			CUIRect{5.0f, y, Line.m_Width, Line.m_aYOffset[OffsetType]}.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, m_Copied ? 0.55f : 0.3f), IGraphics::CORNER_ALL, MessageRounding());
+
 		if(Line.m_TextContainerIndex.Valid())
 		{
 			if(!g_Config.m_ClChatOld && Line.m_pManagedTeeRenderInfo != nullptr)
