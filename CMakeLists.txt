@@ -2683,6 +2683,8 @@ if(CLIENT)
     components/countryflags.h
     components/damageind.cpp
     components/damageind.h
+    components/ddstats.cpp
+    components/ddstats.h
     components/debughud.cpp
     components/debughud.h
     components/effects.cpp
@@ -2733,6 +2735,7 @@ if(CLIENT)
     components/menus_settings_controls.cpp
     components/menus_settings_controls.h
     components/menus_settings_credits.cpp
+    components/menus_settings_ddstats.cpp
     components/menus_settings_ddnet.cpp
     components/menus_settings_extra.cpp
     components/menus_settings_general.cpp

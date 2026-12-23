@@ -579,6 +579,7 @@ protected:
 	void RenderSettingsBindWheel(CUIRect MainView);
 	void RenderSettingsSkin(CUIRect MainView);
 	void RenderSettingsGunpack(CUIRect MainView);
+	void RenderSettingsDdStats(CUIRect MainView);
 	void RenderSettingsPaint(CUIRect MainView);
 	void RenderSettingsMusic(CUIRect MainView);
 	void RenderSettingsTranslate(CUIRect MainView);
@@ -758,6 +759,7 @@ public:
 		SETTINGS_TRANSLATE,
 		SETTINGS_FONT,
 		SETTINGS_FX,
+		SETTINGS_DDSTATS,
 
 		SETTINGS_LENGTH,
 	};

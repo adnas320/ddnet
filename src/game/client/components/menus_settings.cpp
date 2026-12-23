@@ -70,7 +70,8 @@ void CMenus::RenderSettings(CUIRect MainView)
 		"Музыка",
 		"Перевод",
 		"Шрифт",
-		"Эффекты"};
+		"Эффекты",
+		"DDStats"};
 	static CButtonContainer s_aTabButtons[SETTINGS_LENGTH];
 
 	// two groups: "Sparki" (everything added by this client) and "DDNet" (the original pages)
@@ -207,6 +208,11 @@ void CMenus::RenderSettings(CUIRect MainView)
 	{
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_CREDITS);
 		RenderSettingsMusic(MainView);
+	}
+	else if(g_Config.m_UiSettingsPage == SETTINGS_DDSTATS)
+	{
+		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_CREDITS);
+		RenderSettingsDdStats(MainView);
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_TRANSLATE)
 	{
