@@ -1091,7 +1091,6 @@ void CMenus::Render()
 			if(m_MenuPage != PAGE_SETTINGS)
 			{
 				DrawSparkiGradient(MainView, IGraphics::CORNER_B);
-				DrawSparkiBorder(MainView, IGraphics::CORNER_B, 10.0f);
 			}
 
 			if(m_MenuPage == PAGE_NEWS)

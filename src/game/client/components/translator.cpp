@@ -25,6 +25,9 @@ static bool HasLetters(const char *pStr)
 	while(*p)
 	{
 		const int Code = str_utf8_decode(&p);
+		// symbols and emoji are not text to translate
+		if((Code >= 0x2000 && Code <= 0x2BFF) || Code == 0xFE0F || Code >= 0x1F000)
+			continue;
 		if(Code > 0x40 && !(Code >= 0x5B && Code <= 0x60) && !(Code >= 0x7B && Code <= 0x7F))
 			return true;
 	}

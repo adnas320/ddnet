@@ -566,9 +566,6 @@ protected:
 	// found in menus_settings.cpp
 	void RenderSettings(CUIRect MainView);
 	void DrawSparkiGradient(const CUIRect &Rect, int Corners = IGraphics::CORNER_ALL, float Rounding = 10.0f);
-	void DrawSparkiBorder(const CUIRect &Rect, int Corners = IGraphics::CORNER_ALL, float Rounding = 10.0f);
-	void DrawSparkiBorderPath(const std::vector<vec3> &vCorners);
-	void DrawSparkiBorderSettings(const CUIRect &Main, const CUIRect &Top, float Rounding = 10.0f);
 	void DrawSparkiGradientIn(const CUIRect &Frame, const CUIRect &Rect, int Corners, float Rounding);
 	bool RenderHslaScrollbars(CUIRect *pRect, unsigned int *pColor, bool Alpha, float DarkestLight);
 

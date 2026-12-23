@@ -248,6 +248,7 @@ public:
 	bool IsFavorite(const char *pName) const;
 
 	void RandomizeSkin(int Dummy);
+	void RandomizeColors(int Dummy);
 
 	const char *SkinPrefix() const;
 

@@ -2673,6 +2673,7 @@ if(CLIENT)
     components/censor.h
     components/chat.cpp
     components/chat.h
+    components/chat_overlay.cpp
     components/community_icons.cpp
     components/community_icons.h
     components/console.cpp
@@ -2689,6 +2690,7 @@ if(CLIENT)
     components/debughud.h
     components/effects.cpp
     components/effects.h
+    components/emoji_list.h
     components/emoticon.cpp
     components/emoticon.h
     components/envelope_state.cpp

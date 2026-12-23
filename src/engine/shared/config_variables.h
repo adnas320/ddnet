@@ -835,7 +835,6 @@ MACRO_CONFIG_INT(ClVisualsBubbles, cl_visuals_bubbles, 0, 0, 1, CFGFLAG_CLIENT |
 MACRO_CONFIG_INT(ClVisualsCursorTrail, cl_visuals_cursor_trail, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Holographic laser trail behind a fast moving cursor")
 MACRO_CONFIG_INT(ClStreakCount, cl_streak_count, 0, 0, 100000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Current daily streak")
 MACRO_CONFIG_INT(ClStreakLastDay, cl_streak_last_day, 0, 0, 2000000000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Day number of the last streak press")
-MACRO_CONFIG_INT(ClStreakDayOffset, cl_streak_day_offset, 0, 0, 100000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Test: number of skipped days")
 MACRO_CONFIG_INT(ClStreakBest, cl_streak_best, 0, 0, 100000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Best daily streak")
 MACRO_CONFIG_INT(ClStatPlaySeconds, cl_stat_play_seconds, 0, 0, 2000000000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Total seconds played on servers")
 MACRO_CONFIG_INT(ClStatSessions, cl_stat_sessions, 0, 0, 2000000000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Number of server joins")

@@ -26,10 +26,10 @@
 #endif
 
 #include <algorithm>
-#include <unordered_map>
 #include <cmath>
 #include <ctime>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // уровни огня после 100: у каждого свой цвет и своё число искр вокруг
@@ -140,9 +140,12 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 			Local.tm_isdst = 0;
 			Utc.tm_isdst = 0;
 			const long long Offset = (long long)::difftime(::mktime(&Local), ::mktime(&Utc));
-			return ((long long)Now + Offset) / 86400 + g_Config.m_ClStreakDayOffset;
+			return ((long long)Now + Offset) / 86400;
 		};
 		const long long Today = LocalDay();
+		// days skipped by the removed test buttons may lie in the future
+		if(g_Config.m_ClStreakLastDay > Today)
+			g_Config.m_ClStreakLastDay = (int)Today;
 		const bool HasStreak = g_Config.m_ClStreakLastDay > 0 && g_Config.m_ClStreakCount > 0;
 		const long long Diff = HasStreak ? Today - g_Config.m_ClStreakLastDay : 999;
 		const bool Alive = HasStreak && Diff <= 1; // not lost yet
@@ -160,45 +163,6 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 		Square.h = SquareSize;
 		Square.y = MainView.y + MainView.h - 20.0f - 18.0f - SquareSize;
 		CUIRect CountRect(Square.x - 10.0f, Square.y + Square.h + 1.0f, Square.w + 20.0f, 18.0f);
-		CUIRect SkipLabel(Square.x - 10.0f, Square.y - 66.0f, 140.0f, 14.0f);
-		CUIRect SkipInputRect(Square.x - 10.0f, Square.y - 50.0f, 56.0f, 20.0f);
-		CUIRect SkipWith(Square.x - 10.0f, Square.y - 26.0f, 66.0f, 20.0f);
-		CUIRect SkipWithout(Square.x + 60.0f, Square.y - 26.0f, 66.0f, 20.0f);
-
-		// тестовый пропуск дней: сколько дней — выбираешь сам
-		{
-			static CLineInputBuffered<5> s_SkipDays;
-			static bool s_SkipInit = false;
-			if(!s_SkipInit)
-			{
-				s_SkipInit = true;
-				s_SkipDays.Set("1");
-			}
-			TextRender()->TextColor(0.8f, 0.7f, 1.0f, 0.9f);
-			Ui()->DoLabel(&SkipLabel, "Скип дней (тест):", 10.0f, TEXTALIGN_ML);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
-			Ui()->DoEditBox(&s_SkipDays, &SkipInputRect, 11.0f);
-			const int Days = std::clamp(str_toint(s_SkipDays.GetString()), 1, 1000);
-			static CButtonContainer s_SkipWith, s_SkipWithout;
-			if(GameClient()->m_Menus.DoButton_Menu(&s_SkipWith, "С огнём", 0, &SkipWith, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.55f, 0.25f, 0.9f, 0.45f)))
-			{
-				// как будто ты заходил и жал на огонь каждый из этих дней
-				const int Base = Count;
-				const int NewCount = std::min(100000, Base + Days);
-				g_Config.m_ClStreakDayOffset = std::min(100000, g_Config.m_ClStreakDayOffset + Days);
-				g_Config.m_ClStreakLastDay = (int)(Today + Days);
-				g_Config.m_ClStreakCount = NewCount;
-				int Hit = 0;
-				for(int Value = Base + 1; Value <= NewCount; Value++)
-					if(IsStreakMilestone(Value))
-						Hit = Value;
-				s_AnimStart = Now;
-				s_AnimTier = Hit > 0 ? Hit : 1;
-			}
-			if(GameClient()->m_Menus.DoButton_Menu(&s_SkipWithout, "Без огня", 0, &SkipWithout, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.3f)))
-				g_Config.m_ClStreakDayOffset = std::min(100000, g_Config.m_ClStreakDayOffset + Days);
-		}
-
 		static CButtonContainer s_FlameButton;
 		const bool Hover = Ui()->HotItem() == &s_FlameButton;
 		if(Ui()->DoButtonLogic(&s_FlameButton, 0, &Square, BUTTONFLAG_LEFT) && !Lit)
@@ -310,7 +274,8 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 		// animations
 		if(s_AnimTier > 0)
 		{
-			const float Duration = s_AnimTier >= 150 ? 3.8f : s_AnimTier >= 100 ? 3.0f : (s_AnimTier >= 75 ? 2.0f : (s_AnimTier >= 50 ? 2.4f : (s_AnimTier >= 25 ? 1.8f : 0.9f)));
+			const float Duration = s_AnimTier >= 150 ? 3.8f : s_AnimTier >= 100 ? 3.0f :
+											      (s_AnimTier >= 75 ? 2.0f : (s_AnimTier >= 50 ? 2.4f : (s_AnimTier >= 25 ? 1.8f : 0.9f)));
 			const float T = (float)((Now - s_AnimStart) / Duration);
 			if(T >= 1.0f)
 				s_AnimTier = 0;
@@ -323,18 +288,21 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 					H ^= H >> 15;
 					return (H & 0xffffu) / 65535.0f;
 				};
-				const int Rings = s_AnimTier >= 150 ? 4 + StreakTier(s_AnimTier) / 3 : s_AnimTier >= 100 ? 4 : (s_AnimTier >= 75 ? 3 : (s_AnimTier >= 50 ? 3 : (s_AnimTier >= 25 ? 2 : 1)));
-				const int Sparks = s_AnimTier >= 150 ? 80 + 6 * StreakTier(s_AnimTier) : s_AnimTier >= 100 ? 60 : (s_AnimTier >= 75 ? 30 : (s_AnimTier >= 50 ? 36 : (s_AnimTier >= 25 ? 18 : 6)));
-				const float MaxR = s_AnimTier >= 150 ? 180.0f + 8.0f * StreakTier(s_AnimTier) : s_AnimTier >= 100 ? 170.0f : (s_AnimTier >= 75 ? 120.0f : (s_AnimTier >= 50 ? 130.0f : (s_AnimTier >= 25 ? 100.0f : 50.0f)));
+				const int Rings = s_AnimTier >= 150 ? 4 + StreakTier(s_AnimTier) / 3 : s_AnimTier >= 100 ? 4 :
+															   (s_AnimTier >= 75 ? 3 : (s_AnimTier >= 50 ? 3 : (s_AnimTier >= 25 ? 2 : 1)));
+				const int Sparks = s_AnimTier >= 150 ? 80 + 6 * StreakTier(s_AnimTier) : s_AnimTier >= 100 ? 60 :
+															     (s_AnimTier >= 75 ? 30 : (s_AnimTier >= 50 ? 36 : (s_AnimTier >= 25 ? 18 : 6)));
+				const float MaxR = s_AnimTier >= 150 ? 180.0f + 8.0f * StreakTier(s_AnimTier) : s_AnimTier >= 100 ? 170.0f :
+																    (s_AnimTier >= 75 ? 120.0f : (s_AnimTier >= 50 ? 130.0f : (s_AnimTier >= 25 ? 100.0f : 50.0f)));
 				// the ring gets more violet with the streak: orange, then a bit more for 25, 50, 75 and fully violet for 100
 				const float RingViolet = Violet >= 1.0f ? 1.0f : std::min(1.0f, Violet * 1.15f);
 				ColorRGBA Tint(1.0f + (0.62f - 1.0f) * RingViolet, 0.62f + (0.3f - 0.62f) * RingViolet, 0.18f + (1.0f - 0.18f) * RingViolet, 1.0f);
 				ColorRGBA Hot(1.0f + (0.8f - 1.0f) * RingViolet, 0.85f + (0.6f - 0.85f) * RingViolet, 0.45f + (1.0f - 0.45f) * RingViolet, 1.0f);
-					if(StreakTier(s_AnimTier) > 0)
-					{
-						Tint = StreakTierColor(StreakTier(s_AnimTier), Now);
-						Hot = ColorRGBA(Tint.r * 0.5f + 0.5f, Tint.g * 0.5f + 0.5f, Tint.b * 0.5f + 0.5f, 1.0f);
-					}
+				if(StreakTier(s_AnimTier) > 0)
+				{
+					Tint = StreakTierColor(StreakTier(s_AnimTier), Now);
+					Hot = ColorRGBA(Tint.r * 0.5f + 0.5f, Tint.g * 0.5f + 0.5f, Tint.b * 0.5f + 0.5f, 1.0f);
+				}
 
 				Graphics()->TextureClear();
 				Graphics()->BlendAdditive();
@@ -387,7 +355,6 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 				}
 				Graphics()->QuadsEnd();
 				Graphics()->BlendNormal();
-
 			}
 		}
 	}

@@ -273,6 +273,9 @@ bool CChat::OnInput(const IInput::CEvent &Event)
 	if(m_Mode == MODE_NONE)
 		return false;
 
+	if(OnOverlayInput(Event))
+		return true;
+
 	if(Event.m_Flags & IInput::FLAG_PRESS && Event.m_Key == KEY_ESCAPE)
 	{
 		DisableMode();
@@ -553,6 +556,10 @@ void CChat::EnableMode(int Team)
 		m_CompletionChosen = -1;
 		m_CompletionUsed = false;
 		m_Input.Activate(EInputPriority::CHAT);
+
+		ResetOverlay();
+		const CUIRect Button = EmojiButtonRect();
+		m_CursorPos = vec2(Button.x + 2.0f * Button.w, Button.y + Button.h / 2.0f);
 	}
 }
 
@@ -562,6 +569,7 @@ void CChat::DisableMode()
 	{
 		m_Mode = MODE_NONE;
 		m_Input.Deactivate();
+		ResetOverlay();
 	}
 }
 
@@ -1168,19 +1176,16 @@ void CChat::OnPrepareLines(float y)
 
 		TextRender()->CreateOrAppendTextContainer(Line.m_TextContainerIndex, &AppendCursor, pText);
 
+		Line.m_Width = RealMsgPaddingX * 1.5f + RealMsgPaddingTee;
+		if(!IsScoreBoardOpen && !g_Config.m_ClChatOld)
+			Line.m_Width = RealMsgPaddingX * 1.5f + LineCursor.m_LongestLineWidth + AppendCursor.m_LongestLineWidth;
+		else
+			Line.m_Width = RealMsgPaddingX * 1.5f + std::max(LineCursor.m_LongestLineWidth, AppendCursor.m_LongestLineWidth);
+
 		if(!g_Config.m_ClChatOld && (Line.m_aText[0] != '\0' || Line.m_aName[0] != '\0'))
 		{
-			float FullWidth = RealMsgPaddingX * 1.5f;
-			if(!IsScoreBoardOpen && !g_Config.m_ClChatOld)
-			{
-				FullWidth += LineCursor.m_LongestLineWidth + AppendCursor.m_LongestLineWidth;
-			}
-			else
-			{
-				FullWidth += std::max(LineCursor.m_LongestLineWidth, AppendCursor.m_LongestLineWidth);
-			}
 			Graphics()->SetColor(1, 1, 1, 1);
-			Line.m_QuadContainerIndex = Graphics()->CreateRectQuadContainer(Begin, y, FullWidth, Line.m_aYOffset[OffsetType], MessageRounding(), IGraphics::CORNER_ALL);
+			Line.m_QuadContainerIndex = Graphics()->CreateRectQuadContainer(Begin, y, Line.m_Width, Line.m_aYOffset[OffsetType], MessageRounding(), IGraphics::CORNER_ALL);
 		}
 
 		TextRender()->SetRenderFlags(CurRenderFlags);
@@ -1192,6 +1197,14 @@ void CChat::OnPrepareLines(float y)
 }
 
 void CChat::OnRender()
+{
+	m_NumVisibleLines = 0;
+	RenderChat();
+	if(m_Mode != MODE_NONE && Client()->State() == IClient::STATE_ONLINE)
+		RenderOverlay();
+}
+
+void CChat::RenderChat()
 {
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
@@ -1235,7 +1248,8 @@ void CChat::OnRender()
 
 		TextRender()->TextEx(&InputCursor, ": ");
 
-		const float MessageMaxWidth = InputCursor.m_LineWidth - (InputCursor.m_X - InputCursor.m_StartX);
+		// the input ends before the emoji button
+		const float MessageMaxWidth = std::min(InputCursor.m_LineWidth - (InputCursor.m_X - InputCursor.m_StartX), EmojiButtonRect().x - 3.0f - InputCursor.m_X);
 		const CUIRect ClippingRect = {InputCursor.m_X, InputCursor.m_Y, MessageMaxWidth, 2.25f * InputCursor.m_FontSize};
 		const float XScale = Graphics()->ScreenWidth() / Width;
 		const float YScale = Graphics()->ScreenHeight() / Height;
@@ -1244,7 +1258,8 @@ void CChat::OnRender()
 		float ScrollOffset = m_Input.GetScrollOffset();
 		float ScrollOffsetChange = m_Input.GetScrollOffsetChange();
 
-		m_Input.Activate(EInputPriority::CHAT); // Ensure that the input is active
+		if(!m_EmojiOpen)
+			m_Input.Activate(EInputPriority::CHAT); // Ensure that the input is active
 		const CUIRect InputCursorRect = {InputCursor.m_X, InputCursor.m_Y - ScrollOffset, 0.0f, 0.0f};
 		const bool WasChanged = m_Input.WasChanged();
 		const bool WasCursorChanged = m_Input.WasCursorChanged();
@@ -1255,7 +1270,11 @@ void CChat::OnRender()
 
 		// Scroll up or down to keep the caret inside the clipping rect
 		const float CaretPositionY = m_Input.GetCaretPosition().y - ScrollOffsetChange;
-		if(CaretPositionY < ClippingRect.y)
+		if(m_EmojiOpen)
+		{
+			// the caret is not updated while searching for an emoji
+		}
+		else if(CaretPositionY < ClippingRect.y)
 			ScrollOffsetChange -= ClippingRect.y - CaretPositionY;
 		else if(CaretPositionY + InputCursor.m_FontSize > ClippingRect.y + ClippingRect.h)
 			ScrollOffsetChange += CaretPositionY + InputCursor.m_FontSize - (ClippingRect.y + ClippingRect.h);
@@ -1322,6 +1341,8 @@ void CChat::OnRender()
 		// cut off if msgs waste too much space
 		if(y < HeightLimit)
 			break;
+
+		m_aVisibleLines[m_NumVisibleLines++] = {((m_CurrentLine - i) + MAX_LINES) % MAX_LINES, y, Line.m_Width, Line.m_aYOffset[OffsetType]};
 
 		float Blend = Now > Line.m_Time + 14 * time_freq() && !m_PrevShowChat ? 1.0f - (Now - Line.m_Time - 14 * time_freq()) / (2.0f * time_freq()) : 1.0f;
 

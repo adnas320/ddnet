@@ -37,7 +37,6 @@ void CMenus::RenderSettings(CUIRect MainView)
 		CUIRect Strip(Frame.x, Frame.y, Frame.w, Top.h), Body(MainView.x, MainView.y + Top.h, MainView.w, MainView.h - Top.h);
 		DrawSparkiGradientIn(Frame, Strip, IGraphics::CORNER_NONE, 0.0f);
 		DrawSparkiGradientIn(Frame, Body, IGraphics::CORNER_B, 10.0f);
-		DrawSparkiBorderSettings(MainView, Top, 10.0f);
 	}
 	MainView.Margin(20.0f, &MainView);
 

@@ -15,6 +15,7 @@
 #include <game/client/component.h>
 #include <game/client/lineinput.h>
 #include <game/client/render.h>
+#include <game/client/ui_rect.h>
 
 #include <vector>
 
@@ -61,6 +62,7 @@ class CChat : public CComponent
 		int m_ShimmerStamp = 0;
 
 		int m_TimesRepeated;
+		float m_Width = 0.0f; // of the message background
 	};
 
 	bool m_PrevScoreBoardShowed;
@@ -146,6 +148,33 @@ class CChat : public CComponent
 
 	bool m_ServerSupportsCommandInfo;
 
+	// ----- mouse controlled overlay of the open chat (chat_overlay.cpp) -----
+	struct CVisibleLine
+	{
+		int m_Line;
+		float m_Y;
+		float m_Width;
+		float m_Height;
+	};
+	CVisibleLine m_aVisibleLines[MAX_LINES];
+	int m_NumVisibleLines = 0;
+	vec2 m_CursorPos = vec2(0.0f, 0.0f);
+	bool m_ClickPending = false;
+	bool m_EmojiOpen = false;
+	CLineInputBuffered<64> m_EmojiSearch;
+	int m_EmojiScroll = 0;
+	int m_SelectedLine = -1;
+	int64_t m_SelectedTime = 0;
+	bool m_Copied = false;
+
+	CUIRect EmojiButtonRect() const;
+	void ResetOverlay();
+	void CloseEmojiPanel();
+	void InsertEmoji(const char *pEmoji);
+	bool OnOverlayInput(const IInput::CEvent &Event);
+	void RenderOverlay();
+	void RenderChat();
+
 	static void ConSay(IConsole::IResult *pResult, void *pUserData);
 	static void ConSayTeam(IConsole::IResult *pResult, void *pUserData);
 	static void ConChat(IConsole::IResult *pResult, void *pUserData);
@@ -180,6 +209,7 @@ public:
 	void OnConsoleInit() override;
 	void OnStateChange(int NewState, int OldState) override;
 	void OnRender() override;
+	bool OnCursorMove(float x, float y, IInput::ECursorType CursorType) override;
 	void OnPrepareLines(float y);
 	void Reset();
 	void OnRelease() override;
