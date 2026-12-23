@@ -12,35 +12,36 @@
 #include <algorithm>
 #include <cmath>
 
-namespace {
-
-// positions and sizes are in units of the tee size, relative to the center of the tee body
-
-// hat: the picture shows a hat whose pompom hangs on the left side, this is used when looking right
-constexpr float HAT_CENTER_X = -0.14f;
-constexpr float HAT_CENTER_Y = -0.42f;
-constexpr float HAT_WIDTH = 0.92f;
-constexpr float HAT_ASPECT = 166.0f / 239.0f; // height / width of winter_hat.png
-constexpr float HAT_PIVOT_Y = -0.22f; // the hat swings around this point on the head
-
-// the snow field is one tile in world coordinates that repeats over the whole map
-constexpr float SNOW_TILE_WIDTH = 1400.0f;
-constexpr float SNOW_TILE_HEIGHT = 900.0f;
-
-constexpr float PETAL_TILE_WIDTH = 1300.0f;
-constexpr float PETAL_TILE_HEIGHT = 900.0f;
-constexpr float BUBBLE_TILE_WIDTH = 1200.0f;
-constexpr float BUBBLE_TILE_HEIGHT = 900.0f;
-constexpr float STAR_TILE_WIDTH = 1500.0f;
-constexpr float STAR_TILE_HEIGHT = 1000.0f;
-constexpr float FIREFLY_TILE_WIDTH = 1100.0f;
-constexpr float FIREFLY_TILE_HEIGHT = 800.0f;
-
-// mixes a color with white
-ColorRGBA Lighten(ColorRGBA Color, float Amount)
+namespace
 {
-	return ColorRGBA(Color.r + (1.0f - Color.r) * Amount, Color.g + (1.0f - Color.g) * Amount, Color.b + (1.0f - Color.b) * Amount, Color.a);
-}
+
+	// positions and sizes are in units of the tee size, relative to the center of the tee body
+
+	// hat: the picture shows a hat whose pompom hangs on the left side, this is used when looking right
+	constexpr float HAT_CENTER_X = -0.14f;
+	constexpr float HAT_CENTER_Y = -0.42f;
+	constexpr float HAT_WIDTH = 0.92f;
+	constexpr float HAT_ASPECT = 166.0f / 239.0f; // height / width of winter_hat.png
+	constexpr float HAT_PIVOT_Y = -0.22f; // the hat swings around this point on the head
+
+	// the snow field is one tile in world coordinates that repeats over the whole map
+	constexpr float SNOW_TILE_WIDTH = 1400.0f;
+	constexpr float SNOW_TILE_HEIGHT = 900.0f;
+
+	constexpr float PETAL_TILE_WIDTH = 1300.0f;
+	constexpr float PETAL_TILE_HEIGHT = 900.0f;
+	constexpr float BUBBLE_TILE_WIDTH = 1200.0f;
+	constexpr float BUBBLE_TILE_HEIGHT = 900.0f;
+	constexpr float STAR_TILE_WIDTH = 1500.0f;
+	constexpr float STAR_TILE_HEIGHT = 1000.0f;
+	constexpr float FIREFLY_TILE_WIDTH = 1100.0f;
+	constexpr float FIREFLY_TILE_HEIGHT = 800.0f;
+
+	// mixes a color with white
+	ColorRGBA Lighten(ColorRGBA Color, float Amount)
+	{
+		return ColorRGBA(Color.r + (1.0f - Color.r) * Amount, Color.g + (1.0f - Color.g) * Amount, Color.b + (1.0f - Color.b) * Amount, Color.a);
+	}
 
 } // namespace
 
@@ -353,10 +354,6 @@ void CVisuals::RenderBehindTee(vec2 BodyPos, float TeeSize, float Alpha, ColorRG
 	const float Time = Client()->LocalTime();
 	const float DeltaTime = std::min(Client()->RenderFrameTime(), 0.05f);
 	const ColorRGBA Light = Lighten(TeeColor, 0.3f);
-
-	// the weapon prediction is drawn here so that it stays behind the tee
-	if(g_Config.m_ClCombatPredict)
-		RenderGunPredict(Graphics()->GetScreen());
 
 	// echoes get older (they are drawn by the player renderer before the tee)
 	if(!g_Config.m_ClVisualsEcho)
@@ -980,7 +977,7 @@ void CVisuals::OnRender()
 		m_vSouls.clear();
 		m_vBlackHoles.clear();
 		m_vPixelTees.clear();
-	m_vPixelTees.clear();
+		m_vPixelTees.clear();
 		m_vMeteors.clear();
 		m_vEchoes.clear();
 		m_vCursorTrail.clear();
@@ -995,11 +992,10 @@ void CVisuals::OnRender()
 
 	const bool Snow = g_Config.m_ClVisualsSnow;
 	const bool Fireflies = g_Config.m_ClVisualsFireflies;
-	const bool Predict = false; // drawn behind the tee instead, see RenderBehindTee
 	const bool Petals = g_Config.m_ClVisualsPetals;
 	const bool Bubbles = g_Config.m_ClVisualsBubbles;
 	const bool SpeedFx = g_Config.m_ClVisualsCursorTrail || !m_vCursorTrail.empty();
-	if(!SpeedFx && !Snow && !Fireflies && !Predict && !Petals && !Bubbles && m_vPixelTees.empty() && m_vBurstFlakes.empty() && m_vFlashes.empty() && m_vRings.empty() && m_vGlows.empty() && m_vSouls.empty())
+	if(!SpeedFx && !Snow && !Fireflies && !Petals && !Bubbles && m_vPixelTees.empty() && m_vBurstFlakes.empty() && m_vFlashes.empty() && m_vRings.empty() && m_vGlows.empty() && m_vSouls.empty())
 		return;
 
 	// The game world is still mapped to the screen here, so everything below is drawn in world coordinates.
@@ -1365,152 +1361,7 @@ void CVisuals::OnRender()
 		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 	}
 
-	if(Predict)
-		RenderGunPredict(View);
-
 	RenderSpeedAndCursor(View, DeltaTime, Time);
-}
-
-void CVisuals::RenderGunPredict(const CScreenRect &View) const
-{
-	const auto &Snap = GameClient()->m_Snap;
-	if(!Snap.m_pLocalCharacter || Snap.m_SpecInfo.m_Active || Snap.m_LocalClientId < 0 || Client()->State() != IClient::STATE_ONLINE)
-		return;
-	const int Weapon = Snap.m_pLocalCharacter->m_Weapon;
-	if((Weapon == WEAPON_LASER && !g_Config.m_ClCombatPredictLaser) ||
-		(Weapon == WEAPON_SHOTGUN && !g_Config.m_ClCombatPredictShotgun) ||
-		(Weapon == WEAPON_GRENADE && !g_Config.m_ClCombatPredictGrenade) ||
-		(Weapon == WEAPON_GUN && !g_Config.m_ClCombatPredictGun))
-		return;
-	if(Weapon != WEAPON_GUN && Weapon != WEAPON_SHOTGUN && Weapon != WEAPON_GRENADE && Weapon != WEAPON_LASER)
-		return;
-
-	const vec2 Pos = GameClient()->m_aClients[Snap.m_LocalClientId].m_RenderPos;
-	const vec2 Mouse = GameClient()->m_Controls.m_aMousePos[g_Config.m_ClDummy];
-	vec2 Dir = normalize(vec2((int)Mouse.x, (int)Mouse.y));
-	if(Dir == vec2(0.0f, 0.0f))
-		Dir = vec2(1.0f, 0.0f);
-	const CTuningParams &Tuning = GameClient()->m_aTuning[g_Config.m_ClDummy];
-
-	std::vector<vec2> vPoints;
-	std::vector<vec2> vBounces;
-	vec2 End = Pos;
-
-	if(Weapon == WEAPON_LASER || Weapon == WEAPON_SHOTGUN)
-	{
-		// the same bouncing as a real laser: trickshots work
-		vec2 Cur = Pos;
-		vec2 CurDir = Dir;
-		float Energy = Tuning.m_LaserReach;
-		const float BounceCost = Tuning.m_LaserBounceCost;
-		const int MaxBounces = Tuning.m_LaserBounceNum;
-		int Bounces = 0;
-		bool LastZero = false;
-		vPoints.push_back(Cur);
-		for(int Iteration = 0; Iteration < 20 && Energy >= 0.0f; Iteration++)
-		{
-			vec2 To = Cur + CurDir * Energy;
-			vec2 Hit;
-			const int Res = Collision()->IntersectLineTeleWeapon(Cur, To, &Hit, &To);
-			vPoints.push_back(To);
-			End = To;
-			if(!Res)
-				break;
-
-			vec2 Next = To;
-			vec2 NextDir = CurDir * 4.0f;
-			Collision()->MovePoint(&Next, &NextDir, 1.0f, nullptr);
-
-			const float Distance = distance(Cur, To);
-			if(Distance == 0.0f && LastZero)
-				break;
-			Energy -= Distance + BounceCost;
-			LastZero = Distance == 0.0f;
-			Bounces++;
-			vBounces.push_back(To);
-			if(Bounces > MaxBounces)
-				break;
-			Cur = Next;
-			CurDir = normalize(NextDir);
-		}
-	}
-	else
-	{
-		// grenade and gun fly on a curve and stop at the first wall
-		float Curvature, Speed, Lifetime;
-		if(Weapon == WEAPON_GRENADE)
-		{
-			Curvature = Tuning.m_GrenadeCurvature;
-			Speed = Tuning.m_GrenadeSpeed;
-			Lifetime = Tuning.m_GrenadeLifetime;
-		}
-		else
-		{
-			Curvature = Tuning.m_GunCurvature;
-			Speed = Tuning.m_GunSpeed;
-			Lifetime = Tuning.m_GunLifetime;
-		}
-		const int TickSpeed = Client()->GameTickSpeed();
-		const int Ticks = std::clamp((int)(Lifetime * TickSpeed), 1, 300);
-		const vec2 Start = Pos + Dir * (CCharacterCore::PhysicalSize() * 0.75f);
-		vec2 Prev = Start;
-		vPoints.push_back(Start);
-		End = Start;
-		for(int Tick = 1; Tick <= Ticks; Tick++)
-		{
-			const vec2 Cur = CalcPos(Start, Dir, Curvature, Speed, Tick / (float)TickSpeed);
-			vec2 Hit, Before;
-			if(Collision()->IntersectLine(Prev, Cur, &Hit, &Before))
-			{
-				vPoints.push_back(Before);
-				End = Before;
-				break;
-			}
-			vPoints.push_back(Cur);
-			End = Cur;
-			Prev = Cur;
-		}
-	}
-
-	if(vPoints.size() < 2)
-		return;
-
-	const float Scale = std::clamp(View.Size().y / 700.0f, 1.0f, 4.0f);
-	const float HalfWidth = 0.2f * g_Config.m_ClCombatPredictWidth * Scale;
-	const float BaseAlpha = g_Config.m_ClCombatPredictAlpha / 100.0f;
-	const ColorRGBA LineColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClCombatPredictColor));
-	const ColorRGBA BounceColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClCombatPredictBounceColor));
-	const ColorRGBA EndColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClCombatPredictEndColor));
-	Graphics()->TextureClear();
-	Graphics()->QuadsBegin();
-	const size_t NumSegments = g_Config.m_ClCombatPredictLine ? vPoints.size() - 1 : 0;
-	for(size_t i = 0; i < NumSegments; i++)
-	{
-		const vec2 A = vPoints[i];
-		const vec2 B = vPoints[i + 1];
-		const float Length = distance(A, B);
-		if(Length < 0.01f)
-			continue;
-		const vec2 Perp = vec2(-(B.y - A.y), B.x - A.x) / Length * HalfWidth;
-		const float Fade = g_Config.m_ClCombatPredictFade ? 1.0f - 0.55f * (float)i / (float)NumSegments : 1.0f;
-		Graphics()->SetColor(LineColor.r, LineColor.g, LineColor.b, BaseAlpha * Fade);
-		const IGraphics::CFreeformItem Item(A - Perp, A + Perp, B - Perp, B + Perp);
-		Graphics()->QuadsDrawFreeform(&Item, 1);
-	}
-	// small dots where a laser bounces and a bigger one where the shot ends
-	if(g_Config.m_ClCombatPredictBounces)
-	{
-		Graphics()->SetColor(BounceColor.r, BounceColor.g, BounceColor.b, std::min(1.0f, BaseAlpha + 0.1f));
-		for(const vec2 &Bounce : vBounces)
-			Graphics()->DrawCircle(Bounce.x, Bounce.y, 2.2f * Scale, 12);
-	}
-	if(g_Config.m_ClCombatPredictEnd)
-	{
-		Graphics()->SetColor(EndColor.r, EndColor.g, EndColor.b, std::min(1.0f, BaseAlpha + 0.1f));
-		Graphics()->DrawCircle(End.x, End.y, 3.5f * Scale, 14);
-	}
-	Graphics()->QuadsEnd();
-	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 void CVisuals::SpawnBurst(vec2 Pos, vec2 Dir, float Spread, int Num, float MinSpeed, float MaxSpeed)

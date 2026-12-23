@@ -173,7 +173,6 @@ public:
 	void DisableMode();
 	void RegisterCommand(const char *pName, const char *pParams, const char *pHelpText);
 	void UnregisterCommand(const char *pName);
-	bool m_SkipTranslate = false; // set while the translator sends the translated message
 	void Echo(const char *pString);
 	void EchoConfig(const char *pName);
 
@@ -207,6 +206,8 @@ public:
 	// @param Team MODE_ALL=0 MODE_TEAM=1
 	// @param pLine the chat message
 	void SendChat(int Team, const char *pLine);
+	// Same, but bypasses the translator.
+	void SendChatRaw(int Team, const char *pLine);
 
 	// Sends a chat message to the server.
 	//

@@ -1387,9 +1387,14 @@ void CChat::SendChat(int Team, const char *pLine)
 		return;
 
 	// translate-before-send: the translated text is sent in your name instead of the original
-	if(!m_SkipTranslate && GameClient()->m_Translator.SendTranslated(Team, pLine))
+	if(GameClient()->m_Translator.SendTranslated(Team, pLine))
 		return;
 
+	SendChatRaw(Team, pLine);
+}
+
+void CChat::SendChatRaw(int Team, const char *pLine)
+{
 	m_LastChatSend = time();
 
 	if(GameClient()->Client()->IsSixup())

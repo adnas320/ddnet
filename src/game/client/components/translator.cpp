@@ -6,6 +6,7 @@
 #include <engine/console.h>
 #include <engine/external/json-parser/json.h>
 #include <engine/shared/config.h>
+#include <engine/shared/protocol.h>
 
 #include <game/client/gameclient.h>
 
@@ -14,6 +15,9 @@
 static const int MAX_ACTIVE = 4;
 static const size_t MAX_QUEUE = 24;
 static const size_t MAX_CACHE = 400;
+static const size_t MAX_SAY_TRANSLATE = 16; // more pending own messages are sent untranslated
+static const size_t MAX_SAY_QUEUE = 64;
+static const float SAY_INTERVAL = 1.0f; // same spacing as the chat's own send queue
 
 static bool HasLetters(const char *pStr)
 {
@@ -44,6 +48,10 @@ void CTranslator::OnReset()
 			Req.second->Abort();
 	m_vActive.clear();
 	m_Queue.clear();
+	if(!m_SayQueue.empty())
+		for(auto &Req : m_SayQueue.front().m_vReqs)
+			Req.second->Abort();
+	m_SayQueue.clear();
 }
 
 void CTranslator::RequestChat(int ClientId, const char *pText)
@@ -68,55 +76,75 @@ void CTranslator::Translate(const char *pText, const char *pTarget, bool Say, co
 	Job.m_Name = pName;
 	Job.m_Service = Usable(0, Client()->LocalTime()) ? 0 : m_Preferred;
 
-	// the same text was already translated: show it at once
+	// the same text was already translated: no request needed
 	const auto It = m_Cache.find(Job.m_Target + "|" + Job.m_Text);
 	if(It != m_Cache.end())
 	{
-		Deliver(Job, It->second);
+		Job.m_Result = It->second;
+		Job.m_Ready = true;
+	}
+	if(Say)
+	{
+		QueueSay(std::move(Job));
 		return;
 	}
+	// delivered from OnRender: showing it here would put it above the original line
 	if(m_Queue.size() >= MAX_QUEUE)
 		m_Queue.pop_front();
 	m_Queue.push_back(std::move(Job));
 }
 
-namespace {
-enum EKind
+void CTranslator::QueueSay(SJob &&Job)
 {
-	KIND_GTX, // Google: [[["перевод","оригинал"],...],null,"язык"]
-	KIND_CHROMEEX, // Google (расширение Chrome): {"sentences":[{"trans":..}],"src":"en"} или [["перевод","en"]]
-	KIND_MYMEMORY,
-	KIND_LINGVA, // {"translation":..}
-	KIND_SIMPLY, // {"translated-text":..}
-	KIND_LIBRE, // POST json -> {"translatedText":..}
-	KIND_GEMINI, // Gemini API, нужен ключ
-};
-struct SService
+	if(m_SayQueue.size() >= MAX_SAY_QUEUE)
+	{
+		GameClient()->m_Chat.Echo("[Перевод] очередь отправки переполнена, сообщение не отправлено");
+		return;
+	}
+	if(!Job.m_Ready && m_SayQueue.size() >= MAX_SAY_TRANSLATE)
+	{
+		Job.m_Result = Job.m_Text;
+		Job.m_Ready = true;
+	}
+	m_SayQueue.push_back(std::move(Job));
+}
+
+namespace
 {
-	EKind m_Kind;
-	const char *m_pHost;
-};
-// Много независимых сервисов: если один не отвечает, берётся следующий.
-const SService gs_aServices[] = {
-	{KIND_GEMINI, "generativelanguage.googleapis.com"},
-	{KIND_GTX, "translate.googleapis.com"},
-	{KIND_CHROMEEX, "clients5.google.com"},
-	{KIND_GTX, "translate.google.com"},
-	{KIND_GTX, "translate.google.com.ua"},
-	{KIND_GTX, "translate.google.ru"},
-	{KIND_MYMEMORY, "api.mymemory.translated.net"},
-	{KIND_LINGVA, "lingva.ml"},
-	{KIND_LINGVA, "lingva.thedaviddelta.com"},
-	{KIND_LINGVA, "translate.plausibility.cloud"},
-	{KIND_LINGVA, "lingva.garudalinux.org"},
-	{KIND_LINGVA, "lingva.lunar.icu"},
-	{KIND_SIMPLY, "simplytranslate.org"},
-	{KIND_SIMPLY, "simplytranslate.pussthecat.org"},
-	{KIND_SIMPLY, "st.tokhmi.xyz"},
-	{KIND_LIBRE, "lt.vern.cc"},
-	{KIND_LIBRE, "translate.terraprint.co"},
-	{KIND_LIBRE, "libretranslate.de"},
-};
+	enum EKind
+	{
+		KIND_GTX, // Google: [[["перевод","оригинал"],...],null,"язык"]
+		KIND_CHROMEEX, // Google (расширение Chrome): {"sentences":[{"trans":..}],"src":"en"} или [["перевод","en"]]
+		KIND_LINGVA, // {"translation":..}
+		KIND_SIMPLY, // {"translated-text":..}
+		KIND_LIBRE, // POST json -> {"translatedText":..}
+		KIND_GEMINI, // Gemini API, нужен ключ
+	};
+	struct SService
+	{
+		EKind m_Kind;
+		const char *m_pHost;
+	};
+	// Много независимых сервисов: если один не отвечает, берётся следующий.
+	const SService gs_aServices[] = {
+		{KIND_GEMINI, "generativelanguage.googleapis.com"},
+		{KIND_GTX, "translate.googleapis.com"},
+		{KIND_CHROMEEX, "clients5.google.com"},
+		{KIND_GTX, "translate.google.com"},
+		{KIND_GTX, "translate.google.com.ua"},
+		{KIND_GTX, "translate.google.ru"},
+		{KIND_LINGVA, "lingva.ml"},
+		{KIND_LINGVA, "lingva.thedaviddelta.com"},
+		{KIND_LINGVA, "translate.plausibility.cloud"},
+		{KIND_LINGVA, "lingva.garudalinux.org"},
+		{KIND_LINGVA, "lingva.lunar.icu"},
+		{KIND_SIMPLY, "simplytranslate.org"},
+		{KIND_SIMPLY, "simplytranslate.pussthecat.org"},
+		{KIND_SIMPLY, "st.tokhmi.xyz"},
+		{KIND_LIBRE, "lt.vern.cc"},
+		{KIND_LIBRE, "translate.terraprint.co"},
+		{KIND_LIBRE, "libretranslate.de"},
+	};
 } // namespace
 static const int NUM_SERVICES_TOTAL = (int)(sizeof(gs_aServices) / sizeof(gs_aServices[0]));
 
@@ -166,15 +194,6 @@ void CTranslator::Start(SJob &Job)
 	case KIND_CHROMEEX:
 		str_format(aUrl, sizeof(aUrl), "https://%s/translate_a/t?client=dict-chrome-ex&sl=auto&tl=%s&q=%s", Service.m_pHost, aLang, aEscaped);
 		break;
-	case KIND_MYMEMORY:
-	{
-		char aPair[64];
-		str_format(aPair, sizeof(aPair), "Autodetect|%s", Job.m_Target.c_str());
-		char aPairEscaped[128];
-		EscapeUrl(aPairEscaped, aPair);
-		str_format(aUrl, sizeof(aUrl), "https://%s/get?q=%s&langpair=%s", Service.m_pHost, aEscaped, aPairEscaped);
-		break;
-	}
 	case KIND_LINGVA:
 		str_format(aUrl, sizeof(aUrl), "https://%s/api/v1/auto/%s/%s", Service.m_pHost, aLang, aEscaped);
 		break;
@@ -209,7 +228,7 @@ void CTranslator::Start(SJob &Job)
 			"keep player names, map names, numbers, URLs and emoticons unchanged, never censor or soften swearing, never add explanations, quotes or notes. "
 			"If the message is already in the target language, output it unchanged. Output ONLY the translation.\"}]},"
 			"\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"%s\"}]}],"
-			"\"generationConfig\":{\"temperature\":0.1,\"maxOutputTokens\":600},"
+			"\"generationConfig\":{\"temperature\":0.1,\"maxOutputTokens\":2048},"
 			"\"safetySettings\":[{\"category\":\"HARM_CATEGORY_HARASSMENT\",\"threshold\":\"BLOCK_NONE\"},{\"category\":\"HARM_CATEGORY_HATE_SPEECH\",\"threshold\":\"BLOCK_NONE\"},"
 			"{\"category\":\"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\"threshold\":\"BLOCK_NONE\"},{\"category\":\"HARM_CATEGORY_DANGEROUS_CONTENT\",\"threshold\":\"BLOCK_NONE\"}]}",
 			pLangName, aText);
@@ -285,17 +304,6 @@ bool CTranslator::Parse(int Service, const IHttpRequest &Req, std::string &Resul
 		}
 		Ok = !Result.empty();
 		break;
-	case KIND_MYMEMORY:
-		if(pRoot->type == json_object)
-		{
-			const json_value &Data = (*pRoot)["responseData"];
-			if(Data.type == json_object && Data["translatedText"].type == json_string)
-			{
-				Result = Data["translatedText"].u.string.ptr;
-				Ok = !Result.empty() && str_find_nocase(Result.c_str(), "MYMEMORY WARNING") == nullptr && str_find_nocase(Result.c_str(), "INVALID") == nullptr;
-			}
-		}
-		break;
 	case KIND_LINGVA:
 		if(pRoot->type == json_object && (*pRoot)["translation"].type == json_string)
 		{
@@ -322,129 +330,159 @@ bool CTranslator::Parse(int Service, const IHttpRequest &Req, std::string &Resul
 	case KIND_GEMINI:
 		if(pRoot->type == json_object && (*pRoot)["candidates"].type == json_array && (*pRoot)["candidates"].u.array.length > 0)
 		{
-			const json_value &Content = (*pRoot)["candidates"][0]["content"];
+			const json_value &Candidate = (*pRoot)["candidates"][0];
+			// cut off or blocked answers are not a translation
+			const json_value &Finish = Candidate["finishReason"];
+			if(Finish.type != json_string || str_comp(Finish.u.string.ptr, "STOP") != 0)
+				break;
+			const json_value &Content = Candidate["content"];
 			if(Content.type == json_object && Content["parts"].type == json_array)
 				for(unsigned i = 0; i < Content["parts"].u.array.length; i++)
 					if(Content["parts"][i].type == json_object && Content["parts"][i]["text"].type == json_string)
 						Result += Content["parts"][i]["text"].u.string.ptr;
-			// trim
-			while(!Result.empty() && (Result.back() == '\n' || Result.back() == ' '))
-				Result.pop_back();
-			size_t Start = 0;
-			while(Start < Result.size() && (Result[Start] == '\n' || Result[Start] == ' '))
-				Start++;
-			Result.erase(0, Start);
 			Ok = !Result.empty();
 		}
 		break;
 	}
 	json_value_free(pRoot);
+	if(Ok)
+	{
+		// a chat message is a single line without control characters
+		str_sanitize_cc(Result.data());
+		const size_t First = Result.find_first_not_of(' ');
+		if(First == std::string::npos)
+			return false;
+		Result = Result.substr(First, Result.find_last_not_of(' ') - First + 1);
+	}
 	return Ok;
 }
 
-void CTranslator::Deliver(const SJob &Job, const std::string &Result)
+void CTranslator::Deliver(const SJob &Job)
 {
-	if(Job.m_Say)
-	{
-		GameClient()->m_Chat.m_SkipTranslate = true;
-		GameClient()->m_Chat.SendChat(Job.m_Team, Result.c_str());
-		GameClient()->m_Chat.m_SkipTranslate = false;
+	// same language or nothing changed: there is nothing to show
+	if(str_comp_nocase(Job.m_Result.c_str(), Job.m_Text.c_str()) == 0)
 		return;
-	}
 	char aBuf[1024];
 	if(Job.m_Name.empty())
-		str_format(aBuf, sizeof(aBuf), "[Перевод] %s", Result.c_str());
+		str_format(aBuf, sizeof(aBuf), "[Перевод] %s", Job.m_Result.c_str());
 	else
-		str_format(aBuf, sizeof(aBuf), "[Перевод] %s: %s", Job.m_Name.c_str(), Result.c_str());
+		str_format(aBuf, sizeof(aBuf), "[Перевод] %s: %s", Job.m_Name.c_str(), Job.m_Result.c_str());
 	GameClient()->m_Chat.Echo(aBuf);
+}
+
+bool CTranslator::Advance(SJob &Job, float Now)
+{
+	int Running = 0;
+
+	// первый удачный ответ побеждает, остальные запросы отменяются
+	for(size_t r = 0; r < Job.m_vReqs.size();)
+	{
+		const int Service = Job.m_vReqs[r].first;
+		const std::shared_ptr<IHttpRequest> pReq = Job.m_vReqs[r].second;
+		const EHttpState State = pReq->State();
+		if(State == EHttpState::QUEUED || State == EHttpState::RUNNING)
+		{
+			Running++;
+			r++;
+			continue;
+		}
+		std::string Result, Detected;
+		if(State == EHttpState::DONE && Parse(Service, *pReq, Result, Detected))
+		{
+			if(gs_aServices[Service].m_Kind != KIND_GEMINI)
+				m_Preferred = Service;
+			// already in the target language: keep the original exactly as written
+			if(!Detected.empty() && str_comp_nocase_num(Detected.c_str(), Job.m_Target.c_str(), 2) == 0)
+				Result = Job.m_Text;
+			if(m_Cache.size() >= MAX_CACHE)
+				m_Cache.clear();
+			m_Cache[Job.m_Target + "|" + Job.m_Text] = Result;
+			Job.m_Result = std::move(Result);
+			for(auto &Req : Job.m_vReqs)
+				Req.second->Abort();
+			Job.m_vReqs.clear();
+			return true;
+		}
+		// ошибка этого сервиса: запоминаем причину
+		char aErr[128];
+		str_format(aErr, sizeof(aErr), "%s: %s (HTTP %d); ", gs_aServices[Service].m_pHost, State == EHttpState::DONE ? "неверный ответ" : "нет соединения", pReq->StatusCode());
+		if(Job.m_Errors.size() < 700)
+			Job.m_Errors += aErr;
+		if(gs_aServices[Service].m_Kind == KIND_GEMINI)
+			m_GeminiSkipUntil = Now + 45.0f;
+		Job.m_vReqs.erase(Job.m_vReqs.begin() + r);
+	}
+
+	// следующий сервис запускается, если предыдущих нет или они отвечают слишком долго (гонка сервисов)
+	const bool TimeLeft = Now < Job.m_Deadline && Job.m_Started < NUM_SERVICES_TOTAL * 2;
+	if(TimeLeft && (Running == 0 || (Now - Job.m_LastStart > 1.2f && Running < 3)))
+	{
+		do
+		{
+			Job.m_Service = (Job.m_Service + 1) % NUM_SERVICES_TOTAL;
+		} while(!Usable(Job.m_Service, Now));
+		Start(Job);
+		Job.m_LastStart = Now;
+		return false;
+	}
+	if(Running > 0 && Now < Job.m_Deadline)
+		return false;
+
+	// сдаёмся: причину пишем в консоль (F1)
+	for(auto &Req : Job.m_vReqs)
+		Req.second->Abort();
+	Job.m_vReqs.clear();
+	char aMsg[900];
+	str_format(aMsg, sizeof(aMsg), "Не удалось перевести: %s", Job.m_Errors.c_str());
+	Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "translator", aMsg);
+	Job.m_Result.clear();
+	return true;
+}
+
+void CTranslator::UpdateSayQueue(float Now)
+{
+	if(m_SayQueue.empty())
+		return;
+	SJob &Job = m_SayQueue.front();
+	if(!Job.m_Ready)
+	{
+		if(Job.m_Started == 0)
+		{
+			Job.m_Deadline = Now + 6.0f;
+			Job.m_LastStart = Now;
+			Start(Job);
+			return;
+		}
+		Job.m_Ready = Advance(Job, Now);
+		if(!Job.m_Ready)
+			return;
+	}
+	if(Client()->State() != IClient::STATE_ONLINE || Now - m_LastSay < SAY_INTERVAL)
+		return;
+
+	// a failed or unusable translation never replaces what was written: send the original
+	const bool Usable = !Job.m_Result.empty() && Job.m_Result.size() < MAX_CHAT_LENGTH && Job.m_Result[0] != '/';
+	GameClient()->m_Chat.SendChatRaw(Job.m_Team, Usable ? Job.m_Result.c_str() : Job.m_Text.c_str());
+	m_LastSay = Now;
+	m_SayQueue.pop_front();
 }
 
 void CTranslator::OnRender()
 {
 	const float Now = Client()->LocalTime();
 
+	UpdateSayQueue(Now);
+
 	for(size_t i = 0; i < m_vActive.size();)
 	{
 		SJob &Job = m_vActive[i];
-		bool Done = false;
-		int Running = 0;
-
-		// первый удачный ответ побеждает, остальные запросы отменяются
-		for(size_t r = 0; r < Job.m_vReqs.size() && !Done;)
-		{
-			const int Service = Job.m_vReqs[r].first;
-			const std::shared_ptr<IHttpRequest> pReq = Job.m_vReqs[r].second;
-			const EHttpState State = pReq->State();
-			if(State == EHttpState::QUEUED || State == EHttpState::RUNNING)
-			{
-				Running++;
-				r++;
-				continue;
-			}
-			std::string Result, Detected;
-			if(State == EHttpState::DONE && Parse(Service, *pReq, Result, Detected))
-			{
-				if(gs_aServices[Service].m_Kind != KIND_GEMINI)
-					m_Preferred = Service;
-				if(m_Cache.size() >= MAX_CACHE)
-					m_Cache.clear();
-				m_Cache[Job.m_Target + "|" + Job.m_Text] = Result;
-				const bool SameLanguage = !Detected.empty() && str_comp_nocase_num(Detected.c_str(), Job.m_Target.c_str(), 2) == 0;
-				const bool SameText = str_comp_nocase(Result.c_str(), Job.m_Text.c_str()) == 0;
-				if(Job.m_Say || (!SameLanguage && !SameText))
-					Deliver(Job, Result);
-				Done = true;
-				break;
-			}
-			// ошибка этого сервиса: запоминаем причину
-			char aErr[128];
-			str_format(aErr, sizeof(aErr), "%s: %s (HTTP %d); ", gs_aServices[Service].m_pHost, State == EHttpState::DONE ? "неверный ответ" : "нет соединения", pReq->StatusCode());
-			if(Job.m_Errors.size() < 700)
-				Job.m_Errors += aErr;
-			if(gs_aServices[Service].m_Kind == KIND_GEMINI)
-				m_GeminiSkipUntil = Now + 45.0f;
-			Job.m_vReqs.erase(Job.m_vReqs.begin() + r);
-		}
-
-		if(Done)
-		{
-			for(auto &Req : Job.m_vReqs)
-				Req.second->Abort();
-			m_vActive.erase(m_vActive.begin() + i);
-			continue;
-		}
-
-		// следующий сервис запускается, если предыдущих нет или они отвечают слишком долго (гонка сервисов)
-		const bool TimeLeft = Now < Job.m_Deadline && Job.m_Started < NUM_SERVICES_TOTAL * 2;
-		if(TimeLeft && (Running == 0 || (Now - Job.m_LastStart > 1.2f && Running < 3)))
-		{
-			do
-			{
-				Job.m_Service = (Job.m_Service + 1) % NUM_SERVICES_TOTAL;
-			} while(!Usable(Job.m_Service, Now));
-			Start(Job);
-			Job.m_LastStart = Now;
-			i++;
-			continue;
-		}
-		if(Running > 0 && Now < Job.m_Deadline)
+		if(!Advance(Job, Now))
 		{
 			i++;
 			continue;
 		}
-
-		// сдаёмся: сообщение не теряем, причину пишем в консоль (F1)
-		for(auto &Req : Job.m_vReqs)
-			Req.second->Abort();
-		char aMsg[900];
-		str_format(aMsg, sizeof(aMsg), "Не удалось перевести: %s", Job.m_Errors.c_str());
-		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "translator", aMsg);
-		if(Job.m_Say)
-		{
-			GameClient()->m_Chat.m_SkipTranslate = true;
-			GameClient()->m_Chat.SendChat(Job.m_Team, Job.m_Text.c_str());
-			GameClient()->m_Chat.m_SkipTranslate = false;
-		}
+		if(!Job.m_Result.empty())
+			Deliver(Job);
 		else if(Now - m_LastErrorEcho > 30.0f)
 		{
 			m_LastErrorEcho = Now;
@@ -457,7 +495,12 @@ void CTranslator::OnRender()
 	{
 		SJob Job = std::move(m_Queue.front());
 		m_Queue.pop_front();
-		Job.m_Deadline = Now + (Job.m_Say ? 6.0f : 12.0f);
+		if(Job.m_Ready)
+		{
+			Deliver(Job);
+			continue;
+		}
+		Job.m_Deadline = Now + 12.0f;
 		Job.m_LastStart = Now;
 		Start(Job);
 		m_vActive.push_back(std::move(Job));
@@ -466,8 +509,23 @@ void CTranslator::OnRender()
 
 bool CTranslator::SendTranslated(int Team, const char *pLine)
 {
-	if(!g_Config.m_ClTranslateSend || str_length(pLine) < 2 || pLine[0] == '/' || !HasLetters(pLine))
+	if(pLine[0] == '/')
 		return false;
-	Translate(pLine, g_Config.m_ClTranslateSendLang, true, "", Team);
+	if(g_Config.m_ClTranslateSend && str_length(pLine) >= 2 && HasLetters(pLine))
+	{
+		Translate(pLine, g_Config.m_ClTranslateSendLang, true, "", Team);
+		return true;
+	}
+	if(m_SayQueue.empty())
+		return false;
+
+	// nothing to translate, but it must not overtake the pending messages
+	SJob Job;
+	Job.m_Team = Team;
+	Job.m_Say = true;
+	Job.m_Text = pLine;
+	Job.m_Result = pLine;
+	Job.m_Ready = true;
+	QueueSay(std::move(Job));
 	return true;
 }

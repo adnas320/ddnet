@@ -576,7 +576,6 @@ protected:
 	void RenderSettingsAssets(CUIRect MainView);
 	void RenderSettingsVisuals(CUIRect MainView);
 	void RenderSettingsProfiles(CUIRect MainView);
-	void RenderSettingsCombat(CUIRect MainView);
 	void RenderSettingsBindWheel(CUIRect MainView);
 	void RenderSettingsSkin(CUIRect MainView);
 	void RenderSettingsGunpack(CUIRect MainView);
@@ -751,7 +750,6 @@ public:
 		SETTINGS_ASSETS,
 		SETTINGS_VISUALS,
 		SETTINGS_PROFILES,
-		SETTINGS_COMBAT,
 		SETTINGS_BINDWHEEL,
 		SETTINGS_SKIN,
 		SETTINGS_GUNPACK,

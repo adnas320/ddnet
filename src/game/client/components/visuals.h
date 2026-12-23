@@ -315,7 +315,6 @@ class CVisuals : public CComponent
 	void StepGlows(std::vector<CSparkle> &vGlows, float DeltaTime);
 	void DrawSprite(IGraphics::CTextureHandle Texture, vec2 Center, float Width, float Height, float Rotation, bool Flip, ColorRGBA Color) const;
 	void DrawFlake(vec2 Center, float Size, float Angle, int Type) const;
-	void RenderGunPredict(const CScreenRect &View) const;
 	void UpdateHat(vec2 LookDir, vec2 Vel, float DeltaTime);
 	ColorRGBA Rainbow(float Offset) const;
 
