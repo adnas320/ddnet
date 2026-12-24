@@ -2847,6 +2847,8 @@ if(CLIENT)
     auto_map.h
     component.cpp
     component.h
+    drag_course.cpp
+    drag_course.h
     editor.cpp
     editor.h
     editor_action.h
