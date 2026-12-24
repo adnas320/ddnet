@@ -809,6 +809,7 @@ MACRO_CONFIG_INT(ClVideoRecorderFPS, cl_video_recorder_fps, 60, 1, 1000, CFGFLAG
  */
 
 MACRO_CONFIG_STR(ClHudLayout, cl_hud_layout, 640, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Positions and transparency of the HUD elements, set with hud_editor")
+MACRO_CONFIG_STR(ClDdStatsNick, cl_ddstats_nick, 16, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Own nick for DDStats, empty to use the player name")
 MACRO_CONFIG_INT(ClOwnTeeAlpha, cl_own_tee_alpha, 100, 0, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Opacity of your own tee in percent")
 MACRO_CONFIG_INT(ClFxExtra, cl_fx_extra, 0, 0, 1048575, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Effects around your tee (bit mask)")
 MACRO_CONFIG_INT(ClFxHearts, cl_fx_hearts, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Hearts rise from your tee")
