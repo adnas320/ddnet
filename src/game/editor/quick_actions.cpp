@@ -292,10 +292,11 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 		S_SNAKE,
 		S_TOWERS,
 		S_HANGERS,
+		S_CRACKS,
 		NUM_SECTIONS,
 	};
 	// minimum height of the chamber a section needs
-	const int aNeedHeight[NUM_SECTIONS] = {5, 9, 7, 8, 6, 6, 5, 9, 9, 5, 7, 6, 10, 10, 12, 13, 10, 10, 14, 10, 12, 17, 10, 10, 10, 9, 13, 12, 10, 12, 14, 20, 20};
+	const int aNeedHeight[NUM_SECTIONS] = {5, 9, 7, 8, 6, 6, 5, 9, 9, 5, 7, 6, 10, 10, 12, 13, 10, 10, 14, 10, 12, 17, 10, 10, 10, 9, 13, 12, 10, 12, 14, 20, 20, 11};
 	// Novice: mostly a snake of bars (like the sketch of the map maker): thin hookable bars joined corner to corner, so that the tee
 	// hooks from bar to bar over the cracks. Only parts that can be played alone, no dummy parts.
 	static const int s_aNovice[] = {S_TOWERS, S_TOWERS, S_TOWERS, S_TOWERS, S_HANGERS, S_HANGERS, S_HANGERS, S_SNAKE, S_SNAKE, S_STICKS, S_EDGE};
@@ -307,11 +308,13 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 	static const int s_aFlyPool[] = {S_PSEUDO, S_DUMMYGAP, S_PSEUDOV, S_FLY, S_FLYRUN, S_ALED, S_FLYGATES, S_FLYGATES, S_FLY, S_FLYRUN};
 	static const int s_aDuoPool[] = {S_DUOSPLIT, S_DUOSYNC, S_DUOGAP, S_DUOSPLIT, S_DUOSYNC, S_DUOGAP};
 	// how hard a section is (1 to 5), the course should get harder towards the end
-	static const int s_aHard[NUM_SECTIONS] = {1, 2, 2, 3, 2, 3, 3, 3, 2, 4, 2, 4, 2, 3, 5, 4, 4, 2, 4, 4, 4, 5, 3, 3, 4, 4, 4, 5, 4, 4, 2, 3, 3};
+	static const int s_aHard[NUM_SECTIONS] = {1, 2, 2, 3, 2, 3, 3, 3, 2, 4, 2, 4, 2, 3, 5, 4, 4, 2, 4, 4, 4, 5, 3, 3, 4, 4, 4, 5, 4, 4, 2, 3, 3, 3};
 	const auto IsFlyId = [](int Id) { return Id == S_PSEUDO || Id == S_DUMMYGAP || Id == S_PSEUDOV || Id == S_FLY || Id == S_FLYRUN || Id == S_ALED || Id == S_FLYGATES; };
 	const auto IsDuoId = [](int Id) { return Id == S_DUOSPLIT || Id == S_DUOSYNC || Id == S_DUOGAP; };
 	const int FlyChance = FlyLevel == 0 ? 0 : (FlyLevel == 1 ? 22 : 45);
 	const int DuoChance = DuoLevel == 0 ? 0 : (DuoLevel == 1 ? 20 : 40);
+	// the course is mostly cracks between sticks, through which one tee drags the other one
+	const bool Cracks = m_GeneratorCracks;
 
 	int TeleUsed = 0;
 	int DummyParts = 0;
@@ -937,6 +940,62 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 			UsedFreeze = true;
 			break;
 		}
+		case S_CRACKS:
+		{
+			// two players: a wall of thin sticks splits the hall into two lanes. The sticks lie or stand and only touch at their
+			// corners: no tee fits through such a crack, but the hook does. The partner walks below and is dragged along from
+			// above, one crack after another.
+			// rows of the wall: both lanes stay at least three tiles high, and the wall is never far above the
+			// floor of the partner, so the hook still reaches him
+			const int Bot = f - 3, Top = std::max(c + 3, f - 7);
+			const int End = x1 - 4;
+			if(Bot - Top < 2 || End - (x0 + 3) < 10)
+				break;
+			const int Floor = f;
+			int X = x0 + 3;
+			int Y = (Top + Bot) / 2;
+			for(int Bar = 0; X < End; Bar++)
+			{
+				const int Length = std::min(Rand(3, Diff == 0 ? 6 : 7), End - X);
+				Fill(X, Y, Length, 1, T_STICK);
+
+				// the partner lane: freeze on the floor, a post to get over and now and then a place to thaw
+				const bool Thaw = Bar % 3 == 2;
+				for(int xx = X; xx < X + Length; xx++)
+				{
+					if(Diff == 2 || (xx - x0) % (Diff == 0 ? 8 : 9) < (Diff == 0 ? 3 : 6))
+						FreezeAir(xx, Floor);
+				}
+				if(Thaw)
+					Put(X + Length / 2, Floor, T_UNFREEZE);
+				else if(Length >= 4 && Floor - Y >= 6)
+					Fill(X + Length / 2, Floor - 1, 1, 2, T_STICK);
+				X += Length;
+				if(X >= End)
+					break;
+
+				// the next stick starts at a corner: one row higher or lower, or behind a standing stick
+				bool Up = Rand(0, 1) != 0;
+				if(Y <= Top)
+					Up = false;
+				else if(Y >= Bot)
+					Up = true;
+				const int Room = Up ? Y - Top : Bot - Y;
+				if(Room >= 3 && X + 2 < End && Rand(0, 99) < 55)
+				{
+					const int Stand = Rand(2, std::min(Room - 1, 4));
+					Fill(X, Up ? Y - Stand : Y + 1, 1, Stand, T_STICK);
+					Y += Up ? -(Stand + 1) : Stand + 1;
+					X++;
+				}
+				else
+					Y += Up ? -1 : 1;
+			}
+			// somewhere to stand up again before the crack wall starts
+			Put(x0 + 2, Floor, T_UNFREEZE);
+			UsedFreeze = true;
+			break;
+		}
 		case S_DUOSYNC:
 		{
 			// two players: two narrow tunnels on top of each other, joined by hookthrough windows.
@@ -1234,6 +1293,8 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 			Pick = s_aFlyPool[Rand(0, (int)std::size(s_aFlyPool) - 1)];
 		else if(DuoChance > 0 && Rand(0, 99) < DuoChance)
 			Pick = s_aDuoPool[Rand(0, (int)std::size(s_aDuoPool) - 1)];
+		if(Cracks && Rand(0, 99) < 75)
+			Pick = S_CRACKS;
 		return Pick;
 	};
 	// Search: a run of the generator is not only random. After a few tries the plan of the best course so far is changed a
@@ -1295,6 +1356,8 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 			Len = Rand(30, 44);
 		else if(Id == S_DUOGAP)
 			Len = Rand(26, 34);
+		else if(Id == S_CRACKS)
+			Len = Rand(36, 56);
 		else if(Id == S_SNAKE)
 			Len = Rand(36, 54);
 		else if(Id == S_TOWERS || Id == S_HANGERS)
@@ -1579,9 +1642,9 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 					if(!Supported(Cur))
 						Unsupported++;
 				}
-				const float Weight = (Fly || Duo) ? 0.4f : 4.0f;
+				const float Weight = (Fly || Duo || Cracks) ? 0.4f : 4.0f;
 				Score = 1000.0f - Weight * (float)Unsupported + 0.4f * (float)std::min(PathLength, W * 2);
-				if(Unsupported > 12 && !Fly && !Duo)
+				if(Unsupported > 12 && !Fly && !Duo && !Cracks)
 					Score -= 400.0f;
 			}
 			else
@@ -1599,6 +1662,13 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 			Score += (float)std::min(DummyParts, 6) * 25.0f;
 		if(Duo)
 			Score += (float)std::min(DuoParts, 5) * 30.0f;
+		if(Cracks)
+		{
+			int CrackParts = 0;
+			for(const SGenPlanItem &Item : vPlan)
+				CrackParts += Item.m_Id == S_CRACKS ? 1 : 0;
+			Score += (float)std::min(CrackParts, 8) * 60.0f;
+		}
 		// quality of the plan: no repetition, many different neighbours, a rising difficulty, the wanted share of fly and duo
 		{
 			const int N = (int)vPlan.size();
@@ -1627,9 +1697,9 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 						}
 					}
 				}
-				const bool SnakeStyle = Diff == 0;
+				const bool SnakeStyle = Diff == 0 || Cracks; // the same part again and again is wanted
 				Score -= (SnakeStyle ? 6.0f : 35.0f) * (float)SameAdj;
-				Score -= 220.0f * std::max(0.0f, (float)MaxCount / (float)N - (SnakeStyle ? 0.7f : 0.28f));
+				Score -= 220.0f * std::max(0.0f, (float)MaxCount / (float)N - (Cracks ? 0.85f : (SnakeStyle ? 0.7f : 0.28f)));
 				Score += 5.0f * (float)Bigrams;
 				Score += (Diff == 0 ? 40.0f : 90.0f) * Ramp / (float)N;
 				const float FlyTarget = FlyLevel == 0 ? 0.08f : (FlyLevel == 1 ? 0.22f : 0.45f);

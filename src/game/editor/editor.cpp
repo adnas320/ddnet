@@ -4437,6 +4437,10 @@ void CEditor::RenderGeneratorOverlay()
 			Row.VSplitLeft(150.0f, &Button, &Row);
 			if(DoButton_Editor(&s_Part, "Part (replace a piece)", m_GeneratorPart, &Button, BUTTONFLAG_LEFT, "Only builds the selected piece: no start and finish, it joins the openings of the neighbours and copies the wall style around."))
 				m_GeneratorPart = !m_GeneratorPart;
+			static char s_Cracks;
+			Row.VSplitLeft(2.0f, nullptr, &Row);
+			if(DoButton_Editor(&s_Cracks, "Cracks (drag)", m_GeneratorCracks, &Row, BUTTONFLAG_LEFT, "Two players: walls of thin sticks which touch at their corners. Hook your partner through the cracks and drag them along."))
+				m_GeneratorCracks = !m_GeneratorCracks;
 		}
 
 		Panel.HSplitTop(20.0f, &Row, &Panel);
