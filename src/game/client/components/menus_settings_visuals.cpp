@@ -81,6 +81,12 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 			Value = Default;
 	};
 
+	// сверху эффекты, ниже остальные визуалы
+	RenderVisualsFx(Left, Middle, Right);
+	const float Below = std::max(Left.y, std::max(Middle.y, Right.y));
+	for(CUIRect *pColumn : {&Left, &Middle, &Right})
+		pColumn->y = Below;
+
 	// левая колонка
 	CUIRect Card = BeginCard(Left, "Новый год", 4);
 	DoToggle(Card, g_Config.m_ClVisualsWinterHat, "Шапка на вашей тишке");

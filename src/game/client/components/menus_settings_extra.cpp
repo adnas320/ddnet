@@ -22,6 +22,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 // Все тексты на этих страницах намеренно только на русском (без Localize).
@@ -440,67 +441,58 @@ void CMenus::RenderSettingsFonts(CUIRect MainView)
 
 // ---------------------------------------------------------------- Эффекты
 
-void CMenus::RenderSettingsFx(CUIRect MainView)
+// the cards of the effects at the top of the tab "Visuals", the columns are filled from the top
+void CMenus::RenderVisualsFx(CUIRect &Left, CUIRect &Middle, CUIRect &Right)
 {
 	CARD_HELPERS
-	CUIRect Left, Middle, Right, Rest;
 
-	// two sub pages and the button of the HUD editor
-	static int s_Page = 0;
-	static CButtonContainer s_aPageButtons[2], s_HudButton;
-	CUIRect TopRow, Tabs, HudButton, Tab;
-	MainView.HSplitTop(24.0f, &TopRow, &MainView);
-	MainView.HSplitTop(8.0f, nullptr, &MainView);
-	TopRow.VSplitRight(180.0f, &Tabs, &HudButton);
-	Tabs.VSplitRight(10.0f, &Tabs, nullptr);
-	static const char *const s_apPages[2] = {"Хук и оружие", "Вокруг тии"};
-	for(int i = 0; i < 2; i++)
-	{
-		Tabs.VSplitLeft(160.0f, &Tab, &Tabs);
-		if(DoButton_MenuTab(&s_aPageButtons[i], s_apPages[i], s_Page == i, &Tab, i == 0 ? IGraphics::CORNER_L : IGraphics::CORNER_R, nullptr, nullptr, nullptr, nullptr, 4.0f))
-			s_Page = i;
-	}
-	static bool s_HudOffline = false;
-	if(DoButton_Menu(&s_HudButton, "Modular HUD", 0, &HudButton))
-	{
-		s_HudOffline = !GameClient()->m_HudLayout.StartEditor();
-		if(!s_HudOffline)
-			SetActive(false);
-	}
-	if(s_HudOffline && Client()->State() == IClient::STATE_OFFLINE)
-	{
-		CUIRect Note;
-		MainView.HSplitTop(18.0f, &Note, &MainView);
-		Ui()->DoLabel(&Note, "Редактор HUD открывается на сервере или в демке.", 12.0f, TEXTALIGN_MR);
-	}
-
-	if(s_Page == 1)
-	{
-		MainView.VSplitMid(&Left, &Right, 10.0f);
-		static const char *const s_apExtras[10] = {"Аура", "Орбитальные шары", "Нимб", "Крылья", "Мерцающие звёзды", "Цветной шлейф", "Радужный круг под ногами", "Электрические искры", "Пиксели вверх", "Корона"};
-		static int s_aExtraButtons[10];
-		CUIRect Card = BeginCard(Left, "Визуалы вокруг тии", 10);
-		for(int i = 0; i < 10; i++)
+	static const char *const s_apExtras[20] = {
+		"Аура", "Орбитальные шары", "Нимб", "Крылья", "Мерцающие звёзды", "Цветной шлейф", "Радужный круг под ногами", "Электрические искры", "Пиксели вверх", "Корона",
+		"Кошачьи ушки", "Шарф на ветру", "Бабочки", "Пламя за спиной", "Парящие кристаллы", "Созвездие", "Волны", "Нотки", "Щит-шестиугольник", "Бантик"};
+	static int s_aExtraButtons[20];
+	const auto DoExtras = [&](CUIRect &Column, const char *pTitle, int First) {
+		CUIRect Card = BeginCard(Column, pTitle, 10);
+		for(int i = First; i < First + 10; i++)
 		{
-			CUIRect Button = NextRow(Card, i == 9);
+			CUIRect Button = NextRow(Card, i == First + 9);
 			if(DoButton_CheckBox(&s_aExtraButtons[i], s_apExtras[i], (g_Config.m_ClFxExtra >> i) & 1, &Button))
 				g_Config.m_ClFxExtra ^= 1 << i;
 		}
-		Card = BeginCard(Right, "Прозрачность своего тии", 1);
-		CUIRect Row = NextRow(Card, true);
-		Ui()->DoScrollbarOption(&g_Config.m_ClOwnTeeAlpha, &g_Config.m_ClOwnTeeAlpha, &Row, "Видимость", 1, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
-		return;
+	};
+	DoExtras(Left, "Эффекты в цветах скина", 10);
+	DoExtras(Middle, "Визуалы вокруг тии", 0);
+
+	CUIRect Card = BeginCard(Right, "Modular HUD", 2);
+	{
+		static CButtonContainer s_HudButton;
+		static bool s_HudOffline = false;
+		CUIRect Row = NextRow(Card);
+		if(DoButton_Menu(&s_HudButton, "Настроить HUD", 0, &Row))
+		{
+			s_HudOffline = !GameClient()->m_HudLayout.StartEditor();
+			if(!s_HudOffline)
+				SetActive(false);
+		}
+		DoText(Card, s_HudOffline && Client()->State() == IClient::STATE_OFFLINE ? "Откройте на сервере или в демке." : "Двигать, прозрачность, сброс.", true);
 	}
-
-	MainView.VSplitLeft((MainView.w - 20.0f) / 3.0f, &Left, &Rest);
-	Rest.VSplitLeft(10.0f, nullptr, &Rest);
-	Rest.VSplitLeft((MainView.w - 20.0f) / 3.0f, &Middle, &Right);
-	Right.VSplitLeft(10.0f, nullptr, &Right);
-	const float Now = (float)std::fmod(Client()->LocalTime(), 10000.0);
-
-	CUIRect Card = BeginCard(Left, "Хук", 2);
+	Card = BeginCard(Right, "Прозрачность своего тии", 1);
+	{
+		CUIRect Row = NextRow(Card, true);
+		Ui()->DoScrollbarOption(&g_Config.m_ClOwnTeeAlpha, &g_Config.m_ClOwnTeeAlpha, &Row, "Видимость", 0, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
+	}
+	Card = BeginCard(Right, "Хук", 2);
 	DoToggle(Card, g_Config.m_ClFxHookRgb, "RGB-хук (радужная спираль)");
 	DoToggle(Card, g_Config.m_ClFxHookPulse, "Импульсы и вспышка захвата", true);
+
+	// the next row of cards starts below the longest column
+	const float Below = std::max(Left.y, std::max(Middle.y, Right.y));
+	for(CUIRect *pColumn : {&Left, &Middle, &Right})
+	{
+		pColumn->h -= Below - pColumn->y;
+		pColumn->y = Below;
+	}
+
+	const float Now = (float)std::fmod(Client()->LocalTime(), 10000.0);
 
 	// one card for the hammer combo and one for the laser, both look the same: switch, power, color, style, preview
 	const auto DoEffectCard = [&](CUIRect &Column, const char *pTitle, int &Enabled, int &Power, unsigned int &Color, unsigned int DefaultColor, int &Style, const char *const *apStyles, bool IsLaser) {
@@ -589,11 +581,20 @@ namespace
 		const char *m_pName;
 		const char *m_pBase;
 		const char *m_pFallback; // tried when a skin is not found at the base url
+		const char *m_apListings[2]; // directory listings of the site which name all its skins
 	};
 	constexpr int NUM_SKIN_SOURCES = 2;
 	const SSkinSource SKIN_SOURCES[NUM_SKIN_SOURCES] = {
-		{"DDSkins", "https://skins.ddstats.tw/", nullptr},
-		{"DDNet", "https://skins.ddnet.org/skin/", "https://skins.ddnet.org/skin/community/"}};
+		{"DDSkins", "https://skins.ddstats.tw/", "https://ddstats.tw/skins/original/", {"https://ddstats.tw/skins/original/", nullptr}},
+		{"DDNet", "https://skins.ddnet.org/skin/", "https://skins.ddnet.org/skin/community/", {"https://skins.ddnet.org/skin/", "https://skins.ddnet.org/skin/community/"}}};
+
+	enum class ESkinList
+	{
+		NONE,
+		LOADING,
+		SITE,
+		BUILTIN,
+	};
 
 	struct SSkinBrowser
 	{
@@ -607,6 +608,13 @@ namespace
 		int m_Done = 0;
 		int m_Failed = 0;
 		int m_Source = 0;
+
+		// names of all skins of each source
+		std::vector<std::string> m_avSiteNames[NUM_SKIN_SOURCES];
+		std::shared_ptr<IHttpRequest> m_aapListings[NUM_SKIN_SOURCES][2];
+		ESkinList m_aList[NUM_SKIN_SOURCES] = {ESkinList::NONE, ESkinList::NONE};
+		// changes whenever m_vNames is replaced, all indices are invalid then
+		int m_Generation = 0;
 	};
 	SSkinBrowser gs_SkinBrowser;
 
@@ -629,7 +637,170 @@ namespace
 		str_format(pBuf, Size, "skins/%s.png", gs_SkinBrowser.m_vNames[Index].c_str());
 	}
 
+	int HexValue(char c)
+	{
+		if(c >= '0' && c <= '9')
+			return c - '0';
+		if(c >= 'a' && c <= 'f')
+			return c - 'a' + 10;
+		if(c >= 'A' && c <= 'F')
+			return c - 'A' + 10;
+		return -1;
+	}
+
+	// adds the names of all png files linked by a directory listing
+	void ParseSkinListing(const std::string &Html, std::vector<std::string> &vNames)
+	{
+		size_t Pos = 0;
+		while((Pos = Html.find("href=\"", Pos)) != std::string::npos)
+		{
+			Pos += 6;
+			const size_t End = Html.find('"', Pos);
+			if(End == std::string::npos)
+				break;
+			size_t Start = Html.rfind('/', End);
+			Start = Start == std::string::npos || Start < Pos ? Pos : Start + 1;
+			const size_t Length = End - Start;
+			const size_t Begin = Start;
+			Pos = End;
+			if(Length <= 4 || Html.compare(End - 4, 4, ".png") != 0)
+				continue;
+			std::string Name;
+			for(size_t i = Begin; i < End - 4; i++)
+			{
+				if(Html[i] == '%' && i + 2 < End - 4 && HexValue(Html[i + 1]) >= 0 && HexValue(Html[i + 2]) >= 0)
+				{
+					Name += (char)(HexValue(Html[i + 1]) * 16 + HexValue(Html[i + 2]));
+					i += 2;
+				}
+				else if(Html.compare(i, 5, "&amp;") == 0)
+				{
+					Name += '&';
+					i += 4;
+				}
+				else
+					Name += Html[i];
+			}
+			// names which the game cannot use as a skin name are left out
+			if(CSkin::IsValidName(Name.c_str()) && str_utf8_check(Name.c_str()))
+				vNames.push_back(std::move(Name));
+		}
+	}
+
+	int CollectSkinFile(const char *pName, int IsDir, int StorageType, void *pUser)
+	{
+		if(!IsDir && str_endswith(pName, ".png"))
+			static_cast<std::unordered_set<std::string> *>(pUser)->emplace(pName, str_length(pName) - 4);
+		return 0;
+	}
+
+	// replaces the shown names, everything that refers to an index is dropped
+	void SetSkinNames(IStorage *pStorage, std::vector<std::string> &&vNames)
+	{
+		SSkinBrowser &Browser = gs_SkinBrowser;
+		for(auto &pRequest : Browser.m_vActive)
+			pRequest->Abort();
+		Browser.m_vActive.clear();
+		Browser.m_vActiveIndex.clear();
+		Browser.m_vActiveFallback.clear();
+		Browser.m_vQueue.clear();
+		Browser.m_QueuePos = 0;
+		Browser.m_Done = Browser.m_Failed = 0;
+		Browser.m_vNames = std::move(vNames);
+		std::unordered_set<std::string> Files;
+		pStorage->ListDirectory(IStorage::TYPE_ALL, "skins", CollectSkinFile, &Files);
+		Browser.m_vHave.assign(Browser.m_vNames.size(), 0);
+		for(size_t i = 0; i < Browser.m_vNames.size(); i++)
+			Browser.m_vHave[i] = Files.count(Browser.m_vNames[i]) != 0;
+		Browser.m_Generation++;
+	}
+
+	// the list which is shipped with the client, used until the site answers
+	std::vector<std::string> BuiltinSkinNames(IStorage *pStorage)
+	{
+		std::vector<std::string> vNames;
+		void *pData;
+		unsigned Size;
+		if(!pStorage->ReadFile("skin_names.txt", IStorage::TYPE_ALL, &pData, &Size))
+			return vNames;
+		const std::string All((const char *)pData, Size);
+		free(pData);
+		size_t Pos = 0;
+		while(Pos < All.size())
+		{
+			size_t End = All.find('\n', Pos);
+			if(End == std::string::npos)
+				End = All.size();
+			std::string Line = All.substr(Pos, End - Pos);
+			while(!Line.empty() && (Line.back() == '\r' || Line.back() == ' '))
+				Line.pop_back();
+			if(!Line.empty() && CSkin::IsValidName(Line.c_str()))
+				vNames.push_back(Line);
+			Pos = End + 1;
+		}
+		return vNames;
+	}
+
 } // namespace
+
+// asks the site of the current source for its skins and takes over the answer
+void CMenus::UpdateSkinBrowserList()
+{
+	SSkinBrowser &Browser = gs_SkinBrowser;
+	const int Source = Browser.m_Source;
+	if(Browser.m_aList[Source] == ESkinList::NONE)
+	{
+		Browser.m_aList[Source] = ESkinList::LOADING;
+		for(int i = 0; i < 2; i++)
+		{
+			const char *pUrl = SKIN_SOURCES[Source].m_apListings[i];
+			if(pUrl == nullptr)
+				continue;
+			std::shared_ptr<IHttpRequest> pRequest = HttpGet(pUrl);
+			pRequest->MaxResponseSize(16 * 1024 * 1024);
+			pRequest->LogProgress(HTTPLOG::NONE);
+			Browser.m_aapListings[Source][i] = pRequest;
+			Http()->Run(pRequest);
+		}
+	}
+	if(Browser.m_aList[Source] != ESkinList::LOADING)
+		return;
+	for(const auto &pRequest : Browser.m_aapListings[Source])
+	{
+		if(pRequest && (pRequest->State() == EHttpState::RUNNING || pRequest->State() == EHttpState::QUEUED))
+			return;
+	}
+	std::vector<std::string> vNames;
+	bool Complete = true;
+	for(auto &pRequest : Browser.m_aapListings[Source])
+	{
+		if(!pRequest)
+			continue;
+		if(pRequest->State() == EHttpState::DONE)
+		{
+			unsigned char *pResult;
+			size_t ResultSize;
+			pRequest->Result(&pResult, &ResultSize);
+			ParseSkinListing(std::string((const char *)pResult, ResultSize), vNames);
+		}
+		else
+			Complete = false;
+		pRequest = nullptr;
+	}
+	if(!Complete || vNames.empty())
+	{
+		Browser.m_aList[Source] = ESkinList::BUILTIN;
+		return;
+	}
+	std::sort(vNames.begin(), vNames.end(), [](const std::string &a, const std::string &b) {
+		const int Result = str_comp_nocase(a.c_str(), b.c_str());
+		return Result != 0 ? Result < 0 : a < b;
+	});
+	vNames.erase(std::unique(vNames.begin(), vNames.end()), vNames.end());
+	Browser.m_avSiteNames[Source] = std::move(vNames);
+	Browser.m_aList[Source] = ESkinList::SITE;
+	SetSkinNames(Storage(), std::vector<std::string>(Browser.m_avSiteNames[Source]));
+}
 
 void CMenus::UpdateSkinBrowserDownloads()
 {
@@ -694,7 +865,6 @@ void CMenus::RenderSkinBrowser(CUIRect MainView)
 	int &s_Done = gs_SkinBrowser.m_Done;
 	int &s_Failed = gs_SkinBrowser.m_Failed;
 	int &s_Source = gs_SkinBrowser.m_Source;
-	static std::vector<CButtonContainer> s_vButtons;
 	static std::vector<int> s_vShown;
 	static std::string s_LastFilter = "\x01";
 	static CLineInputBuffered<32> s_Filter;
@@ -714,35 +884,19 @@ void CMenus::RenderSkinBrowser(CUIRect MainView)
 	if(!s_Loaded)
 	{
 		s_Loaded = true;
-		void *pData;
-		unsigned Size;
-		if(Storage()->ReadFile("skin_names.txt", IStorage::TYPE_ALL, &pData, &Size))
-		{
-			const std::string All((const char *)pData, Size);
-			free(pData);
-			size_t Pos = 0;
-			while(Pos < All.size())
-			{
-				size_t End = All.find('\n', Pos);
-				if(End == std::string::npos)
-					End = All.size();
-				std::string Line = All.substr(Pos, End - Pos);
-				while(!Line.empty() && (Line.back() == '\r' || Line.back() == ' '))
-					Line.pop_back();
-				if(!Line.empty() && CSkin::IsValidName(Line.c_str()))
-					s_vNames.push_back(Line);
-				Pos = End + 1;
-			}
-		}
-		s_vHave.assign(s_vNames.size(), 0);
-		s_vButtons = std::vector<CButtonContainer>(s_vNames.size());
 		Storage()->CreateFolder("skins", IStorage::TYPE_SAVE);
-		for(size_t i = 0; i < s_vNames.size(); i++)
-		{
-			char aPath[128];
-			SkinPath((int)i, aPath, sizeof(aPath));
-			s_vHave[i] = Storage()->FileExists(aPath, IStorage::TYPE_ALL);
-		}
+		SetSkinNames(Storage(), BuiltinSkinNames(Storage()));
+	}
+	UpdateSkinBrowserList();
+
+	static int s_Generation = 0;
+	if(s_Generation != gs_SkinBrowser.m_Generation)
+	{
+		s_Generation = gs_SkinBrowser.m_Generation;
+		for(auto &[_, Preview] : s_Previews)
+			ClearPreview(Preview);
+		s_Previews.clear();
+		s_LastFilter = "\x01";
 	}
 
 	int NumPreviewRequests = 0;
@@ -759,24 +913,32 @@ void CMenus::RenderSkinBrowser(CUIRect MainView)
 	{
 		Row.VSplitLeft(ButtonWidth, &Button, &Row);
 		const int Corners = i == 0 ? IGraphics::CORNER_L : IGraphics::CORNER_R;
-		if(DoButton_MenuTab(&s_aSourceButtons[i], SKIN_SOURCES[i].m_pName, s_Source == i, &Button, Corners, nullptr, nullptr, nullptr, nullptr, 4.0f) && s_Source != i)
+		if(DoButton_MenuTab(&s_aSourceButtons[i], SKIN_SOURCES[i].m_pName, s_Source == i, &Button, Corners, nullptr, nullptr, nullptr, nullptr, 4.0f))
 		{
-			s_Source = i;
-			for(auto &[_, Preview] : s_Previews)
-				ClearPreview(Preview);
-			s_Previews.clear();
-			NumPreviewRequests = 0;
+			// clicking the open tab asks a site which did not answer once more
+			if(gs_SkinBrowser.m_aList[i] == ESkinList::BUILTIN)
+				gs_SkinBrowser.m_aList[i] = ESkinList::NONE;
+			if(s_Source != i)
+			{
+				s_Source = i;
+				SetSkinNames(Storage(), gs_SkinBrowser.m_aList[i] == ESkinList::SITE ? std::vector<std::string>(gs_SkinBrowser.m_avSiteNames[i]) : BuiltinSkinNames(Storage()));
+			}
 		}
 	}
 	MainView.HSplitTop(6.0f, nullptr, &MainView);
+
+	if(s_Generation != gs_SkinBrowser.m_Generation)
+		return;
 
 	// search and status
 	CUIRect Search, Edit, Status;
 	MainView.HSplitTop(22.0f, &Search, &MainView);
 	Search.VSplitLeft(260.0f, &Edit, &Status);
 	Ui()->DoEditBox(&s_Filter, &Edit, 13.0f);
-	char aStatus[160];
-	str_format(aStatus, sizeof(aStatus), "  Всего %d, скачано %d, ошибок %d, в очереди %d   %s", (int)s_vNames.size(), s_Done, s_Failed, (int)(s_vQueue.size() - s_QueuePos + s_vActive.size()), s_HoveredName.c_str());
+	const ESkinList List = gs_SkinBrowser.m_aList[s_Source];
+	const char *pList = List == ESkinList::SITE ? "список с сайта" : List == ESkinList::BUILTIN ? "сайт не ответил, встроенный список" : "загружаю список...";
+	char aStatus[256];
+	str_format(aStatus, sizeof(aStatus), "  %s: %d, скачано %d, ошибок %d, в очереди %d   %s", pList, (int)s_vNames.size(), s_Done, s_Failed, (int)(s_vQueue.size() - s_QueuePos + s_vActive.size()), s_HoveredName.c_str());
 	Ui()->DoLabel(&Status, aStatus, 12.0f, TEXTALIGN_ML);
 	MainView.HSplitTop(6.0f, nullptr, &MainView);
 

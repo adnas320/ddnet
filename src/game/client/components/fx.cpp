@@ -67,7 +67,184 @@ void DrawRing(IGraphics *pG, vec2 C, float R, float Thick, float A0, float A1, C
 	}
 }
 
+void DrawTriangle(IGraphics *pG, vec2 A, vec2 B, vec2 C, ColorRGBA Col)
+{
+	pG->SetColor(Col.r, Col.g, Col.b, Col.a);
+	const IGraphics::CFreeformItem Item(A.x, A.y, B.x, B.y, C.x, C.y, C.x, C.y);
+	pG->QuadsDrawFreeform(&Item, 1);
+}
+
+// brightens very dark skin colors, so the effect can still be seen
+ColorRGBA Visible(ColorRGBA Col)
+{
+	const float Brightest = std::max(Col.r, std::max(Col.g, Col.b));
+	if(Brightest < 0.35f)
+	{
+		const float Add = 0.35f - Brightest;
+		Col.r += Add;
+		Col.g += Add;
+		Col.b += Add;
+	}
+	return Col;
+}
+
+ColorRGBA Lighter(ColorRGBA Col, float Amount)
+{
+	return ColorRGBA(Col.r + (1.0f - Col.r) * Amount, Col.g + (1.0f - Col.g) * Amount, Col.b + (1.0f - Col.b) * Amount, Col.a);
+}
+
 } // namespace
+
+// bits 10 to 19 of cl_fx_extra, in the order of the settings page
+void CFx::RenderSkinExtras(vec2 P, float Now)
+{
+	IGraphics *pG = Graphics();
+	const auto &Snap = GameClient()->m_Snap;
+	const CTeeRenderInfo &Info = GameClient()->m_aClients[Snap.m_LocalClientId].m_RenderInfo;
+	const ColorRGBA Main = Visible(Info.m_CustomColoredSkin ? Info.m_ColorBody : Info.m_BloodColor);
+	const ColorRGBA Second = Info.m_CustomColoredSkin ? Visible(Info.m_ColorFeet) : Lighter(Main, 0.45f);
+	const auto With = [](ColorRGBA Col, float Alpha) { return ColorRGBA(Col.r, Col.g, Col.b, Alpha); };
+	const auto Enabled = [](int Index) { return (g_Config.m_ClFxExtra & (1 << (10 + Index))) != 0; };
+	pG->TextureClear();
+	pG->QuadsBegin();
+
+	// 0: cat ears
+	if(Enabled(0))
+	{
+		for(int Side = -1; Side <= 1; Side += 2)
+		{
+			const float Twitch = Frac(Now * 0.31f + Side * 0.13f) < 0.04f ? 3.0f : 0.0f;
+			const vec2 Tip = P + vec2(Side * (30.0f + Twitch), -49.0f + Twitch);
+			DrawTriangle(pG, Tip, P + vec2(Side * 31.0f, -12.0f), P + vec2(Side * 4.0f, -30.0f), With(Main, 1.0f));
+			DrawTriangle(pG, mix(Tip, P, 0.14f), P + vec2(Side * 26.0f, -20.0f), P + vec2(Side * 12.0f, -29.0f), With(Lighter(Second, 0.3f), 1.0f));
+		}
+	}
+	// 1: scarf which flies against the movement
+	if(Enabled(1))
+	{
+		const float VelX = Snap.m_pLocalCharacter->m_VelX / 256.0f;
+		if(std::fabs(VelX) > 1.0f)
+			m_ScarfTarget = VelX > 0.0f ? -1.0f : 1.0f;
+		m_ScarfSide += (m_ScarfTarget - m_ScarfSide) * std::min(1.0f, Client()->RenderFrameTime() * 8.0f);
+		const float Strength = 0.35f + std::min(1.0f, std::fabs(VelX) / 10.0f) * 0.65f;
+		vec2 Prev = P + vec2(0.0f, 14.0f);
+		for(int i = 1; i <= 8; i++)
+		{
+			const float T = i / 8.0f;
+			const vec2 Next = P + vec2(m_ScarfSide * (20.0f + 56.0f * T * Strength), 14.0f + 26.0f * T * (1.0f - Strength) + std::sin(Now * 9.0f - i * 0.8f) * 5.0f * T);
+			DrawLine(pG, Prev, Next, 15.0f - 7.0f * T, With(i % 2 ? Main : Second, 0.95f));
+			Prev = Next;
+		}
+	}
+	// 2: two butterflies
+	if(Enabled(2))
+	{
+		for(int i = 0; i < 2; i++)
+		{
+			const float A = Now * (0.9f + 0.25f * i) * (i ? -1.0f : 1.0f) + i * 2.4f;
+			const vec2 C = P + vec2(std::cos(A) * 62.0f, std::sin(A * 1.7f) * 34.0f - 8.0f);
+			const float Open = 0.25f + 0.75f * std::fabs(std::sin(Now * 11.0f + i));
+			const ColorRGBA Wing = With(i ? Second : Main, 0.95f);
+			for(int Side = -1; Side <= 1; Side += 2)
+			{
+				DrawTriangle(pG, C, C + vec2(Side * 14.0f * Open, -12.0f), C + vec2(Side * 13.0f * Open, 1.0f), Wing);
+				DrawTriangle(pG, C, C + vec2(Side * 9.0f * Open, 2.0f), C + vec2(Side * 7.0f * Open, 11.0f), With(Lighter(Wing, 0.35f), 0.9f));
+			}
+			DrawLine(pG, C + vec2(0.0f, -6.0f), C + vec2(0.0f, 8.0f), 2.5f, ColorRGBA(0.15f, 0.12f, 0.12f, 1.0f));
+		}
+	}
+	// 3: flames behind the back
+	if(Enabled(3))
+	{
+		for(int i = 0; i < 9; i++)
+		{
+			const float A = -pi + i * pi / 8.0f;
+			const vec2 Dir = direction(A), Side(-Dir.y, Dir.x);
+			const float Length = 45.0f + 14.0f * std::fabs(std::sin(Now * 7.0f + i * 2.3f));
+			const vec2 Root = P + Dir * 26.0f;
+			const vec2 Tip = P + Dir * Length + vec2(std::sin(Now * 5.0f + i) * 4.0f, -8.0f);
+			DrawTriangle(pG, Root - Side * 9.0f, Root + Side * 9.0f, Tip, With(Main, 0.6f));
+			DrawTriangle(pG, Root - Side * 4.0f, Root + Side * 4.0f, mix(Root, Tip, 0.65f), With(Lighter(Second, 0.4f), 0.85f));
+		}
+	}
+	// 4: crystals which float around
+	if(Enabled(4))
+	{
+		for(int i = 0; i < 6; i++)
+		{
+			const float A = Now * 0.8f + i * pi / 3.0f;
+			const vec2 C = P + vec2(std::cos(A) * 58.0f, std::sin(A) * 22.0f + std::sin(Now * 2.0f + i * 1.3f) * 8.0f);
+			const float Size = 8.0f + 2.0f * std::sin(A);
+			const ColorRGBA Col = With(i % 2 ? Main : Second, 0.9f);
+			DrawTriangle(pG, C + vec2(0.0f, -Size), C + vec2(Size * 0.55f, 0.0f), C + vec2(-Size * 0.55f, 0.0f), Lighter(Col, 0.35f));
+			DrawTriangle(pG, C + vec2(0.0f, Size), C + vec2(Size * 0.55f, 0.0f), C + vec2(-Size * 0.55f, 0.0f), Col);
+		}
+	}
+	// 5: constellation
+	if(Enabled(5))
+	{
+		vec2 aStar[8];
+		for(int i = 0; i < 8; i++)
+		{
+			const float A = i * pi / 4.0f + Now * 0.25f;
+			const float Radius = 52.0f + 18.0f * Hash(i, 11) + std::sin(Now * 1.5f + i) * 4.0f;
+			aStar[i] = P + direction(A) * Radius;
+		}
+		for(int i = 0; i < 8; i++)
+		{
+			DrawLine(pG, aStar[i], aStar[(i + 1) % 8], 1.2f, With(Main, 0.45f));
+			DrawDisc(pG, aStar[i], 2.5f + 1.5f * std::fabs(std::sin(Now * 2.0f + i * 1.7f)), With(Lighter(Second, 0.6f), 0.95f));
+		}
+	}
+	// 6: waves running outwards
+	if(Enabled(6))
+	{
+		for(int i = 0; i < 3; i++)
+		{
+			const float Phase = Frac(Now * 0.6f + i / 3.0f);
+			DrawRing(pG, P, 32.0f + 42.0f * Phase, 2.5f * (1.0f - Phase) + 0.5f, 0.0f, 2.0f * pi, With(i % 2 ? Second : Main, 0.75f * (1.0f - Phase)));
+		}
+	}
+	// 7: notes which rise
+	if(Enabled(7))
+	{
+		for(int i = 0; i < 5; i++)
+		{
+			const float Phase = Frac(Now * 0.4f + i / 5.0f);
+			const vec2 C = P + vec2((i % 2 ? 1.0f : -1.0f) * (34.0f + 14.0f * Hash(i, 12)) + std::sin(Phase * 8.0f + i) * 7.0f, 14.0f - 76.0f * Phase);
+			const ColorRGBA Col = With(Lighter(i % 2 ? Second : Main, 0.2f), std::sin(Phase * pi));
+			DrawDisc(pG, C, 5.0f, Col);
+			DrawLine(pG, C + vec2(4.0f, 0.0f), C + vec2(4.0f, -17.0f), 2.2f, Col);
+			DrawLine(pG, C + vec2(4.0f, -17.0f), C + vec2(11.0f, -11.0f), 3.0f, Col);
+		}
+	}
+	// 8: rotating hexagon shield
+	if(Enabled(8))
+	{
+		for(int i = 0; i < 6; i++)
+		{
+			const vec2 A = P + direction(Now * 0.7f + i * pi / 3.0f) * 50.0f;
+			const vec2 B = P + direction(Now * 0.7f + (i + 1) * pi / 3.0f) * 50.0f;
+			const float Glint = 0.35f + 0.5f * std::max(0.0f, std::sin(Now * 3.0f - i * 1.05f));
+			DrawTriangle(pG, P, A, B, With(Main, 0.07f));
+			DrawLine(pG, A, B, 3.0f, With(Second, Glint));
+			DrawDisc(pG, A, 3.0f, With(Lighter(Main, 0.5f), 0.9f));
+		}
+	}
+	// 9: bow on the head
+	if(Enabled(9))
+	{
+		const vec2 C = P + vec2(8.0f, -35.0f + std::sin(Now * 2.0f));
+		for(int Side = -1; Side <= 1; Side += 2)
+		{
+			DrawTriangle(pG, C, C + vec2(Side * 22.0f, -13.0f), C + vec2(Side * 23.0f, 9.0f), With(Main, 1.0f));
+			DrawTriangle(pG, C, C + vec2(Side * 16.0f, -6.0f), C + vec2(Side * 16.0f, 3.0f), With(Lighter(Main, 0.3f), 1.0f));
+		}
+		DrawDisc(pG, C, 6.0f, With(Second, 1.0f));
+	}
+
+	pG->QuadsEnd();
+}
 
 void CFx::OnReset()
 {
@@ -430,7 +607,10 @@ void CFx::RenderEffects()
 	const vec2 P = HaveTee ? GameClient()->m_aClients[Snap.m_LocalClientId].m_RenderPos : vec2(0.0f, 0.0f);
 
 	if(g_Config.m_ClFxExtra && HaveTee)
+	{
 		RenderExtras(P, Now);
+		RenderSkinExtras(P, Now);
+	}
 	if(!HaveTee || !(g_Config.m_ClFxExtra & (1 << 5)))
 		m_TrailSize = 0;
 

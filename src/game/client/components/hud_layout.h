@@ -72,11 +72,16 @@ private:
 	char m_aLoaded[640] = "";
 	bool m_Editing = false;
 	int m_Dragged = -1;
+	int m_Selected = -1; // the element the reset button works on
+	SElement m_aBackup[NUM_ELEMENTS]; // as it was when the editor was opened
 	vec2 m_Cursor = vec2(0.0f, 0.0f);
 
 	void Load();
 	void Save();
+	void Close();
 	bool Online() const;
+	// false for parts which are switched off, the editor does not show them
+	bool IsUsed(int Element) const;
 	int ElementAt(vec2 Point);
 	static void ConHudEditor(IConsole::IResult *pResult, void *pUserData);
 };

@@ -8,7 +8,7 @@
 
 #include <vector>
 
-// Hook effects, hammer combo and laser effects (tab "Effects") and three atmosphere effects (embers, hearts, storm).
+// Hook effects, hammer combo and laser effects (tab "Visuals") and three atmosphere effects (embers, hearts, storm).
 class CFx : public CComponent
 {
 	struct CCombo
@@ -44,7 +44,13 @@ class CFx : public CComponent
 	int m_TrailSize = 0;
 	float m_TrailTime = 0.0f;
 
+	// the scarf flies against the movement, -1 to the left and 1 to the right
+	float m_ScarfSide = -1.0f;
+	float m_ScarfTarget = -1.0f;
+
 	void RenderExtras(vec2 P, float Now);
+	// ten more effects which take their colors from the own skin
+	void RenderSkinExtras(vec2 P, float Now);
 
 public:
 	int Sizeof() const override { return sizeof(*this); }

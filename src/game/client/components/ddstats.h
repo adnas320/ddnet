@@ -33,6 +33,26 @@ public:
 		int64_t m_Rank = -1;
 	};
 
+	static constexpr int MAX_TOP_MAPS = 10;
+	static constexpr int MAX_MONTHS = 12;
+	static constexpr int MAX_RECENT = 6;
+	struct SMapTime
+	{
+		char m_aName[64] = "";
+		int64_t m_Seconds = 0;
+	};
+	struct SMonth
+	{
+		char m_aMonth[8] = ""; // YYYY-MM
+		float m_Hours = 0.0f;
+	};
+	struct SRecent
+	{
+		char m_aDate[11] = ""; // YYYY-MM-DD
+		char m_aMap[64] = "";
+		int64_t m_Seconds = 0;
+	};
+
 	// Fixed size, so showing it never allocates.
 	struct SPlayer
 	{
@@ -54,6 +74,15 @@ public:
 		char m_aFavoriteCategory[64] = "";
 		char m_aFavoriteServer[16] = "";
 		char m_aPlayingSince[32] = "";
+		// the most played maps, the longest first
+		SMapTime m_aTopMaps[MAX_TOP_MAPS];
+		int m_NumTopMaps = 0;
+		// the last months with playtime, the oldest first
+		SMonth m_aMonths[MAX_MONTHS];
+		int m_NumMonths = 0;
+		// the latest days, the newest first (ddstats only)
+		SRecent m_aRecent[MAX_RECENT];
+		int m_NumRecent = 0;
 	};
 
 private:

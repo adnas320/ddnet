@@ -46,6 +46,23 @@ namespace
 		}
 	}
 
+	enum EButton
+	{
+		BUTTON_RESET_SELECTED = 0,
+		BUTTON_UNDO,
+		BUTTON_RESET_ALL,
+		BUTTON_DONE,
+		NUM_BUTTONS,
+	};
+	const char *const BUTTON_NAMES[NUM_BUTTONS] = {"Сбросить выбранный", "Вернуть как было", "Сбросить всё", "Готово"};
+
+	CUIRect ButtonRect(int Button, float Width)
+	{
+		const float ButtonWidth = 76.0f, Gap = 4.0f;
+		const float Left = Width / 2.0f - ((int)NUM_BUTTONS * ButtonWidth + ((int)NUM_BUTTONS - 1) * Gap) / 2.0f;
+		return {Left + (float)Button * (ButtonWidth + Gap), 132.0f, ButtonWidth, 14.0f};
+	}
+
 } // namespace
 
 CHudLayout::CScope::CScope(CHudLayout &Layout, EElement Element) :
@@ -78,6 +95,42 @@ void CHudLayout::OnReset()
 {
 	m_Editing = false;
 	m_Dragged = -1;
+	m_Selected = -1;
+}
+
+void CHudLayout::Close()
+{
+	m_Editing = false;
+	m_Dragged = -1;
+	m_Selected = -1;
+	Save();
+}
+
+bool CHudLayout::IsUsed(int Element) const
+{
+	const CNetObj_GameInfo *pGameInfo = GameClient()->m_Snap.m_pGameInfoObj;
+	const bool Hud = g_Config.m_ClShowhud != 0;
+	switch(Element)
+	{
+	case HEALTH: return Hud && g_Config.m_ClShowhudHealthAmmo;
+	case PLAYER_STATE: return Hud && g_Config.m_ClShowhudDDRace && GameClient()->m_GameInfo.m_HudDDRace;
+	case TIMER: return Hud && g_Config.m_ClShowhudTimer;
+	case SCORE: return Hud && g_Config.m_ClShowhudScore;
+	case RECORD: return Hud && g_Config.m_ClShowRecord;
+	case RACE_TIME: return Hud && g_Config.m_ClShowhudDDRace;
+	case FPS: return Hud && (g_Config.m_ClShowfps || g_Config.m_ClShowpred);
+	case LOCAL_TIME: return Hud && g_Config.m_ClShowLocalTimeAlways;
+	case MOVEMENT: return Hud && (g_Config.m_ClShowhudPlayerPosition || g_Config.m_ClShowhudPlayerSpeed || g_Config.m_ClShowhudPlayerAngle);
+	case SPECTATOR_COUNT: return Hud && g_Config.m_ClShowhudSpectatorCount;
+	case SPECTATOR_INFO: return Hud && g_Config.m_ClShowhudSpectator;
+	case DUMMY_ACTIONS: return Hud && g_Config.m_ClShowhudDummyActions && Client()->DummyConnected();
+	case WARMUP: return Hud && pGameInfo && pGameInfo->m_WarmupTimer > 0 && (pGameInfo->m_GameStateFlags & GAMESTATEFLAG_RACETIME) == 0;
+	case VOTE: return Hud;
+	case KILLFEED: return g_Config.m_ClShowKillMessages || g_Config.m_ClShowFinishMessages;
+	case CHAT: return g_Config.m_ClShowChat != 0;
+	case BROADCAST: return g_Config.m_ClShowBroadcasts != 0;
+	default: return false;
+	}
 }
 
 bool CHudLayout::Online() const
@@ -91,6 +144,9 @@ bool CHudLayout::StartEditor()
 		return false;
 	m_Editing = true;
 	m_Dragged = -1;
+	m_Selected = -1;
+	Load();
+	std::copy(std::begin(m_aElements), std::end(m_aElements), std::begin(m_aBackup));
 	m_Cursor = vec2(150.0f * Graphics()->ScreenAspect(), 150.0f);
 	return true;
 }
@@ -151,6 +207,8 @@ int CHudLayout::ElementAt(vec2 Point)
 	float BestArea = 0.0f;
 	for(int i = 0; i < NUM_ELEMENTS; i++)
 	{
+		if(!IsUsed(i))
+			continue;
 		CUIRect Rect = DefaultRect(i, Width);
 		Rect.x += m_aElements[i].m_Offset.x;
 		Rect.y += m_aElements[i].m_Offset.y;
@@ -203,13 +261,33 @@ bool CHudLayout::OnInput(const IInput::CEvent &Event)
 	}
 
 	Load();
+	const float Width = 300.0f * Graphics()->ScreenAspect();
+	// the buttons lie above the elements
+	if(Event.m_Key == KEY_MOUSE_1 && m_Dragged < 0)
+	{
+		for(int Button = 0; Button < NUM_BUTTONS; Button++)
+		{
+			if(!ButtonRect(Button, Width).Inside(m_Cursor))
+				continue;
+			if(Button == BUTTON_RESET_SELECTED && m_Selected >= 0)
+				m_aElements[m_Selected] = SElement();
+			else if(Button == BUTTON_UNDO)
+				std::copy(std::begin(m_aBackup), std::end(m_aBackup), std::begin(m_aElements));
+			else if(Button == BUTTON_RESET_ALL)
+				std::fill(std::begin(m_aElements), std::end(m_aElements), SElement());
+			else if(Button == BUTTON_DONE)
+			{
+				Close();
+				return true;
+			}
+			Save();
+			return true;
+		}
+	}
+
 	const int Hovered = m_Dragged >= 0 ? m_Dragged : ElementAt(m_Cursor);
 	if(Event.m_Key == KEY_ESCAPE)
-	{
-		m_Editing = false;
-		m_Dragged = -1;
-		Save();
-	}
+		Close();
 	else if(Event.m_Key == KEY_BACKSPACE || Event.m_Key == KEY_DELETE)
 	{
 		std::fill(std::begin(m_aElements), std::end(m_aElements), SElement());
@@ -219,6 +297,7 @@ bool CHudLayout::OnInput(const IInput::CEvent &Event)
 	else if(Hovered >= 0)
 	{
 		SElement &Element = m_aElements[Hovered];
+		m_Selected = Hovered;
 		if(Event.m_Key == KEY_MOUSE_1)
 			m_Dragged = Hovered;
 		else if(Event.m_Key == KEY_MOUSE_2)
@@ -247,18 +326,37 @@ void CHudLayout::OnRender()
 	const int Hovered = m_Dragged >= 0 ? m_Dragged : ElementAt(m_Cursor);
 	for(int i = 0; i < NUM_ELEMENTS; i++)
 	{
+		if(!IsUsed(i))
+			continue;
+		const SElement &Element = m_aElements[i];
 		CUIRect Rect = DefaultRect(i, Width);
-		Rect.x += m_aElements[i].m_Offset.x;
-		Rect.y += m_aElements[i].m_Offset.y;
-		Rect.Draw(i == Hovered ? ColorRGBA(0.55f, 0.35f, 1.0f, 0.45f) : ColorRGBA(1.0f, 1.0f, 1.0f, 0.12f), IGraphics::CORNER_ALL, 3.0f);
+		Rect.x += Element.m_Offset.x;
+		Rect.y += Element.m_Offset.y;
+		const bool Changed = Element.m_Offset != vec2(0.0f, 0.0f) || Element.m_Alpha != 100;
+		ColorRGBA Color(1.0f, 1.0f, 1.0f, 0.12f);
+		if(i == Hovered || i == m_Selected)
+			Color = ColorRGBA(0.55f, 0.35f, 1.0f, 0.5f);
+		else if(Changed)
+			Color = ColorRGBA(1.0f, 0.75f, 0.2f, 0.3f);
+		Rect.Draw(Color, IGraphics::CORNER_ALL, 3.0f);
 		char aLabel[96];
-		str_format(aLabel, sizeof(aLabel), "%s %d%%", ELEMENT_NAMES[i], m_aElements[i].m_Alpha);
+		str_format(aLabel, sizeof(aLabel), "%s %d%%", ELEMENT_NAMES[i], Element.m_Alpha);
 		TextRender()->Text(Rect.x + 2.0f, Rect.y + 2.0f, 5.0f, aLabel);
 	}
 
-	const char *pHelp = "ЛКМ: двигать   Колесо: прозрачность   ПКМ: вернуть элемент   Delete: сбросить всё   Esc: готово";
+	for(int Button = 0; Button < NUM_BUTTONS; Button++)
+	{
+		const CUIRect Rect = ButtonRect(Button, Width);
+		const bool Enabled = Button != BUTTON_RESET_SELECTED || m_Selected >= 0;
+		Rect.Draw(Enabled && Rect.Inside(m_Cursor) ? ColorRGBA(0.55f, 0.35f, 1.0f, 0.95f) : ColorRGBA(0.0f, 0.0f, 0.0f, 0.75f), IGraphics::CORNER_ALL, 3.0f);
+		TextRender()->TextColor(1.0f, 1.0f, 1.0f, Enabled ? 1.0f : 0.4f);
+		TextRender()->Text(Rect.x + Rect.w / 2.0f - TextRender()->TextWidth(6.0f, BUTTON_NAMES[Button]) / 2.0f, Rect.y + 3.5f, 6.0f, BUTTON_NAMES[Button]);
+	}
+	TextRender()->TextColor(TextRender()->DefaultTextColor());
+
+	const char *pHelp = "ЛКМ: двигать   Колесо: прозрачность   ПКМ: вернуть элемент   Жёлтые — изменённые   Esc: готово";
 	const float HelpWidth = TextRender()->TextWidth(6.0f, pHelp);
-	const CUIRect Help{Width / 2.0f - HelpWidth / 2.0f - 4.0f, 145.0f, HelpWidth + 8.0f, 11.0f};
+	const CUIRect Help{Width / 2.0f - HelpWidth / 2.0f - 4.0f, 150.0f, HelpWidth + 8.0f, 11.0f};
 	Help.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.6f), IGraphics::CORNER_ALL, 3.0f);
 	TextRender()->Text(Help.x + 4.0f, Help.y + 2.0f, 6.0f, pHelp);
 

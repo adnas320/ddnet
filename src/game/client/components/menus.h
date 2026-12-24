@@ -580,9 +580,10 @@ protected:
 	void RenderSettingsPaint(CUIRect MainView);
 	void RenderSettingsTranslate(CUIRect MainView);
 	void RenderSettingsFonts(CUIRect MainView);
-	void RenderSettingsFx(CUIRect MainView);
+	void RenderVisualsFx(CUIRect &Left, CUIRect &Middle, CUIRect &Right);
 	void RenderSkinBrowser(CUIRect MainView);
 	void UpdateSkinBrowserDownloads();
+	void UpdateSkinBrowserList();
 	void RenderFontEditor(CUIRect MainView);
 	void RenderGunpackMixer(CUIRect MainView);
 	bool m_ShowFontEditor = false;
@@ -753,7 +754,6 @@ public:
 		SETTINGS_PAINT,
 		SETTINGS_TRANSLATE,
 		SETTINGS_FONT,
-		SETTINGS_FX,
 		SETTINGS_DDSTATS,
 
 		SETTINGS_LENGTH,

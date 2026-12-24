@@ -229,7 +229,7 @@ MACRO_CONFIG_STR(ClDummy7SkinEyes, dummy7_skin_eyes, protocol7::MAX_SKIN_ARRAY_S
 // MACRO_CONFIG_STR(ClCensorUrl, cl_censor_url, 100, "https://info.ddnet.org/censor.json", CFGFLAG_CLIENT | CFGFLAG_SAVE, "URL used to download words to censor (must start with https://)")
 
 MACRO_CONFIG_INT(UiPage, ui_page, 6, 6, 13, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Interface page")
-MACRO_CONFIG_INT(UiSettingsPage, ui_settings_page, 0, 0, 19, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Interface settings page")
+MACRO_CONFIG_INT(UiSettingsPage, ui_settings_page, 0, 0, 18, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Interface settings page")
 MACRO_CONFIG_INT(UiToolboxPage, ui_toolbox_page, 0, 0, 2, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Toolbox page")
 MACRO_CONFIG_STR(UiServerAddress, ui_server_address, 1024, "localhost:8303", CFGFLAG_CLIENT | CFGFLAG_SAVE | CFGFLAG_INSENSITIVE, "Interface server address")
 MACRO_CONFIG_INT(UiMousesens, ui_mousesens, 200, 1, 100000, CFGFLAG_SAVE | CFGFLAG_CLIENT, "Mouse sensitivity for menus/editor")
@@ -809,8 +809,8 @@ MACRO_CONFIG_INT(ClVideoRecorderFPS, cl_video_recorder_fps, 60, 1, 1000, CFGFLAG
  */
 
 MACRO_CONFIG_STR(ClHudLayout, cl_hud_layout, 640, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Positions and transparency of the HUD elements, set with hud_editor")
-MACRO_CONFIG_INT(ClOwnTeeAlpha, cl_own_tee_alpha, 100, 1, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Opacity of your own tee in percent")
-MACRO_CONFIG_INT(ClFxExtra, cl_fx_extra, 0, 0, 1023, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Effects around your tee (bit mask)")
+MACRO_CONFIG_INT(ClOwnTeeAlpha, cl_own_tee_alpha, 100, 0, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Opacity of your own tee in percent")
+MACRO_CONFIG_INT(ClFxExtra, cl_fx_extra, 0, 0, 1048575, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Effects around your tee (bit mask)")
 MACRO_CONFIG_INT(ClFxHearts, cl_fx_hearts, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Hearts rise from your tee")
 MACRO_CONFIG_INT(ClFxEmbers, cl_fx_embers, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Embers rising from below")
 MACRO_CONFIG_INT(ClFxLightning, cl_fx_lightning, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Storm flashes and lightning")

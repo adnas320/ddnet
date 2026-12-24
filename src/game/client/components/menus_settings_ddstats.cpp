@@ -9,6 +9,7 @@
 #include <engine/http.h>
 #include <engine/shared/config.h>
 
+#include <game/client/components/ddstats_panel.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
 
@@ -48,6 +49,14 @@ void CMenus::RenderSettingsDdStats(CUIRect MainView)
 		s_Init = true;
 		s_Name.Set(g_Config.m_PlayerName[0] ? g_Config.m_PlayerName : Client()->PlayerName());
 		Stats.Request(s_Name.GetString());
+	}
+
+	// the player can also have been chosen by clicking a tee in the game
+	static char s_aShown[64] = "";
+	if(str_comp(s_aShown, Stats.Name()) != 0)
+	{
+		str_copy(s_aShown, Stats.Name());
+		s_Name.Set(s_aShown);
 	}
 
 	CUIRect Top, Name, Load, Mine, Site;
@@ -102,10 +111,21 @@ void CMenus::RenderSettingsDdStats(CUIRect MainView)
 	MainView.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f), IGraphics::CORNER_ALL, 10.0f);
 	MainView.Margin(10.0f, &MainView);
 
+	// numbers on the left, maps and latest days on the right, the months below
+	CUIRect Columns, Months, Right;
+	MainView.HSplitBottom(105.0f, &Columns, &Months);
+	Columns.VSplitMid(&MainView, &Right, 20.0f);
+	CUIRect Maps, Recent;
+	Right.HSplitTop(20.0f + CDdStats::MAX_TOP_MAPS * 17.0f, &Maps, &Recent);
+	Recent.HSplitTop(8.0f, nullptr, &Recent);
+	CDdStatsPanel::DrawTopMaps(Ui(), Maps, *pPlayer, 12.0f);
+	CDdStatsPanel::DrawRecent(Ui(), Recent, *pPlayer, 12.0f);
+	CDdStatsPanel::DrawMonths(Ui(), Months, *pPlayer, 12.0f);
+
 	const auto Row = [&](const char *pTitle, const char *pValue) {
 		CUIRect Line, Title;
 		MainView.HSplitTop(19.0f, &Line, &MainView);
-		Line.VSplitLeft(190.0f, &Title, &Line);
+		Line.VSplitLeft(150.0f, &Title, &Line);
 		Ui()->DoLabel(&Title, pTitle, 13.0f, TEXTALIGN_ML);
 		Ui()->DoLabel(&Line, pValue, 13.0f, TEXTALIGN_ML);
 	};

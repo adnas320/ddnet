@@ -8,6 +8,8 @@
 
 #include <game/client/gameclient.h>
 
+#include <algorithm>
+
 namespace
 {
 
@@ -59,6 +61,106 @@ namespace
 		}
 	}
 
+	void AddTopMap(CDdStats::SPlayer &Player, const char *pName, int64_t Seconds)
+	{
+		int Pos = Player.m_NumTopMaps;
+		while(Pos > 0 && Player.m_aTopMaps[Pos - 1].m_Seconds < Seconds)
+			Pos--;
+		if(Pos >= CDdStats::MAX_TOP_MAPS)
+			return;
+		Player.m_NumTopMaps = std::min(Player.m_NumTopMaps + 1, CDdStats::MAX_TOP_MAPS);
+		for(int i = Player.m_NumTopMaps - 1; i > Pos; i--)
+			Player.m_aTopMaps[i] = Player.m_aTopMaps[i - 1];
+		str_copy(Player.m_aTopMaps[Pos].m_aName, pName);
+		Player.m_aTopMaps[Pos].m_Seconds = Seconds;
+	}
+
+	// pDate starts with YYYY-MM, only the latest months are kept
+	void AddMonth(CDdStats::SPlayer &Player, const char *pDate, float Hours)
+	{
+		char aMonth[8];
+		str_copy(aMonth, pDate);
+		int Pos = 0;
+		while(Pos < Player.m_NumMonths && str_comp(Player.m_aMonths[Pos].m_aMonth, aMonth) < 0)
+			Pos++;
+		if(Pos < Player.m_NumMonths && str_comp(Player.m_aMonths[Pos].m_aMonth, aMonth) == 0)
+		{
+			Player.m_aMonths[Pos].m_Hours += Hours;
+			return;
+		}
+		if(Player.m_NumMonths == CDdStats::MAX_MONTHS)
+		{
+			if(Pos == 0)
+				return;
+			for(int i = 1; i < Pos; i++)
+				Player.m_aMonths[i - 1] = Player.m_aMonths[i];
+			Pos--;
+		}
+		else
+		{
+			for(int i = Player.m_NumMonths; i > Pos; i--)
+				Player.m_aMonths[i] = Player.m_aMonths[i - 1];
+			Player.m_NumMonths++;
+		}
+		str_copy(Player.m_aMonths[Pos].m_aMonth, aMonth);
+		Player.m_aMonths[Pos].m_Hours = Hours;
+	}
+
+	void AddRecent(CDdStats::SPlayer &Player, const char *pDate, const char *pMap, int64_t Seconds)
+	{
+		CDdStats::SRecent Entry;
+		str_copy(Entry.m_aDate, pDate);
+		str_copy(Entry.m_aMap, pMap);
+		Entry.m_Seconds = Seconds;
+		int Pos = Player.m_NumRecent;
+		while(Pos > 0 && str_comp(Player.m_aRecent[Pos - 1].m_aDate, Entry.m_aDate) < 0)
+			Pos--;
+		if(Pos >= CDdStats::MAX_RECENT)
+			return;
+		Player.m_NumRecent = std::min(Player.m_NumRecent + 1, CDdStats::MAX_RECENT);
+		for(int i = Player.m_NumRecent - 1; i > Pos; i--)
+			Player.m_aRecent[i] = Player.m_aRecent[i - 1];
+		Player.m_aRecent[Pos] = Entry;
+	}
+
+	// maps, months and latest days of a ddstats answer
+	void ParseDdStatsActivity(const json_value &Root, CDdStats::SPlayer &Player)
+	{
+		const json_value &Maps = Root["most_played_maps"];
+		if(Maps.type == json_array)
+		{
+			for(unsigned i = 0; i < Maps.u.array.length; i++)
+			{
+				const json_value &Name = Maps[i]["map_name"];
+				const int64_t Seconds = Number(Maps[i]["seconds_played"]);
+				if(Name.type == json_string && Seconds > 0)
+					AddTopMap(Player, Name.u.string.ptr, Seconds);
+			}
+		}
+		const json_value &Months = Root["playtime_per_month"];
+		if(Months.type == json_array)
+		{
+			for(unsigned i = 0; i < Months.u.array.length; i++)
+			{
+				const json_value &Month = Months[i]["year_month"];
+				const int64_t Seconds = Number(Months[i]["seconds_played"]);
+				if(Month.type == json_string && Seconds >= 0)
+					AddMonth(Player, Month.u.string.ptr, Seconds / 3600.0f);
+			}
+		}
+		const json_value &Recent = Root["recent_activity"];
+		if(Recent.type == json_array)
+		{
+			for(unsigned i = 0; i < Recent.u.array.length; i++)
+			{
+				const json_value &Date = Recent[i]["date"];
+				const json_value &Map = Recent[i]["map_name"];
+				if(Date.type == json_string && Map.type == json_string)
+					AddRecent(Player, Date.u.string.ptr, Map.u.string.ptr, Number(Recent[i]["seconds_played"]));
+			}
+		}
+	}
+
 	bool ParseDdStats(const json_value &Root, CDdStats::SPlayer &Player)
 	{
 		const json_value &Profile = Root["profile"];
@@ -90,7 +192,9 @@ namespace
 				if(Number(Top10[i]["rank"]) == 1)
 					Player.m_Top1++;
 		}
-		MostPlayed(Player.m_aFavoriteMap, Root["most_played_maps"], "map_name");
+		ParseDdStatsActivity(Root, Player);
+		if(Player.m_NumTopMaps > 0)
+			str_copy(Player.m_aFavoriteMap, Player.m_aTopMaps[0].m_aName);
 		MostPlayed(Player.m_aFavoriteCategory, Root["most_played_categories"], "key");
 		return true;
 	}
@@ -112,6 +216,17 @@ namespace
 		Player.m_Week = Rank(Root["points_last_week"]);
 		Player.m_HoursPastYear = Number(Root["hours_played_past_365_days"]);
 		String(Player.m_aFavoriteServer, Root["favorite_server"]["server"]);
+		const json_value &Days = Root["activity"];
+		if(Days.type == json_array)
+		{
+			for(unsigned i = 0; i < Days.u.array.length; i++)
+			{
+				const json_value &Date = Days[i]["date"];
+				const int64_t Hours = Number(Days[i]["hours_played"]);
+				if(Date.type == json_string && Hours >= 0)
+					AddMonth(Player, Date.u.string.ptr, (float)Hours);
+			}
+		}
 		return true;
 	}
 

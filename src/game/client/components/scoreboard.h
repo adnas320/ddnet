@@ -55,6 +55,7 @@ class CScoreboard : public CComponent
 		CButtonContainer m_EmoticonAction;
 
 		CButtonContainer m_SpectateButton;
+		CButtonContainer m_DdStatsButton;
 
 		int m_ClientId;
 		bool m_IsLocal;

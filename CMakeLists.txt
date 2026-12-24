@@ -2686,6 +2686,8 @@ if(CLIENT)
     components/damageind.h
     components/ddstats.cpp
     components/ddstats.h
+    components/ddstats_panel.cpp
+    components/ddstats_panel.h
     components/debughud.cpp
     components/debughud.h
     components/effects.cpp

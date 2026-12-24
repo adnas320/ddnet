@@ -71,6 +71,7 @@
 #include "components/bindwheel.h"
 #include "components/translator.h"
 #include "components/ddstats.h"
+#include "components/ddstats_panel.h"
 #include "components/paint.h"
 #include "components/fx.h"
 #include "components/visuals.h"
@@ -188,6 +189,7 @@ public:
 	CTranslator m_Translator;
 	CDdStats m_DdStats;
 	CHudLayout m_HudLayout;
+	CDdStatsPanel m_DdStatsPanel;
 	CPaint m_Paint;
 	CTouchControls m_TouchControls;
 	CVoting m_Voting;

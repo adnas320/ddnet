@@ -68,7 +68,6 @@ void CMenus::RenderSettings(CUIRect MainView)
 		"Рисование",
 		"Перевод",
 		"Шрифт",
-		"Эффекты",
 		"DDStats"};
 	static CButtonContainer s_aTabButtons[SETTINGS_LENGTH];
 
@@ -216,11 +215,6 @@ void CMenus::RenderSettings(CUIRect MainView)
 	{
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_CREDITS);
 		RenderSettingsFonts(MainView);
-	}
-	else if(g_Config.m_UiSettingsPage == SETTINGS_FX)
-	{
-		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_CREDITS);
-		RenderSettingsFx(MainView);
 	}
 	else
 	{

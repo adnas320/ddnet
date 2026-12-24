@@ -168,6 +168,7 @@ void CGameClient::OnConsoleInit()
 					      &m_Statboard,
 					      &m_Motd,
 					      &m_HudLayout, // the editor covers the whole hud
+					      &m_DdStatsPanel,
 					      &m_Menus,
 					      &m_KeyBinder,
 					      &m_GameConsole,
@@ -185,6 +186,7 @@ void CGameClient::OnConsoleInit()
 						  &m_Emoticon,
 						  &m_BindWheel,
 						  &m_ImportantAlert,
+						  &m_DdStatsPanel, // middle click on a tee, before the binds get the key
 						  &m_Menus,
 						  &m_Controls,
 						  &m_TouchControls,
