@@ -92,10 +92,15 @@ void CSpectator::ConKeySpectator(IConsole::IResult *pResult, void *pUserData)
 	if(pSelf->GameClient()->m_Scoreboard.IsActive())
 		return;
 
-	if(pSelf->GameClient()->m_Snap.m_SpecInfo.m_Active || pSelf->Client()->State() == IClient::STATE_DEMOPLAYBACK)
+	if(pSelf->GameClient()->m_Snap.m_SpecInfo.m_Active || pSelf->Client()->State() == IClient::STATE_DEMOPLAYBACK || pSelf->SelfCamMode())
 		pSelf->m_Active = pResult->GetInteger(0) != 0;
 	else
 		pSelf->m_Active = false;
+}
+
+bool CSpectator::SelfCamMode() const
+{
+	return Client()->State() == IClient::STATE_ONLINE && !GameClient()->m_Snap.m_SpecInfo.m_Active && GameClient()->m_Snap.m_pLocalCharacter != nullptr;
 }
 
 void CSpectator::ConSpectate(IConsole::IResult *pResult, void *pUserData)
@@ -184,6 +189,10 @@ bool CSpectator::OnInput(const IInput::CEvent &Event)
 		return true;
 	}
 
+	// clicking in the player list of the self camera must not shoot or hook
+	if(IsActive() && SelfCamMode() && Event.m_Flags & IInput::FLAG_PRESS && (Event.m_Key == KEY_MOUSE_1 || Event.m_Key == KEY_MOUSE_2))
+		return true;
+
 	if(g_Config.m_ClSpectatorMouseclicks)
 	{
 		if(GameClient()->m_Snap.m_SpecInfo.m_Active && !IsActive() && !GameClient()->m_MultiViewActivated &&
@@ -255,6 +264,12 @@ void CSpectator::OnRender()
 			}
 			m_WasActive = false;
 		}
+		return;
+	}
+
+	if(SelfCamMode() && !GameClient()->m_Scoreboard.IsActive())
+	{
+		RenderSelfCamMenu();
 		return;
 	}
 
@@ -602,6 +617,89 @@ void CSpectator::OnRender()
 	TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
 
 	RenderTools()->RenderCursor(ScreenCenter + m_SelectorMouse, 48.0f);
+}
+
+void CSpectator::RenderSelfCamMenu()
+{
+	const int LocalId = GameClient()->m_Snap.m_LocalClientId;
+	int NumPlayers = 0;
+	for(const auto &pInfo : GameClient()->m_Snap.m_apInfoByDDTeamName)
+	{
+		if(pInfo && pInfo->m_Team != TEAM_SPECTATORS && pInfo->m_ClientId != LocalId)
+			NumPlayers++;
+	}
+
+	constexpr int NUM_COLUMNS = 4;
+	constexpr float HALF_WIDTH = 600.0f;
+	constexpr float LIST_TOP = -180.0f;
+	const int PerColumn = std::max(8, (NumPlayers + NUM_COLUMNS - 1) / NUM_COLUMNS);
+	const float LineHeight = std::min(56.0f, 460.0f / PerColumn);
+	const float FontSize = std::min(20.0f, LineHeight * 0.6f);
+	const float ColumnWidth = (HALF_WIDTH * 2.0f - 40.0f) / NUM_COLUMNS;
+
+	const float Height = 400 * 3.0f;
+	const float Width = Height * Graphics()->ScreenAspect();
+	const vec2 Center = vec2(Width, Height) / 2.0f;
+
+	Graphics()->MapScreenToSize(Width, Height);
+	CUIRect Back = {Center.x - HALF_WIDTH, Center.y - 300.0f, HALF_WIDTH * 2.0f, 600.0f};
+	Back.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.45f), IGraphics::CORNER_ALL, 20.0f);
+
+	m_SelectorMouse.x = std::clamp(m_SelectorMouse.x, -(HALF_WIDTH - 20.0f), HALF_WIDTH - 20.0f);
+	m_SelectorMouse.y = std::clamp(m_SelectorMouse.y, -280.0f, 280.0f);
+	const vec2 Mouse = Center + m_SelectorMouse;
+	const bool Click = Input()->KeyPress(KEY_MOUSE_1);
+
+	const auto DoEntry = [&](CUIRect Rect, bool Selected) {
+		const bool Hovered = Rect.Inside(Mouse);
+		if(Selected || Hovered)
+			Rect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, Selected ? (Hovered ? 0.35f : 0.25f) : 0.12f), IGraphics::CORNER_ALL, 10.0f);
+		return Hovered && Click;
+	};
+
+	CUIRect CamButton = {Center.x - HALF_WIDTH + 20.0f, Center.y - 280.0f, 560.0f, 60.0f};
+	if(DoEntry(CamButton, g_Config.m_ClSelfCam != 0))
+		g_Config.m_ClSelfCam ^= 1;
+	TextRender()->Text(CamButton.x + 20.0f, CamButton.y + 19.0f, 22.0f, g_Config.m_ClSelfCam ? "Камера: включена" : "Камера: выключена", -1.0f);
+
+	const bool HasSelection = std::any_of(std::begin(GameClient()->m_aSelfCamId), std::end(GameClient()->m_aSelfCamId), [](bool IsSet) { return IsSet; });
+	CUIRect AllButton = {Center.x + 20.0f, Center.y - 280.0f, 560.0f, 60.0f};
+	if(DoEntry(AllButton, !HasSelection))
+		std::fill(std::begin(GameClient()->m_aSelfCamId), std::end(GameClient()->m_aSelfCamId), false);
+	TextRender()->Text(AllButton.x + 20.0f, AllButton.y + 19.0f, 22.0f, "Все, кто рядом", -1.0f);
+	TextRender()->Text(Center.x - HALF_WIDTH + 40.0f, Center.y - 210.0f, 16.0f, "Отметь, кого держать в кадре вместе с тобой", -1.0f);
+
+	int Index = 0;
+	for(const auto &pInfo : GameClient()->m_Snap.m_apInfoByDDTeamName)
+	{
+		if(!pInfo || pInfo->m_Team == TEAM_SPECTATORS || pInfo->m_ClientId == LocalId)
+			continue;
+
+		const int ClientId = pInfo->m_ClientId;
+		const float x = Center.x - HALF_WIDTH + 20.0f + (Index / PerColumn) * ColumnWidth;
+		const float y = Center.y + LIST_TOP + (Index % PerColumn) * LineHeight;
+		Index++;
+
+		CUIRect Entry = {x, y, ColumnWidth - 10.0f, LineHeight - 2.0f};
+		if(DoEntry(Entry, GameClient()->m_aSelfCamId[ClientId]))
+		{
+			GameClient()->m_aSelfCamId[ClientId] = !GameClient()->m_aSelfCamId[ClientId];
+			g_Config.m_ClSelfCam = 1;
+		}
+
+		CTeeRenderInfo TeeInfo = GameClient()->m_aClients[ClientId].m_RenderInfo;
+		TeeInfo.m_Size = std::min(TeeInfo.m_Size, LineHeight - 4.0f);
+		RenderTools()->RenderIdleTeeAtCenter(&TeeInfo, vec2(x + 30.0f, y + LineHeight / 2.0f), EMOTE_NORMAL, vec2(1.0f, 0.0f), 1.0f);
+
+		CTextCursor Cursor;
+		Cursor.SetPosition(vec2(x + 60.0f, y + (LineHeight - FontSize) / 2.0f - 2.0f));
+		Cursor.m_FontSize = FontSize;
+		Cursor.m_Flags |= TEXTFLAG_ELLIPSIS_AT_END;
+		Cursor.m_LineWidth = ColumnWidth - 75.0f;
+		TextRender()->TextEx(&Cursor, GameClient()->m_aClients[ClientId].m_aName);
+	}
+
+	RenderTools()->RenderCursor(Mouse, 48.0f);
 }
 
 void CSpectator::OnReset()

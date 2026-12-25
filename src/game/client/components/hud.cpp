@@ -634,6 +634,9 @@ void CHud::RenderCursor()
 		// Render local cursor
 		CurWeapon = std::max(0, GameClient()->m_aClients[GameClient()->m_Snap.m_LocalClientId].m_Predicted.m_ActiveWeapon);
 		TargetPos = GameClient()->m_Controls.m_aTargetPos[g_Config.m_ClDummy];
+		// the cursor is drawn without zoom, keep it in the same direction from the tee when the self camera moves the view
+		if(!GameClient()->m_Snap.m_SpecInfo.m_Active)
+			TargetPos += GameClient()->m_SelfCamOffset * (1.0f - 1.0f / std::max(GameClient()->m_Camera.m_Zoom, 0.01f));
 	}
 	else
 	{

@@ -929,6 +929,13 @@ public:
 	bool m_MultiViewActivated;
 	bool m_aMultiViewId[MAX_CLIENTS];
 
+	// self camera: frames the own tee together with other players while playing
+	bool m_aSelfCamId[MAX_CLIENTS] = {};
+	vec2 m_SelfCamOffset = vec2(0.0f, 0.0f);
+	bool m_SelfCamZooming = false;
+	void ResetSelfCam();
+	void UpdateSelfCam();
+
 	void ResetMultiView();
 	int FindFirstMultiViewId();
 	void CleanMultiViewId(int ClientId);

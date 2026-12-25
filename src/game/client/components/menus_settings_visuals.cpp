@@ -139,7 +139,7 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	DoToggle(Card, g_Config.m_ClVisualsAura, "Аура цвета скина");
 	DoToggle(Card, g_Config.m_ClVisualsTrail, "Радужный след");
 	DoToggle(Card, g_Config.m_ClVisualsJumpRings, "Кольца при прыжке");
-	DoToggle(Card, g_Config.m_ClVisualsEcho, "Эхо-силуэты на скорости");
+	DoToggle(Card, g_Config.m_ClVisualsEcho, "Шлейф из копий тии");
 	DoToggle(Card, g_Config.m_ClVisualsDust, "Пыль при беге", true);
 
 	Card = BeginCard(Middle, "Плащ", 1);
@@ -166,6 +166,32 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsAutoSkinInterval, &g_Config.m_ClVisualsAutoSkinInterval, &Row, "Каждые", 5, 120, &CUi::ms_LinearScrollbarScale, 0u, " сек");
 	}
 
+	Card = BeginCard(Middle, "Шлейф тии: настройка", 3);
+	{
+		CUIRect Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsEchoCount, &g_Config.m_ClVisualsEchoCount, &Row, "Копий", 3, 30, &CUi::ms_LinearScrollbarScale, 0u, "");
+		Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsEchoGap, &g_Config.m_ClVisualsEchoGap, &Row, "Расстояние", 4, 40, &CUi::ms_LinearScrollbarScale, 0u, "");
+		Row = NextRow(Card, true);
+		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsEchoAlpha, &g_Config.m_ClVisualsEchoAlpha, &Row, "Видимость", 10, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
+	}
+
+	Card = BeginCard(Middle, "Снаряды", 6);
+	DoToggle(Card, g_Config.m_ClVisualsGrenadeGlow, "Свечение гранаты вместо дыма");
+	{
+		CUIRect Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsGrenadeGlowSize, &g_Config.m_ClVisualsGrenadeGlowSize, &Row, "Размер свечения", 50, 300, &CUi::ms_LinearScrollbarScale, 0u, "%");
+		static CButtonContainer s_GlowReset;
+		DoColor(Card, s_GlowReset, g_Config.m_ClVisualsGrenadeGlowColor, 1179519u, "Цвет свечения");
+	}
+	DoToggle(Card, g_Config.m_ClVisualsAfterimage, "Копии снарядов с затуханием");
+	{
+		CUIRect Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsAfterimageCount, &g_Config.m_ClVisualsAfterimageCount, &Row, "Копий", 2, 16, &CUi::ms_LinearScrollbarScale, 0u, "");
+		Row = NextRow(Card, true);
+		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsAfterimageGap, &g_Config.m_ClVisualsAfterimageGap, &Row, "Расстояние", 1, 10, &CUi::ms_LinearScrollbarScale, 0u, "");
+	}
+
 	// правая колонка
 	Card = BeginCard(Right, "Эффект убийства", 2);
 	{
@@ -183,6 +209,20 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	DoToggle(Card, g_Config.m_ClVisualsSpeedLines, "Линии скорости");
 	DoToggle(Card, g_Config.m_ClVisualsSpeedVignette, "Свечение по краям экрана");
 	DoToggle(Card, g_Config.m_ClVisualsSpeedMeter, "Шкала скорости внизу", true);
+
+	Card = BeginCard(Right, "Камера в игре (мульти-просмотр)", 6);
+	DoToggle(Card, g_Config.m_ClSelfCam, "Держать в кадре себя и других");
+	DoToggle(Card, g_Config.m_ClSelfCamZoom, "Отдалять (где зум разрешён)");
+	{
+		CUIRect Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClSelfCamDistance, &g_Config.m_ClSelfCamDistance, &Row, "Не дальше", 10, 80, &CUi::ms_LinearScrollbarScale, 0u, " тайлов");
+		Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClSelfCamSpeed, &g_Config.m_ClSelfCamSpeed, &Row, "Скорость камеры", 1, 20, &CUi::ms_LinearScrollbarScale, 0u, "");
+		Row = NextRow(Card, false);
+		Ui()->DoLabel(&Row, "В игре: правый Shift — выбрать игроков", 11.0f, TEXTALIGN_ML);
+		Row = NextRow(Card, true);
+		Ui()->DoLabel(&Row, "Клавиша вкл/выкл: bind <клавиша> \"toggle cl_self_cam 0 1\"", 11.0f, TEXTALIGN_ML);
+	}
 
 	Card = BeginCard(Right, "Переливающийся ник (везде)", 7);
 	DoToggle(Card, g_Config.m_ClVisualsNameShimmer, "Переливающийся ник");

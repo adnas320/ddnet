@@ -10,6 +10,7 @@
 #include <game/client/components/spectator.h>
 
 #include <algorithm>
+#include <cmath>
 
 void CGameClient::ResetMultiView()
 {
@@ -336,4 +337,80 @@ float CGameClient::CalculateMultiViewZoom(vec2 MinPos, vec2 MaxPos, float Vel)
 float CGameClient::MapValue(float MaxValue, float MinValue, float MaxRange, float MinRange, float Value)
 {
 	return (MaxRange - MinRange) / (MaxValue - MinValue) * (Value - MinValue) + MinRange;
+}
+
+void CGameClient::ResetSelfCam()
+{
+	std::fill(std::begin(m_aSelfCamId), std::end(m_aSelfCamId), false);
+	m_SelfCamOffset = vec2(0.0f, 0.0f);
+	m_SelfCamZooming = false;
+}
+
+void CGameClient::UpdateSelfCam()
+{
+	const float Blend = 1.0f - std::exp(-std::min(Client()->RenderFrameTime(), 0.1f) * g_Config.m_ClSelfCamSpeed);
+	const int LocalId = m_Snap.m_LocalClientId;
+	if(!g_Config.m_ClSelfCam || m_Snap.m_SpecInfo.m_Active || !m_Snap.m_pLocalCharacter || LocalId < 0)
+	{
+		// glide back to the own tee, the camera restores the zoom of the user by itself
+		if(m_Snap.m_SpecInfo.m_Active)
+			m_SelfCamOffset = vec2(0.0f, 0.0f);
+		else
+			m_SelfCamOffset += (vec2(0.0f, 0.0f) - m_SelfCamOffset) * Blend;
+		m_SelfCamZooming = false;
+		return;
+	}
+
+	// forget players who left the server
+	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+	{
+		if(!m_Snap.m_apPlayerInfos[ClientId])
+			m_aSelfCamId[ClientId] = false;
+	}
+
+	// without a selection everyone nearby is framed (only the own team if you are in one)
+	const bool HasSelection = std::any_of(std::begin(m_aSelfCamId), std::end(m_aSelfCamId), [](bool IsSet) { return IsSet; });
+	const int LocalTeam = m_Teams.Team(LocalId);
+	const float MaxDistance = g_Config.m_ClSelfCamDistance * 32.0f;
+	vec2 MinPos = m_LocalCharacterPos;
+	vec2 MaxPos = m_LocalCharacterPos;
+	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+	{
+		if(ClientId == LocalId || !m_Snap.m_aCharacters[ClientId].m_Active)
+			continue;
+		if(HasSelection ? !m_aSelfCamId[ClientId] : (LocalTeam != TEAM_FLOCK && m_Teams.Team(ClientId) != LocalTeam))
+			continue;
+		const vec2 Pos = m_aClients[ClientId].m_RenderPos;
+		if(distance(Pos, m_LocalCharacterPos) > MaxDistance)
+			continue;
+		MinPos.x = std::min(MinPos.x, Pos.x);
+		MinPos.y = std::min(MinPos.y, Pos.y);
+		MaxPos.x = std::max(MaxPos.x, Pos.x);
+		MaxPos.y = std::max(MaxPos.y, Pos.y);
+	}
+
+	float Width, Height;
+	Graphics()->CalcScreenParams(Graphics()->ScreenAspect(), 1.0f, &Width, &Height);
+
+	float Zoom = m_Camera.m_UserZoomTarget;
+	if(g_Config.m_ClSelfCamZoom && m_Camera.ZoomAllowed())
+	{
+		const float Margin = 360.0f;
+		const float Needed = std::max((MaxPos.x - MinPos.x + Margin) / Width, (MaxPos.y - MinPos.y + Margin) / Height);
+		// steps of a quarter, so the zoom does not tremble and the server is not told about every unit
+		Zoom = std::max(Zoom, std::ceil(Needed * 4.0f) / 4.0f);
+		m_SelfCamZooming = true;
+		const float Current = m_Camera.m_Zooming ? m_Camera.m_ZoomSmoothingTarget : m_Camera.m_Zoom;
+		if(absolute(Current - Zoom) > 0.01f)
+			m_Camera.SetZoom(Zoom, 600, false);
+	}
+	else
+		m_SelfCamZooming = false;
+
+	// the own tee always stays on the screen
+	vec2 Target = (MinPos + MaxPos) / 2.0f - m_LocalCharacterPos;
+	const float ViewZoom = m_Camera.m_Zoom;
+	Target.x = std::clamp(Target.x, -0.38f * Width * ViewZoom, 0.38f * Width * ViewZoom);
+	Target.y = std::clamp(Target.y, -0.38f * Height * ViewZoom, 0.38f * Height * ViewZoom);
+	m_SelfCamOffset += (Target - m_SelfCamOffset) * Blend;
 }

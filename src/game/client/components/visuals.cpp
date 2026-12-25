@@ -52,6 +52,7 @@ void CVisuals::OnInit()
 	m_StarTexture = Graphics()->LoadTexture("visuals/star.png", IStorage::TYPE_ALL);
 	m_CircleTexture = Graphics()->LoadTexture("visuals/circle.png", IStorage::TYPE_ALL);
 	m_SoulTexture = Graphics()->LoadTexture("visuals/soul.png", IStorage::TYPE_ALL);
+	m_vEchoes.reserve(MAX_ECHOES);
 }
 
 void CVisuals::OnReset()
@@ -218,7 +219,15 @@ void CVisuals::GetEcho(int Index, vec2 &Pos, float &Alpha) const
 {
 	const CEcho &Echo = m_vEchoes[Index];
 	Pos = Echo.m_Pos;
-	Alpha = std::clamp(Echo.m_Life / Echo.m_MaxLife, 0.0f, 1.0f) * 0.4f;
+	// the farther back a copy is, the more transparent it gets
+	const float Order = (float)(Index + 1) / (float)m_vEchoes.size();
+	const float Fade = std::clamp(Echo.m_Life / Echo.m_MaxLife * 2.0f, 0.0f, 1.0f);
+	Alpha = Order * Fade * (g_Config.m_ClVisualsEchoAlpha / 100.0f);
+}
+
+void CVisuals::RenderProjectileGlow(vec2 Pos, float Size, ColorRGBA Color) const
+{
+	DrawSprite(m_GlowTexture, Pos, Size, Size, 0.0f, false, Color);
 }
 
 void CVisuals::RenderCape(vec2 Position, vec2 BodyPos, float TeeSize, float Alpha, vec2 LookDir, vec2 Vel, bool InAir)
@@ -358,17 +367,15 @@ void CVisuals::RenderBehindTee(vec2 BodyPos, float TeeSize, float Alpha, ColorRG
 	// echoes get older (they are drawn by the player renderer before the tee)
 	if(!g_Config.m_ClVisualsEcho)
 		m_vEchoes.clear();
-	for(size_t i = 0; i < m_vEchoes.size();)
+	// removed in place, the order from old to new has to stay
+	size_t NumAlive = 0;
+	for(size_t i = 0; i < m_vEchoes.size(); i++)
 	{
 		m_vEchoes[i].m_Life -= DeltaTime;
-		if(m_vEchoes[i].m_Life <= 0.0f)
-		{
-			m_vEchoes[i] = m_vEchoes.back();
-			m_vEchoes.pop_back();
-			continue;
-		}
-		i++;
+		if(m_vEchoes[i].m_Life > 0.0f)
+			m_vEchoes[NumAlive++] = m_vEchoes[i];
 	}
+	m_vEchoes.resize(NumAlive);
 
 	Graphics()->BlendAdditive();
 
@@ -533,25 +540,37 @@ void CVisuals::RenderTeeAccessories(vec2 Position, vec2 BodyPos, float TeeSize, 
 	else
 		m_DustAccumulator = 0.0f;
 
-	// echoes: faded copies of the tee stay behind when moving fast
-	if(g_Config.m_ClVisualsEcho && length(Vel) > 5.0f)
+	// echoes: copies of the tee stay where it was, one every few units of travel
+	if(g_Config.m_ClVisualsEcho)
 	{
-		m_EchoTimer += DeltaTime;
-		if(m_EchoTimer >= 0.045f)
+		const float Gap = (float)g_Config.m_ClVisualsEchoGap;
+		const float Travelled = distance(Position, m_LastEchoPos);
+		if(Travelled > 320.0f)
 		{
-			m_EchoTimer = 0.0f;
-			if(m_vEchoes.size() < MAX_ECHOES)
+			// teleported or respawned
+			m_vEchoes.clear();
+			m_LastEchoPos = Position;
+		}
+		else if(Travelled >= Gap)
+		{
+			const vec2 Start = m_LastEchoPos;
+			const vec2 Dir = (Position - Start) / Travelled;
+			for(float Step = Gap; Step <= Travelled; Step += Gap)
 			{
+				const int MaxCount = std::min((int)MAX_ECHOES, g_Config.m_ClVisualsEchoCount);
+				while((int)m_vEchoes.size() >= MaxCount)
+					m_vEchoes.erase(m_vEchoes.begin());
 				CEcho Echo;
-				Echo.m_Pos = Position;
-				Echo.m_MaxLife = 0.3f;
+				Echo.m_Pos = Start + Dir * Step;
+				Echo.m_MaxLife = 0.5f;
 				Echo.m_Life = Echo.m_MaxLife;
 				m_vEchoes.push_back(Echo);
+				m_LastEchoPos = Echo.m_Pos;
 			}
 		}
 	}
 	else
-		m_EchoTimer = 0.045f;
+		m_LastEchoPos = Position;
 
 	const bool Hat = g_Config.m_ClVisualsWinterHat;
 	if(!Hat)

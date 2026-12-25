@@ -27,7 +27,7 @@ class CVisuals : public CComponent
 		MAX_SPARKLES = 300,
 		MAX_GLOWS = 500,
 		MAX_RINGS = 24,
-		MAX_ECHOES = 12,
+		MAX_ECHOES = 30,
 		MAX_SOULS = 20,
 		MAX_METEORS = 8,
 		NUM_RECENT_LASERS = 32,
@@ -179,6 +179,8 @@ class CVisuals : public CComponent
 		float m_Life;
 		float m_MaxLife;
 	};
+	// the newest echo is at the back, the distance travelled decides where the next one is put
+	vec2 m_LastEchoPos = vec2(0.0f, 0.0f);
 
 	struct CRecentLaser
 	{
@@ -234,7 +236,6 @@ class CVisuals : public CComponent
 	int m_LastJumped = 0;
 	bool m_JumpedInitialized = false;
 	float m_DustAccumulator = 0.0f;
-	float m_EchoTimer = 0.0f;
 
 	// speed lines, holographic cursor trail and teleport effect
 	struct CTrailPoint
@@ -338,6 +339,9 @@ public:
 	// echoes of the own tee that have to be drawn (faded copies) before the tee itself
 	int NumEchoes() const { return (int)m_vEchoes.size(); }
 	void GetEcho(int Index, vec2 &Pos, float &Alpha) const;
+
+	// a soft light around a flying grenade, additive blending has to be enabled by the caller
+	void RenderProjectileGlow(vec2 Pos, float Size, ColorRGBA Color) const;
 
 	// color of the shimmering own name in the scoreboard for the character with the given index
 	ColorRGBA NameShimmerColor(int CharIndex) const;

@@ -28,6 +28,9 @@ class CSpectator : public CComponent
 	float m_MultiViewActivateDelay;
 
 	bool CanChangeSpectatorId();
+	// while playing the spectator key opens the player list of the self camera
+	bool SelfCamMode() const;
+	void RenderSelfCamMenu();
 	void SpectateNext(bool Reverse);
 
 	static void ConKeySpectator(IConsole::IResult *pResult, void *pUserData);

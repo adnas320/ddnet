@@ -726,6 +726,8 @@ void CGameClient::OnReset()
 	m_MultiViewActivated = false;
 	m_MultiView.m_IsInit = false;
 
+	ResetSelfCam();
+
 	m_CursorInfo.m_CursorOwnerId = -1;
 	m_CursorInfo.m_NumSamples = 0;
 
@@ -778,6 +780,8 @@ void CGameClient::UpdatePositions()
 
 	if(!m_MultiViewActivated && m_MultiView.m_IsInit)
 		ResetMultiView();
+
+	UpdateSelfCam();
 
 	UpdateRenderedCharacters();
 }
@@ -2379,6 +2383,10 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 
 		Zoom = m_Camera.m_ZoomSmoothingTarget;
 	}
+
+	// the self camera is not centered on the own tee, so the server has to send a larger area
+	if(g_Config.m_ClSelfCam && !m_Snap.m_SpecInfo.m_Active && m_Camera.ZoomAllowed())
+		ShowDistanceZoom *= 2.0f;
 
 	float Deadzone = m_Camera.Deadzone();
 	float FollowFactor = m_Camera.FollowFactor();

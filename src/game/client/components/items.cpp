@@ -10,6 +10,7 @@
 #include <generated/protocol.h>
 
 #include <game/client/components/effects.h>
+#include <game/client/components/visuals.h>
 #include <game/client/gameclient.h>
 #include <game/client/laser_data.h>
 #include <game/client/pickup_data.h>
@@ -99,27 +100,75 @@ void CItems::RenderProjectile(const CProjectileData *pCurrent, int ItemId, const
 
 	// add particle for this projectile
 	// don't check for validity of the projectile for the current weapon here, so particle effects are rendered for mod compatibility
+	float Rotation = 0.0f;
 	if(CurWeapon == WEAPON_GRENADE)
 	{
-		GameClient()->m_Effects.SmokeTrail(Pos, Vel * -1, Alpha, 0.0f);
+		const bool Glow = g_Config.m_ClVisualsGrenadeGlow != 0;
+		if(!Glow)
+			GameClient()->m_Effects.SmokeTrail(Pos, Vel * -1, Alpha, 0.0f);
 		static float s_Time = 0.0f;
 		static float s_LastLocalTime = LocalTime();
 		s_Time += (LocalTime() - s_LastLocalTime) * GameClient()->GetAnimationPlaybackSpeed();
-		Graphics()->QuadsSetRotation(s_Time * pi * 2 * 2 + ItemId);
+		Rotation = s_Time * pi * 2 * 2 + ItemId;
 		s_LastLocalTime = LocalTime();
+
+		if(Glow)
+		{
+			ColorRGBA Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClVisualsGrenadeGlowColor));
+			const float Size = 64.0f * g_Config.m_ClVisualsGrenadeGlowSize / 100.0f;
+			Graphics()->BlendAdditive();
+			// a short soft tail along the path which was just flown, then the light around the grenade
+			for(int i = 6; i >= 1; i--)
+			{
+				const float TailTime = Ct - i * 0.014f;
+				if(TailTime < 0.0f)
+					continue;
+				const float Part = 1.0f - i / 7.0f;
+				Color.a = Alpha * 0.35f * Part;
+				GameClient()->m_Visuals.RenderProjectileGlow(CalcPos(pCurrent->m_StartPos, pCurrent->m_StartVel, Curvature, Speed, TailTime), Size * (0.35f + 0.55f * Part), Color);
+			}
+			const float Pulse = 0.92f + 0.08f * std::sin(LocalTime() * 14.0f + ItemId);
+			Color.a = Alpha * 0.75f;
+			GameClient()->m_Visuals.RenderProjectileGlow(Pos, Size * 1.5f * Pulse, Color);
+			Color.a = Alpha;
+			GameClient()->m_Visuals.RenderProjectileGlow(Pos, Size * 0.75f, Color);
+			Graphics()->BlendNormal();
+		}
 	}
 	else
 	{
 		GameClient()->m_Effects.BulletTrail(Pos, Alpha, 0.0f);
 
 		if(length(Vel) > 0.00001f)
-			Graphics()->QuadsSetRotation(angle(Vel));
-		else
-			Graphics()->QuadsSetRotation(0);
+			Rotation = angle(Vel);
 	}
 
 	if(GameClient()->m_GameSkin.m_aSpriteWeaponProjectiles[CurWeapon].IsValid())
 	{
+		// copies which stay where the projectile was, the older the more transparent
+		if(g_Config.m_ClVisualsAfterimage)
+		{
+			const int Count = g_Config.m_ClVisualsAfterimageCount;
+			const float Gap = g_Config.m_ClVisualsAfterimageGap * 0.01f;
+			Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpriteWeaponProjectiles[CurWeapon]);
+			for(int i = Count; i >= 1; i--)
+			{
+				const float CopyTime = Ct - i * Gap;
+				if(CopyTime < 0.0f)
+					continue;
+				const vec2 CopyPos = CalcPos(pCurrent->m_StartPos, pCurrent->m_StartVel, Curvature, Speed, CopyTime);
+				if(CurWeapon == WEAPON_GRENADE)
+					Graphics()->QuadsSetRotation(Rotation - i * Gap * pi * 2 * 2);
+				else
+				{
+					const vec2 CopyDir = CopyPos - CalcPos(pCurrent->m_StartPos, pCurrent->m_StartVel, Curvature, Speed, CopyTime - 0.001f);
+					Graphics()->QuadsSetRotation(length(CopyDir) > 0.00001f ? angle(CopyDir) : Rotation);
+				}
+				Graphics()->SetColor(1.f, 1.f, 1.f, Alpha * 0.65f * (1.0f - (float)i / (Count + 1)));
+				Graphics()->RenderQuadContainerAsSprite(m_ItemsQuadContainerIndex, m_aProjectileOffset[CurWeapon], CopyPos.x, CopyPos.y);
+			}
+		}
+		Graphics()->QuadsSetRotation(Rotation);
 		Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpriteWeaponProjectiles[CurWeapon]);
 		Graphics()->SetColor(1.f, 1.f, 1.f, Alpha);
 		Graphics()->RenderQuadContainerAsSprite(m_ItemsQuadContainerIndex, m_aProjectileOffset[CurWeapon], Pos.x, Pos.y);
@@ -722,6 +771,9 @@ void CItems::ReconstructSmokeTrail(const CProjectileData *pCurrent, int DestroyT
 	if(GameClient()->m_Snap.m_pLocalInfo)
 		LocalPlayerInGame = GameClient()->m_aClients[GameClient()->m_Snap.m_pLocalInfo->m_ClientId].m_Team != TEAM_SPECTATORS;
 	if(!GameClient()->AntiPingGunfire() || !LocalPlayerInGame)
+		return;
+	// the glow replaces the smoke of grenades
+	if(pCurrent->m_Type == WEAPON_GRENADE && g_Config.m_ClVisualsGrenadeGlow)
 		return;
 
 	int PredictionTick = Client()->GetPredictionTick();
