@@ -1,5 +1,7 @@
 #include "drag_course.h"
 
+#include "drag_rooms.h"
+
 #include <game/mapitems.h>
 
 #include <algorithm>
@@ -7,15 +9,6 @@
 
 namespace
 {
-	enum
-	{
-		PART_PLAIN = 0,
-		PART_GRENADE,
-		PART_LASER,
-		PART_SHOTGUN,
-		PART_DUO,
-	};
-
 	enum
 	{
 		STYLE_STAIRS = 0,
@@ -28,21 +21,23 @@ namespace
 	enum
 	{
 		PIT_ZIGZAG = 0,
+		PIT_ZIGZAG_UP,
 		PIT_TELEPORT,
-		PIT_WALL,
-		PIT_ROOF,
-		PIT_WINDOW,
-		PIT_COMB,
 		NUM_PITS,
 	};
 
-	constexpr int PART_SIZE = 50;
+	enum
+	{
+		PART_DUO = -1,
+		NUM_ROOMS = 3,
+	};
+
 	constexpr int MAX_PARTS = 36;
 
-	// how many parts the zone is split into along one side
+	// how many parts the zone is split into along one side, every one is at least ROOM_SIZE long
 	int PartsAlong(int Size)
 	{
-		return std::max(1, std::min((Size - 1 + PART_SIZE / 2) / PART_SIZE, (Size - 1) / 39));
+		return std::max(1, (Size - 1) / (ROOM_SIZE - 1));
 	}
 
 	void PartGrid(int W, int H, int &Columns, int &Rows)
@@ -102,6 +97,14 @@ namespace
 				for(int x = x0; x <= x1; x++)
 					Glass(x, y);
 		}
+		void Switch(int x, int y, int Type, int Number, int Flags, int Delay)
+		{
+			const size_t i = Index(x, y);
+			m_Course.m_vSwitchType[i] = Type;
+			m_Course.m_vSwitchNumber[i] = Number;
+			m_Course.m_vSwitchFlags[i] = Flags;
+			m_Course.m_vSwitchDelay[i] = Delay;
+		}
 		void Front(int x, int y, int Tile, int Flags)
 		{
 			m_Course.m_vFront[Index(x, y)] = Tile;
@@ -131,84 +134,36 @@ namespace
 		int m_Difficulty = 0;
 		bool m_Teleports = true;
 		int *m_pNextNumber = nullptr;
+		int *m_pNextSwitch = nullptr;
 		std::vector<SDragCheck> *m_pChecks = nullptr;
 	};
 
-	// The freeze pit in the finish room: the player who arrived first stands on the low x side,
-	// the other one is behind the pit and has to be dragged to the column PitX - 1.
+	// The freeze pit in the finish room, shaped like the ones of the example map: the player who arrived first
+	// stands on the low x side, the other one is behind the pit and has to be dragged to the column PitX - 1.
 	void BuildFinishPit(CPart &Part, const SPartInfo &Info, int Variant, int PitX, int PitW, int RoomY0, int PitY, int RoomY1)
 	{
-		const bool Deep = Info.m_Difficulty == 2 && Part.Chance(60);
-		const int Freeze = Deep ? TILE_DFREEZE : TILE_FREEZE;
 		const int Right = PitX + PitW - 1;
 		if(PitY > RoomY0)
 			Part.Fill(PitX, Right, RoomY0, PitY - 1, TILE_SOLID);
-		Part.Fill(PitX, Right, PitY, RoomY1, Freeze);
-		switch(Variant)
-		{
-		case PIT_ZIGZAG:
-		{
-			// below and above pillars in turns
-			bool Top = true;
-			for(int x = PitX; x <= Right; x += 3, Top = !Top)
-				Part.GlassFill(x, x, Top ? PitY : PitY + 2, Top ? RoomY1 - 2 : RoomY1);
-			break;
-		}
-		case PIT_TELEPORT:
+		Part.Fill(PitX, Right, PitY, RoomY1, TILE_FREEZE);
+		if(Variant == PIT_TELEPORT)
 		{
 			// two full pillars in the middle, the only way past them is the teleporter
 			const int Number = (*Info.m_pNextNumber)++;
-			const int Mid = PitX + PitW / 2;
 			Part.GlassFill(PitX, PitX, PitY, RoomY1 - 2);
-			Part.GlassFill(Mid - 1, Mid, PitY, RoomY1);
-			Part.GlassFill(Right, Right, PitY, RoomY1 - 2);
-			Part.Tele(Mid + 1, PitY, TILE_TELEINEVIL, Number);
-			Part.Tele(Mid - 2, PitY, TILE_TELEOUT, Number);
-			break;
+			Part.GlassFill(PitX + 2, PitX + 3, PitY, RoomY1);
+			Part.GlassFill(PitX + 5, PitX + 5, PitY, RoomY1 - 2);
+			Part.Tele(PitX + 4, PitY, TILE_TELEINEVIL, Number);
+			Part.Tele(PitX + 1, PitY, TILE_TELEOUT, Number);
 		}
-		case PIT_WALL:
+		else
 		{
-			// walls which have to be crossed over the top
-			const int Mid = PitX + PitW / 2;
-			Part.GlassFill(Mid, Mid, PitY + 2, RoomY1);
-			if(PitW >= 9)
+			// below and above the three pillars in turns
+			const bool Up = Variant == PIT_ZIGZAG_UP;
+			for(int i = 0; i < 3; i++)
 			{
-				Part.GlassFill(PitX + 1, PitX + 1, PitY + 3, RoomY1);
-				Part.GlassFill(Right - 1, Right - 1, PitY + 3, RoomY1);
-			}
-			break;
-		}
-		case PIT_ROOF:
-		{
-			// a low tunnel below a glass roof, the helper walks on top of it
-			Part.Fill(PitX, Right, PitY, RoomY1 - 3, TILE_AIR);
-			Part.GlassFill(PitX, Right, RoomY1 - 2, RoomY1 - 2);
-			break;
-		}
-		case PIT_WINDOW:
-		{
-			// a thick wall with one window in it
-			const int Mid = PitX + PitW / 2;
-			Part.GlassFill(Mid - 1, Mid, PitY, RoomY1);
-			const int WindowY = Part.Rand(PitY + 1, RoomY1 - 2);
-			Part.Fill(Mid - 1, Mid, WindowY, WindowY + 1, Freeze);
-			break;
-		}
-		default:
-		{
-			// teeth from below with a free gap above them
-			for(int x = PitX + 1; x < Right; x += 2)
-				Part.GlassFill(x, x, RoomY1 - Part.Rand(0, 2), RoomY1);
-			break;
-		}
-		}
-		if(Deep)
-		{
-			// deep freeze is only taken off by deep unfreeze, right before the exit of the pit
-			for(int y = PitY; y <= RoomY1; y++)
-			{
-				Part.Set(PitX - 1, y, TILE_UNFREEZE);
-				Part.Front(PitX - 1, y, TILE_DUNFREEZE, 0);
+				const bool FromTop = (i % 2 == 0) != Up;
+				Part.GlassFill(PitX + 3 * i, PitX + 3 * i, FromTop ? PitY : PitY + 2, FromTop ? RoomY1 - 2 : RoomY1);
 			}
 		}
 	}
@@ -223,7 +178,7 @@ namespace
 		Part.m_Mirror = false;
 		Part.Border();
 
-		const int RoomHeight = H >= 40 ? 8 : 6;
+		const int RoomHeight = 7;
 		const int NumStretches = std::max(1, (H - 2 - RoomHeight) / 18);
 		const int Rows = H - 2 - RoomHeight;
 		const int WallX = W - 7; // the wall which separates the sea from the drop at the end of a stretch
@@ -277,6 +232,8 @@ namespace
 				{
 					Part.Set(2, y - 1, TILE_UNFREEZE);
 					Part.Tele(2, y - 1, TILE_TELEOUT, Info.m_EntryNumber);
+					// weapons of a solo part would make the dragging pointless
+					Part.Set(3, y - 1, ENTITY_OFFSET + ENTITY_ARMOR_1);
 				}
 				x = 11;
 			}
@@ -428,12 +385,12 @@ namespace
 		// the other player on the far side and has to be dragged through it.
 		const int RoomY0 = LastFloor + 1;
 		const int RoomY1 = H - 2;
-		const int PitY = std::max(RoomY0, RoomY1 - 5);
 		const int PitX = LastGate + 5;
 		int Variant = Part.Rand(0, NUM_PITS - 1);
 		if(Variant == PIT_TELEPORT && !Teles)
 			Variant = PIT_ZIGZAG;
-		const int PitW = Part.Rand(7, 9); // the hook has to reach across
+		const int PitW = Variant == PIT_TELEPORT ? 6 : 7;
+		const int PitY = RoomY1 - (Variant == PIT_TELEPORT ? 5 : 4);
 		BuildFinishPit(Part, Info, Variant, PitX, PitW, RoomY0, PitY, RoomY1);
 		if(Info.m_Last)
 			Part.Fill(6, 6, RoomY0, RoomY1, TILE_FINISH);
@@ -445,166 +402,48 @@ namespace
 		if(Info.m_pChecks)
 		{
 			const bool Tele = Variant == PIT_TELEPORT;
-			Info.m_pChecks->push_back({Part.m_X0, Part.m_Y0, W, H, Part.GlobalX(PitX + PitW - 1), Part.m_Y0 + RoomY1,
+			// the frozen player lies on the far side of the pit, or on top of its last pillar
+			Info.m_pChecks->push_back({Part.m_X0, Part.m_Y0, W, H, Part.GlobalX(PitX + PitW - 1), Part.m_Y0 + (Variant == PIT_ZIGZAG_UP ? PitY : RoomY1),
 				Part.GlobalX(PitX - 3), Part.m_Y0 + RoomY1,
 				Tele ? Part.GlobalX(PitX + PitW / 2 - 2) : -1, Tele ? Part.m_Y0 + PitY : -1,
 				Part.GlobalX(PitX - 1), Part.m_Y0 + RoomY0, Part.GlobalX(PitX - 1), Part.m_Y0 + RoomY1, 10 + Variant});
 		}
 	}
 
-	// corridors below each other which are passed alone: freeze obstacles, partly with a weapon
-	void BuildSoloPart(CPart &Part, const SPartInfo &Info, int Theme)
+	// one of the hand made solo rooms, possibly mirrored
+	void BuildSoloPart(CPart &Part, const SPartInfo &Info, int Room)
 	{
-		const int W = Part.m_W, H = Part.m_H;
-		const int Diff = Info.m_Difficulty;
-		const bool Flip = Part.Chance(50);
+		const SRoomTile *pTiles = Room == 0 ? s_aGrenadeRoom : (Room == 1 ? s_aLaserRoom : s_aShotgunRoom);
+		const int NumTiles = Room == 0 ? std::size(s_aGrenadeRoom) : (Room == 1 ? std::size(s_aLaserRoom) : std::size(s_aShotgunRoom));
+		// a part which is a bit larger than the room is rock around it
 		Part.m_Mirror = false;
-		Part.Border();
+		Part.Fill(0, Part.m_W - 1, 0, Part.m_H - 1, TILE_SOLID);
+		Part.Fill(1, ROOM_SIZE - 2, 1, ROOM_SIZE - 2, TILE_AIR);
 
-		const int NumCorridors = std::max(2, (H - 1) / 12);
-		int Number = Info.m_EntryNumber;
-		for(int c = 0; c < NumCorridors; c++)
+		const int Width = Part.m_W, Height = Part.m_H;
+		Part.m_W = ROOM_SIZE;
+		Part.m_H = ROOM_SIZE;
+		Part.m_Mirror = Part.Chance(50);
+		const int Switch = (*Info.m_pNextSwitch)++;
+		for(int i = 0; i < NumTiles; i++)
 		{
-			Part.m_Mirror = Flip != ((c & 1) != 0);
-			const bool Last = c == NumCorridors - 1;
-			const int Top = 1 + (H - 1) * c / NumCorridors;
-			const int Floor = (H - 1) * (c + 1) / NumCorridors;
-			Part.Fill(1, W - 2, Floor, Floor, TILE_SOLID);
-			if(c > 0)
-				Number = (*Info.m_pNextNumber)++;
-			// the checkpoint of this corridor
-			Part.Set(2, Floor - 1, TILE_UNFREEZE);
-			Part.Tele(2, Floor - 1, TILE_TELEOUT, Number);
-			if(c == 0 && Theme != PART_PLAIN)
-				Part.Set(4, Floor - 1, ENTITY_OFFSET + (Theme == PART_GRENADE ? ENTITY_WEAPON_GRENADE : (Theme == PART_LASER ? ENTITY_WEAPON_LASER : ENTITY_WEAPON_SHOTGUN)));
-
-			// a freeze pool on the ground, falling into it leads back to the checkpoint
-			const auto Pool = [&](int x0, int x1) {
-				Part.Fill(x0, x1, Floor - 2, Floor - 1, TILE_FREEZE);
-				for(int xx = x0; xx <= x1; xx++)
-					Part.Tele(xx, Floor - 1, TILE_TELEINEVIL, Number);
-			};
-			const auto NoHookCeiling = [&](int x0, int x1) {
-				Part.Fill(x0, x1, Top - 1, Top - 1, TILE_NOHOOK);
-			};
-			// a freeze field over the whole height with unfreeze behind it
-			const auto Field = [&](int x0, int Width) {
-				Part.Fill(x0, x0 + Width - 1, Top, Floor - 1, TILE_FREEZE);
-				for(int xx = x0; xx < x0 + Width; xx++)
-					Part.Tele(xx, Floor - 1, TILE_TELEINEVIL, Number);
-				Part.Fill(x0 + Width, x0 + Width, Top, Floor - 1, TILE_UNFREEZE);
-			};
-
-			const int End = W - 9;
-			int x = 8;
-			int Prev = -1;
-			// some corridors are almost empty
-			const bool Empty = Part.Chance(15);
-			while(x < End)
+			const SRoomTile &Tile = pTiles[i];
+			Part.Set(Tile.m_X, Tile.m_Y, Tile.m_Game);
+			if(Tile.m_Front)
 			{
-				int Kind = Empty ? 5 : Part.Rand(0, 5);
-				if(Kind == Prev)
-					Kind = (Kind + 1) % 6;
-				Prev = Kind;
-				const int Space = End - x;
-				int Used = 0;
-				if(Kind == 5)
-				{
-					// open space with a few small things
-					Used = std::min(Space, Part.Rand(6, 12));
-					if(Used >= 4)
-					{
-						const int Fx = x + Part.Rand(1, Used - 3);
-						const int Fy = Part.Rand(Top + 1, Floor - 5);
-						Part.Fill(Fx, Fx + 1, Fy, Fy, TILE_FREEZE);
-					}
-				}
-				else if(Kind == 4)
-				{
-					// freeze hanging from the ceiling, pass below it
-					Used = std::min(Space, Part.Rand(2, 6));
-					Part.Fill(x, x + Used - 1, Top, Floor - 4 - Part.Rand(0, 1), TILE_FREEZE);
-				}
-				else if(Kind == 3)
-				{
-					// glass blocks to jump over, freeze hanging above the gap between them
-					Used = std::min(Space, 7);
-					if(Used >= 7)
-					{
-						Part.GlassFill(x, x, Floor - Part.Rand(2, 3), Floor - 1);
-						Part.GlassFill(x + 6, x + 6, Floor - Part.Rand(2, 3), Floor - 1);
-						Part.Fill(x + 2, x + 4, Top, Top + 1, TILE_FREEZE);
-						Pool(x + 2, x + 4);
-					}
-				}
-				else if(Theme == PART_GRENADE && Kind < 2 && Space >= 10)
-				{
-					if(Kind == 0)
-					{
-						const int Width = Part.Rand(6 + Diff, std::min(9 + Diff, Space - 2));
-						Field(x, Width);
-						Used = Width + 1;
-					}
-					else
-					{
-						Used = std::min(Space, Part.Rand(13 + Diff, 17 + Diff));
-						NoHookCeiling(x, x + Used - 1);
-						Pool(x, x + Used - 1);
-					}
-				}
-				else if(Theme == PART_SHOTGUN && Kind < 2 && Space >= 9)
-				{
-					if(Kind == 0)
-					{
-						const int Width = Part.Rand(4, std::min(5 + Diff, Space - 2));
-						Field(x, Width);
-						Used = Width + 1;
-					}
-					else
-					{
-						Used = std::min(Space, Part.Rand(9 + Diff, 12 + Diff));
-						NoHookCeiling(x, x + Used - 1);
-						Pool(x, x + Used - 1);
-					}
-				}
-				else if(Theme == PART_LASER && Kind < 3)
-				{
-					// thin freeze curtains, unfreeze yourself after flying through
-					Used = 1 + (Diff > 1 && Part.Chance(50) ? 1 : 0);
-					Used = std::min(Used, Space);
-					Part.Fill(x, x + Used - 1, Top, Floor - 1, TILE_FREEZE);
-					for(int xx = x; xx < x + Used; xx++)
-						Part.Tele(xx, Floor - 1, TILE_TELEINEVIL, Number);
-					Used += std::min(Space - Used, 4);
-				}
-				else if(Kind == 1)
-				{
-					// a wide pool to swing over with the hook
-					Used = std::min(Space, Part.Rand(8 + 2 * Diff, 11 + 2 * Diff));
-					Pool(x, x + Used - 1);
-				}
-				else
-				{
-					Used = std::min(Space, Part.Rand(3 + Diff, 5 + Diff));
-					Pool(x, x + Used - 1);
-				}
-				x += Used + Part.Rand(4, 6);
+				int Flags = Tile.m_FrontFlags;
+				// a stopper to the left becomes one to the right
+				if(Part.m_Mirror && Tile.m_Front == TILE_STOP && (Flags == ROTATION_90 || Flags == ROTATION_270))
+					Flags ^= ROTATION_90 ^ ROTATION_270;
+				Part.Front(Tile.m_X, Tile.m_Y, Tile.m_Front, Flags);
 			}
-
-			if(!Last)
-			{
-				// drop into the next corridor
-				Part.Fill(W - 5, W - 2, Floor, Floor, TILE_AIR);
-			}
-			else
-			{
-				// take the weapons away and leave
-				if(Theme != PART_PLAIN)
-					Part.Set(W - 6, Floor - 1, ENTITY_OFFSET + ENTITY_ARMOR_1);
-				for(int y = Top; y < Floor; y++)
-					Part.Tele(W - 3, y, TILE_TELEINEVIL, Info.m_ExitNumber);
-			}
+			if(Tile.m_TeleType)
+				Part.Tele(Tile.m_X, Tile.m_Y, Tile.m_TeleType, Tile.m_TeleRole == 3 ? Info.m_ExitNumber : Info.m_EntryNumber);
+			if(Tile.m_SwitchType)
+				Part.Switch(Tile.m_X, Tile.m_Y, Tile.m_SwitchType, Switch, Tile.m_SwitchFlags, Tile.m_SwitchDelay);
 		}
+		Part.m_W = Width;
+		Part.m_H = Height;
 	}
 }
 
@@ -613,7 +452,7 @@ int DragCourseTeleNumbers(int W, int H)
 	int Columns, Rows;
 	PartGrid(W, H, Columns, Rows);
 	const int PartHeight = (H - 1) / Rows + 2;
-	return Columns * Rows * (PartHeight / 12 + 3);
+	return Columns * Rows * (PartHeight / 18 + 3);
 }
 
 bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCourse &Course, std::vector<SDragCheck> *pChecks)
@@ -628,6 +467,10 @@ bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCou
 	Course.m_vFrontFlags.assign(Size, 0);
 	Course.m_vTeleType.assign(Size, 0);
 	Course.m_vTeleNumber.assign(Size, 0);
+	Course.m_vSwitchType.assign(Size, 0);
+	Course.m_vSwitchNumber.assign(Size, 0);
+	Course.m_vSwitchFlags.assign(Size, 0);
+	Course.m_vSwitchDelay.assign(Size, 0);
 	if(pChecks)
 		pChecks->clear();
 
@@ -636,18 +479,22 @@ bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCou
 		PartGrid(W, H, Columns, Rows);
 	const int NumParts = Columns * Rows;
 
-	// which kind each part is: duo parts at both ends, solo parts with all themes in between
+	// which kind each part is: duo parts at both ends, the solo rooms in turns in between.
+	// A room is only used when the part is about its size.
 	std::vector<int> vKinds(NumParts, PART_DUO);
-	int aThemes[4] = {PART_PLAIN, PART_GRENADE, PART_LASER, PART_SHOTGUN};
-	std::shuffle(std::begin(aThemes), std::end(aThemes), Rng);
+	int aRooms[NUM_ROOMS] = {0, 1, 2};
+	std::shuffle(std::begin(aRooms), std::end(aRooms), Rng);
+	const bool RoomsFit = (W - 1) / Columns + 1 <= ROOM_SIZE + 10 && (H - 1) / Rows + 1 <= ROOM_SIZE + 12 &&
+			      (W - 1) / Columns + 1 >= ROOM_SIZE && (H - 1) / Rows + 1 >= ROOM_SIZE;
 	int NumSolo = 0;
-	for(int i = 1; i + 1 < NumParts; i++)
+	for(int i = 1; i + 1 < NumParts && RoomsFit; i++)
 	{
-		if(i % 2 == 1 || (vKinds[i - 1] == PART_DUO && std::uniform_int_distribution<int>(0, 2)(Rng) == 0))
-			vKinds[i] = aThemes[NumSolo++ % 4];
+		if(i % 2 == 1)
+			vKinds[i] = aRooms[NumSolo++ % NUM_ROOMS];
 	}
 
 	int NextNumber = Settings.m_FirstTeleNumber;
+	int NextSwitch = Settings.m_FirstSwitchNumber;
 	int EntryNumber = 0;
 	for(int i = 0; i < NumParts; i++)
 	{
@@ -666,6 +513,7 @@ bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCou
 		Info.m_Difficulty = std::clamp(Settings.m_Difficulty, 0, 2);
 		Info.m_Teleports = Settings.m_Teleports;
 		Info.m_pNextNumber = &NextNumber;
+		Info.m_pNextSwitch = &NextSwitch;
 		Info.m_pChecks = pChecks;
 		if(vKinds[i] == PART_DUO)
 			BuildDuoPart(Part, Info);

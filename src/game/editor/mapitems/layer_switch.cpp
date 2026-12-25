@@ -175,6 +175,18 @@ void CLayerSwitch::BrushDraw(CLayer *pBrush, vec2 WorldPos)
 	FlagModified(sx, sy, pSwitchLayer->m_Width, pSwitchLayer->m_Height);
 }
 
+void CLayerSwitch::SetSwitchTile(int x, int y, CSwitchTile Tile)
+{
+	const int Index = y * m_Width + x;
+	CSwitchTile &Old = m_pSwitchTile[Index];
+	const SSwitchTileStateChange::SData Previous{Old.m_Number, Old.m_Type, Old.m_Flags, Old.m_Delay, m_pTiles[Index].m_Index};
+	Old = Tile;
+	m_pTiles[Index].m_Index = Tile.m_Type;
+	m_pTiles[Index].m_Flags = Tile.m_Flags;
+	RecordStateChange(x, y, Previous, {Tile.m_Number, Tile.m_Type, Tile.m_Flags, Tile.m_Delay, Tile.m_Type});
+	FlagModified(x, y, 1, 1);
+}
+
 void CLayerSwitch::RecordStateChange(int x, int y, SSwitchTileStateChange::SData Previous, SSwitchTileStateChange::SData Current)
 {
 	SSwitchTileStateChange &Change = m_History[y][x];

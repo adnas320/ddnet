@@ -13,6 +13,7 @@ struct SDragCourseSettings
 	bool m_Teleports = true; // teleporting sea floors with checkpoints and traps
 	bool m_Parts = true; // large zones are split into parts which are linked by teleporters
 	int m_FirstTeleNumber = 1;
+	int m_FirstSwitchNumber = 1;
 };
 
 // the layers of a generated course, every vector has width * height entries, row by row
@@ -23,6 +24,10 @@ struct SDragCourse
 	std::vector<unsigned char> m_vFrontFlags;
 	std::vector<unsigned char> m_vTeleType;
 	std::vector<unsigned char> m_vTeleNumber;
+	std::vector<unsigned char> m_vSwitchType;
+	std::vector<unsigned char> m_vSwitchNumber;
+	std::vector<unsigned char> m_vSwitchFlags;
+	std::vector<unsigned char> m_vSwitchDelay;
 };
 
 // a place where a frozen player has to be dragged to a goal, used to test the generator
@@ -41,8 +46,8 @@ struct SDragCheck
  * player walks on top of one tile wide bars which only touch at their corners,
  * the other one lies frozen below and has to be dragged along by hooking through
  * these cracks. Each of them ends with a freeze pit which only one of the players
- * can pass without help. Large zones get several parts, some of them are solo
- * parts with freeze obstacles and weapons, linked by teleporters.
+ * can pass without help. Large zones get several parts which are linked by
+ * teleporters, between the duo parts are hand made solo rooms with weapons.
  *
  * @param pChecks if not null, receives the places where a player has to be dragged
  *

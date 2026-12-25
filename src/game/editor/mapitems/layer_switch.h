@@ -24,6 +24,8 @@ public:
 	~CLayerSwitch() override;
 
 	CSwitchTile *m_pSwitchTile;
+	// places one tile with all its values, can be undone
+	void SetSwitchTile(int x, int y, CSwitchTile Tile);
 	unsigned char m_SwitchNumber;
 	unsigned char m_SwitchDelay;
 

@@ -85,6 +85,32 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 				}
 			}
 		}
+		std::shared_ptr<CLayerSwitch> pCourseSwitch = Map()->m_pSwitchLayer;
+		if(pCourseSwitch && (pCourseSwitch->m_Width <= X1 || pCourseSwitch->m_Height <= Y1))
+		{
+			ShowFileDialogError("The switch layer is smaller than the zone.");
+			return;
+		}
+		if(pCourseSwitch)
+		{
+			for(int y = 0; y < pCourseSwitch->m_Height; y++)
+			{
+				for(int x = 0; x < pCourseSwitch->m_Width; x++)
+				{
+					if(x >= X0 && x <= X1 && y >= Y0 && y <= Y1)
+						continue;
+					const CSwitchTile &Switch = pCourseSwitch->m_pSwitchTile[(size_t)y * pCourseSwitch->m_Width + x];
+					if(Switch.m_Type != 0)
+						Settings.m_FirstSwitchNumber = std::max(Settings.m_FirstSwitchNumber, Switch.m_Number + 1);
+				}
+			}
+		}
+		// a course has at most one switch per part
+		if(Settings.m_FirstSwitchNumber > 200)
+		{
+			ShowFileDialogError("The map already uses too many switch numbers.");
+			return;
+		}
 		if(Settings.m_FirstTeleNumber + DragCourseTeleNumbers(W, H) > 255)
 		{
 			ShowFileDialogError("The map already uses too many teleporter numbers.");
@@ -133,6 +159,20 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 		// old teleporters inside the zone are removed
 		if(pCourseTele && pCourseTele->m_Width > X1 && pCourseTele->m_Height > Y1)
 			Job.m_pTeleLayer = pCourseTele;
+		const bool HasSwitches = std::any_of(Course.m_vSwitchType.begin(), Course.m_vSwitchType.end(), [](unsigned char Type) { return Type != 0; });
+		if(!pCourseSwitch && HasSwitches)
+		{
+			pCourseSwitch = std::make_shared<CLayerSwitch>(Map(), pGameLayer->m_Width, pGameLayer->m_Height);
+			Map()->MakeSwitchLayer(pCourseSwitch);
+			AddLayer(pCourseSwitch);
+		}
+		Job.m_pSwitchLayer = pCourseSwitch;
+		if(pCourseSwitch)
+		{
+			Job.m_vSwitch.resize((size_t)W * H);
+			for(size_t i = 0; i < Job.m_vSwitch.size(); i++)
+				Job.m_vSwitch[i] = {Course.m_vSwitchNumber[i], Course.m_vSwitchType[i], Course.m_vSwitchFlags[i], Course.m_vSwitchDelay[i]};
+		}
 
 		Job.m_Duration = std::clamp((float)W * (float)H * 0.0015f, 2.0f, 8.0f);
 		return;
@@ -1948,6 +1988,16 @@ void CEditor::StepGeneratorJob(bool Finish)
 			{
 				pGameLayer->SetTile(LayerX, LayerY, CTile{NewTile});
 				Job.m_Changes++;
+			}
+			if(Job.m_pSwitchLayer)
+			{
+				const CSwitchTile New = Job.m_vSwitch[(size_t)y * Job.m_W + xx];
+				const CSwitchTile OldSwitch = Job.m_pSwitchLayer->m_pSwitchTile[(size_t)LayerY * Job.m_pSwitchLayer->m_Width + LayerX];
+				if(OldSwitch.m_Type != New.m_Type || (New.m_Type != 0 && (OldSwitch.m_Number != New.m_Number || OldSwitch.m_Flags != New.m_Flags || OldSwitch.m_Delay != New.m_Delay)))
+				{
+					Job.m_pSwitchLayer->SetSwitchTile(LayerX, LayerY, New);
+					Job.m_Changes++;
+				}
 			}
 			if(Job.m_pTeleLayer)
 			{

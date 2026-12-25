@@ -464,6 +464,8 @@ public:
 		std::shared_ptr<CLayerFront> m_pFrontLayer;
 		std::vector<unsigned char> m_vFront;
 		std::vector<unsigned char> m_vFrontFlags;
+		std::shared_ptr<CLayerSwitch> m_pSwitchLayer;
+		std::vector<CSwitchTile> m_vSwitch;
 		std::vector<std::shared_ptr<IEditorAction>> m_vpActions;
 	};
 	SGeneratorJob m_GeneratorJob;
