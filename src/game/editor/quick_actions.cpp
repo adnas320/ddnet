@@ -62,7 +62,9 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 		Settings.m_Difficulty = m_GeneratorDifficulty;
 		Settings.m_Seed = m_GeneratorSeed++ * 2654435761u + (unsigned)std::chrono::steady_clock::now().time_since_epoch().count();
 		// teleporters and front tiles need layers which cover the zone
-		Settings.m_Teleports = m_GeneratorTeleports && (!pCourseTele || (pCourseTele->m_Width > X1 && pCourseTele->m_Height > Y1));
+		const bool TeleFits = !pCourseTele || (pCourseTele->m_Width > X1 && pCourseTele->m_Height > Y1);
+		Settings.m_Teleports = m_GeneratorTeleports && TeleFits;
+		Settings.m_Parts = TeleFits;
 		if(pCourseFront && (pCourseFront->m_Width <= X1 || pCourseFront->m_Height <= Y1))
 		{
 			ShowFileDialogError("The front layer is smaller than the zone.");
@@ -83,8 +85,11 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 				}
 			}
 		}
-		if(Settings.m_FirstTeleNumber + DragCourseStretches(H) > 255)
-			Settings.m_Teleports = false;
+		if(Settings.m_FirstTeleNumber + DragCourseTeleNumbers(W, H) > 255)
+		{
+			ShowFileDialogError("The map already uses too many teleporter numbers.");
+			return;
+		}
 
 		SDragCourse Course;
 		if(!BuildDragCourse(W, H, Settings, Course))
@@ -118,7 +123,8 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 			AddLayer(pCourseFront);
 		}
 		Job.m_pFrontLayer = pCourseFront;
-		if(!pCourseTele && Settings.m_Teleports)
+		const bool HasTeles = std::any_of(Job.m_vTeleType.begin(), Job.m_vTeleType.end(), [](unsigned char Type) { return Type != 0; });
+		if(!pCourseTele && HasTeles)
 		{
 			pCourseTele = std::make_shared<CLayerTele>(Map(), pGameLayer->m_Width, pGameLayer->m_Height);
 			Map()->MakeTeleLayer(pCourseTele);

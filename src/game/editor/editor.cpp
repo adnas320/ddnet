@@ -4439,7 +4439,7 @@ void CEditor::RenderGeneratorOverlay()
 				m_GeneratorPart = !m_GeneratorPart;
 			static char s_Cracks;
 			Row.VSplitLeft(2.0f, nullptr, &Row);
-			if(DoButton_Editor(&s_Cracks, "Drag duo (sticks)", m_GeneratorCracks, &Row, BUTTONFLAG_LEFT, "Two players: thin sticks which touch at their corners, hook your partner through the cracks and drag them along. Builds a whole course, only difficulty and teleports are used. Turn off for the other generator."))
+			if(DoButton_Editor(&s_Cracks, "Drag duo (sticks)", m_GeneratorCracks, &Row, BUTTONFLAG_LEFT, "Two players: thin sticks to drag your partner along, large zones also get solo parts. Builds a whole course, only difficulty and teleports are used. Turn off for the other generator."))
 				m_GeneratorCracks = !m_GeneratorCracks;
 		}
 
