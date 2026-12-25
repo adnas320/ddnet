@@ -460,6 +460,10 @@ public:
 		int m_Changes = 0;
 		int m_GameGroupIndex = 0;
 		std::shared_ptr<CLayerTele> m_pTeleLayer;
+		// only set when the generator also places front tiles
+		std::shared_ptr<CLayerFront> m_pFrontLayer;
+		std::vector<unsigned char> m_vFront;
+		std::vector<unsigned char> m_vFrontFlags;
 		std::vector<std::shared_ptr<IEditorAction>> m_vpActions;
 	};
 	SGeneratorJob m_GeneratorJob;

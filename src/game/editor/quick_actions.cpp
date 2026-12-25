@@ -56,13 +56,43 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 	if(m_GeneratorCracks)
 	{
 		// two player course out of sticks: built directly by its own generator, no search is needed
-		std::vector<unsigned char> vTiles;
-		const unsigned Seed = m_GeneratorSeed++ * 2654435761u + (unsigned)std::chrono::steady_clock::now().time_since_epoch().count();
-		if(!BuildDragCourse(W, H, m_GeneratorDifficulty, Seed, vTiles))
+		std::shared_ptr<CLayerTele> pCourseTele = Map()->m_pTeleLayer;
+		std::shared_ptr<CLayerFront> pCourseFront = Map()->m_pFrontLayer;
+		SDragCourseSettings Settings;
+		Settings.m_Difficulty = m_GeneratorDifficulty;
+		Settings.m_Seed = m_GeneratorSeed++ * 2654435761u + (unsigned)std::chrono::steady_clock::now().time_since_epoch().count();
+		// teleporters and front tiles need layers which cover the zone
+		Settings.m_Teleports = m_GeneratorTeleports && (!pCourseTele || (pCourseTele->m_Width > X1 && pCourseTele->m_Height > Y1));
+		if(pCourseFront && (pCourseFront->m_Width <= X1 || pCourseFront->m_Height <= Y1))
+		{
+			ShowFileDialogError("The front layer is smaller than the zone.");
+			return;
+		}
+		// numbers which the rest of the map does not use yet
+		if(pCourseTele)
+		{
+			for(int y = 0; y < pCourseTele->m_Height; y++)
+			{
+				for(int x = 0; x < pCourseTele->m_Width; x++)
+				{
+					if(x >= X0 && x <= X1 && y >= Y0 && y <= Y1)
+						continue;
+					const CTeleTile &Tele = pCourseTele->m_pTeleTile[(size_t)y * pCourseTele->m_Width + x];
+					if(Tele.m_Type != 0)
+						Settings.m_FirstTeleNumber = std::max(Settings.m_FirstTeleNumber, Tele.m_Number + 1);
+				}
+			}
+		}
+		if(Settings.m_FirstTeleNumber + DragCourseStretches(H) > 255)
+			Settings.m_Teleports = false;
+
+		SDragCourse Course;
+		if(!BuildDragCourse(W, H, Settings, Course))
 		{
 			ShowFileDialogError("The zone is too small for the drag course. It has to be at least 40 x 24 tiles.");
 			return;
 		}
+
 		SGeneratorJob &Job = m_GeneratorJob;
 		Job = SGeneratorJob();
 		Job.m_Running = true;
@@ -70,13 +100,34 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 		Job.m_Y0 = Y0;
 		Job.m_W = W;
 		Job.m_H = H;
-		Job.m_vTile = std::move(vTiles);
-		Job.m_vTeleType.assign((size_t)W * H, 0);
-		Job.m_vTeleNum.assign((size_t)W * H, 0);
+		Job.m_vTile = std::move(Course.m_vGame);
+		Job.m_vTeleType = std::move(Course.m_vTeleType);
+		Job.m_vTeleNum = std::move(Course.m_vTeleNumber);
+		Job.m_vFront = std::move(Course.m_vFront);
+		Job.m_vFrontFlags = std::move(Course.m_vFrontFlags);
 		Job.m_GameGroupIndex = std::find(Map()->m_vpGroups.begin(), Map()->m_vpGroups.end(), Map()->m_pGameGroup) - Map()->m_vpGroups.begin();
+
+		const auto AddLayer = [&](const std::shared_ptr<CLayer> &pLayer) {
+			Map()->m_pGameGroup->AddLayer(pLayer);
+			Job.m_vpActions.push_back(std::make_shared<CEditorActionAddLayer>(Map(), Job.m_GameGroupIndex, (int)Map()->m_pGameGroup->m_vpLayers.size() - 1));
+		};
+		if(!pCourseFront)
+		{
+			pCourseFront = std::make_shared<CLayerFront>(Map(), pGameLayer->m_Width, pGameLayer->m_Height);
+			Map()->MakeFrontLayer(pCourseFront);
+			AddLayer(pCourseFront);
+		}
+		Job.m_pFrontLayer = pCourseFront;
+		if(!pCourseTele && Settings.m_Teleports)
+		{
+			pCourseTele = std::make_shared<CLayerTele>(Map(), pGameLayer->m_Width, pGameLayer->m_Height);
+			Map()->MakeTeleLayer(pCourseTele);
+			AddLayer(pCourseTele);
+		}
 		// old teleporters inside the zone are removed
-		if(Map()->m_pTeleLayer && Map()->m_pTeleLayer->m_Width > X1 && Map()->m_pTeleLayer->m_Height > Y1)
-			Job.m_pTeleLayer = Map()->m_pTeleLayer;
+		if(pCourseTele && pCourseTele->m_Width > X1 && pCourseTele->m_Height > Y1)
+			Job.m_pTeleLayer = pCourseTele;
+
 		Job.m_Duration = std::clamp((float)W * (float)H * 0.0015f, 2.0f, 8.0f);
 		return;
 	}
@@ -1870,7 +1921,24 @@ void CEditor::StepGeneratorJob(bool Finish)
 			const int LayerX = Job.m_X0 + xx, LayerY = Job.m_Y0 + y;
 			const unsigned char NewTile = Job.m_vTile[(size_t)y * Job.m_W + xx];
 			const CTile Old = pGameLayer->m_pTiles[(size_t)LayerY * pGameLayer->m_Width + LayerX];
-			if(Old.m_Index != NewTile || Old.m_Flags != 0)
+			if(Job.m_pFrontLayer)
+			{
+				// written directly: the setters of the game and front layer change each other
+				if(Old.m_Index != NewTile || Old.m_Flags != 0)
+				{
+					pGameLayer->CLayerTiles::SetTile(LayerX, LayerY, CTile{NewTile}); // NOLINT(bugprone-parent-virtual-call)
+					Job.m_Changes++;
+				}
+				const unsigned char NewFront = Job.m_vFront[(size_t)y * Job.m_W + xx];
+				const unsigned char NewFlags = Job.m_vFrontFlags[(size_t)y * Job.m_W + xx];
+				const CTile OldFront = Job.m_pFrontLayer->m_pTiles[(size_t)LayerY * Job.m_pFrontLayer->m_Width + LayerX];
+				if(OldFront.m_Index != NewFront || OldFront.m_Flags != NewFlags)
+				{
+					Job.m_pFrontLayer->CLayerTiles::SetTile(LayerX, LayerY, CTile{NewFront, NewFlags}); // NOLINT(bugprone-parent-virtual-call)
+					Job.m_Changes++;
+				}
+			}
+			else if(Old.m_Index != NewTile || Old.m_Flags != 0)
 			{
 				pGameLayer->SetTile(LayerX, LayerY, CTile{NewTile});
 				Job.m_Changes++;
