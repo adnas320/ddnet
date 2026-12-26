@@ -340,8 +340,10 @@ public:
 	int NumEchoes() const { return (int)m_vEchoes.size(); }
 	void GetEcho(int Index, vec2 &Pos, float &Alpha) const;
 
-	// a soft light around a flying grenade, additive blending has to be enabled by the caller
-	void RenderProjectileGlow(vec2 Pos, float Size, ColorRGBA Color) const;
+	// the light of a flying grenade as set up with cl_visuals_glow_*. pTail are the places the grenade
+	// was at before, the newest first, at most MAX_GLOW_TAIL of them.
+	static constexpr int MAX_GLOW_TAIL = 30;
+	void RenderGrenadeGlow(vec2 Pos, const vec2 *pTail, int NumTail, float Alpha, int Seed, float Scale = 1.0f) const;
 
 	// color of the shimmering own name in the scoreboard for the character with the given index
 	ColorRGBA NameShimmerColor(int CharIndex) const;

@@ -933,6 +933,12 @@ public:
 	bool m_aSelfCamId[MAX_CLIENTS] = {};
 	vec2 m_SelfCamOffset = vec2(0.0f, 0.0f);
 	bool m_SelfCamZooming = false;
+	// the part of it which frames others, and the state of the soft following of the own tee
+	vec2 m_SelfCamGroup = vec2(0.0f, 0.0f);
+	vec2 m_SelfCamFollow = vec2(0.0f, 0.0f);
+	vec2 m_SelfCamLook = vec2(0.0f, 0.0f);
+	float m_SelfCamSpeed = 0.0f;
+	bool m_SelfCamHasFollow = false;
 	void ResetSelfCam();
 	void UpdateSelfCam();
 

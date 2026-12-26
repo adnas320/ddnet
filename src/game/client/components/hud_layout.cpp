@@ -19,32 +19,7 @@ namespace
 	const char *const ELEMENT_NAMES[CHudLayout::NUM_ELEMENTS] = {
 		"Здоровье и патроны", "Способности", "Таймер", "Счёт", "Рекорд", "Время на карте", "FPS и пинг",
 		"Часы", "Скорость и позиция", "Наблюдатели", "Панель наблюдения", "Дамми", "Разминка", "Голосование",
-		"Лента убийств", "Чат", "Объявления"};
-
-	// where the game draws an element by default, the screen being 300 units high and Width wide
-	CUIRect DefaultRect(int Element, float Width)
-	{
-		switch(Element)
-		{
-		case CHudLayout::HEALTH: return {5.0f, 5.0f, 122.0f, 23.0f};
-		case CHudLayout::PLAYER_STATE: return {5.0f, 29.0f, 122.0f, 40.0f};
-		case CHudLayout::TIMER: return {Width / 2.0f - 25.0f, 1.0f, 50.0f, 13.0f};
-		case CHudLayout::SCORE: return {Width - 80.0f, 227.0f, 80.0f, 60.0f};
-		case CHudLayout::RECORD: return {5.0f, 74.0f, 80.0f, 15.0f};
-		case CHudLayout::RACE_TIME: return {Width / 2.0f - 45.0f, 19.0f, 90.0f, 27.0f};
-		case CHudLayout::FPS: return {Width - 52.0f, 3.0f, 50.0f, 30.0f};
-		case CHudLayout::LOCAL_TIME: return {Width / 7.0f * 3.0f - 27.0f, 1.0f, 28.0f, 11.0f};
-		case CHudLayout::MOVEMENT: return {Width - 62.0f, 170.0f, 62.0f, 54.0f};
-		case CHudLayout::SPECTATOR_COUNT: return {Width - 40.0f, 118.0f, 40.0f, 15.0f};
-		case CHudLayout::SPECTATOR_INFO: return {Width - 180.0f, 285.0f, 180.0f, 15.0f};
-		case CHudLayout::DUMMY_ACTIONS: return {Width - 18.0f, 137.0f, 18.0f, 30.0f};
-		case CHudLayout::WARMUP: return {Width / 2.0f - 60.0f, 48.0f, 120.0f, 45.0f};
-		case CHudLayout::VOTE: return {0.0f, 92.0f, 120.0f, 40.0f};
-		case CHudLayout::KILLFEED: return {Width - 120.0f, 36.0f, 118.0f, 60.0f};
-		case CHudLayout::CHAT: return {5.0f, 190.0f, 200.0f, 105.0f};
-		default: return {Width / 2.0f - 90.0f, 38.0f, 180.0f, 17.0f};
-		}
-	}
+		"Лента убийств", "Чат", "Объявления", "Клавиатура и мышь", "Радар", "Замороженные"};
 
 	enum EButton
 	{
@@ -64,6 +39,38 @@ namespace
 	}
 
 } // namespace
+
+// where the game draws an element by default, the screen being 300 units high and Width wide
+CUIRect CHudLayout::DefaultRect(int Element, float Width)
+{
+	switch(Element)
+	{
+	case CHudLayout::HEALTH: return {5.0f, 5.0f, 122.0f, 23.0f};
+	case CHudLayout::PLAYER_STATE: return {5.0f, 29.0f, 122.0f, 40.0f};
+	case CHudLayout::TIMER: return {Width / 2.0f - 25.0f, 1.0f, 50.0f, 13.0f};
+	case CHudLayout::SCORE: return {Width - 80.0f, 227.0f, 80.0f, 60.0f};
+	case CHudLayout::RECORD: return {5.0f, 74.0f, 80.0f, 15.0f};
+	case CHudLayout::RACE_TIME: return {Width / 2.0f - 45.0f, 19.0f, 90.0f, 27.0f};
+	case CHudLayout::FPS: return {Width - 52.0f, 3.0f, 50.0f, 30.0f};
+	case CHudLayout::LOCAL_TIME: return {Width / 7.0f * 3.0f - 27.0f, 1.0f, 28.0f, 11.0f};
+	case CHudLayout::MOVEMENT: return {Width - 62.0f, 170.0f, 62.0f, 54.0f};
+	case CHudLayout::SPECTATOR_COUNT: return {Width - 40.0f, 118.0f, 40.0f, 15.0f};
+	case CHudLayout::SPECTATOR_INFO: return {Width - 180.0f, 285.0f, 180.0f, 15.0f};
+	case CHudLayout::DUMMY_ACTIONS: return {Width - 18.0f, 137.0f, 18.0f, 30.0f};
+	case CHudLayout::WARMUP: return {Width / 2.0f - 60.0f, 48.0f, 120.0f, 45.0f};
+	case CHudLayout::VOTE: return {0.0f, 92.0f, 120.0f, 40.0f};
+	case CHudLayout::KILLFEED: return {Width - 120.0f, 36.0f, 118.0f, 60.0f};
+	case CHudLayout::CHAT: return {5.0f, 190.0f, 200.0f, 105.0f};
+	case CHudLayout::KEYS: return {Width / 2.0f - 55.0f, 248.0f, 109.0f, 46.0f};
+	case CHudLayout::RADAR:
+	{
+		const float Size = 54.0f * g_Config.m_ClHudRadarSize / 100.0f;
+		return {5.0f, 134.0f, Size, Size};
+	}
+	case CHudLayout::FROZEN: return {Width / 2.0f - 90.0f, 58.0f, 180.0f, 24.0f};
+	default: return {Width / 2.0f - 90.0f, 38.0f, 180.0f, 17.0f};
+	}
+}
 
 CHudLayout::CScope::CScope(CHudLayout &Layout, EElement Element) :
 	m_pGraphics(Layout.Graphics()),
@@ -129,6 +136,9 @@ bool CHudLayout::IsUsed(int Element) const
 	case KILLFEED: return g_Config.m_ClShowKillMessages || g_Config.m_ClShowFinishMessages;
 	case CHAT: return g_Config.m_ClShowChat != 0;
 	case BROADCAST: return g_Config.m_ClShowBroadcasts != 0;
+	case KEYS: return Hud && g_Config.m_ClHudKeys;
+	case RADAR: return Hud && g_Config.m_ClHudRadar;
+	case FROZEN: return Hud && g_Config.m_ClHudFrozen;
 	default: return false;
 	}
 }

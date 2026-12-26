@@ -7,6 +7,7 @@
 #include <engine/graphics.h>
 
 #include <game/client/component.h>
+#include <game/client/ui_rect.h>
 
 // Modular HUD: every part of the HUD can be moved and made transparent with the in-game editor.
 class CHudLayout : public CComponent
@@ -32,6 +33,9 @@ public:
 		KILLFEED,
 		CHAT,
 		BROADCAST,
+		KEYS,
+		RADAR,
+		FROZEN,
 		NUM_ELEMENTS,
 	};
 
@@ -55,6 +59,9 @@ public:
 	void OnRender() override;
 	bool OnInput(const IInput::CEvent &Event) override;
 	bool OnCursorMove(float x, float y, IInput::ECursorType CursorType) override;
+
+	// where the game draws an element by default, the screen being 300 units high and Width wide
+	static CUIRect DefaultRect(int Element, float Width);
 
 	// movement of an element, the screen being 300 units high
 	vec2 Offset(EElement Element);

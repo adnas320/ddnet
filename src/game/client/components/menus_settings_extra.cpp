@@ -441,29 +441,37 @@ void CMenus::RenderSettingsFonts(CUIRect MainView)
 
 // ---------------------------------------------------------------- Эффекты
 
-// the cards of the effects at the top of the tab "Visuals", the columns are filled from the top
-void CMenus::RenderVisualsFx(CUIRect &Left, CUIRect &Middle, CUIRect &Right)
+// the cards of the effects for the tab "Visuals", the tab decides where they are
+void CMenus::RenderVisualsFx(EVisualsFxCard Which, CUIRect &Column)
 {
 	CARD_HELPERS
 
-	static const char *const s_apExtras[20] = {
-		"Аура", "Орбитальные шары", "Нимб", "Крылья", "Мерцающие звёзды", "Цветной шлейф", "Радужный круг под ногами", "Электрические искры", "Пиксели вверх", "Корона",
-		"Кошачьи ушки", "Шарф на ветру", "Бабочки", "Пламя за спиной", "Парящие кристаллы", "Созвездие", "Волны", "Нотки", "Щит-шестиугольник", "Бантик"};
-	static int s_aExtraButtons[20];
-	const auto DoExtras = [&](CUIRect &Column, const char *pTitle, int First) {
-		CUIRect Card = BeginCard(Column, pTitle, 10);
-		for(int i = First; i < First + 10; i++)
-		{
-			CUIRect Button = NextRow(Card, i == First + 9);
-			if(DoButton_CheckBox(&s_aExtraButtons[i], s_apExtras[i], (g_Config.m_ClFxExtra >> i) & 1, &Button))
-				g_Config.m_ClFxExtra ^= 1 << i;
-		}
-	};
-	DoExtras(Left, "Эффекты в цветах скина", 10);
-	DoExtras(Middle, "Визуалы вокруг тии", 0);
-
-	CUIRect Card = BeginCard(Right, "Modular HUD", 2);
+	if(Which == VISUALS_FX_AROUND || Which == VISUALS_FX_SKIN_COLORS)
 	{
+		static const char *const s_apExtras[20] = {
+			"Аура", "Орбитальные шары", "Нимб", "Крылья", "Мерцающие звёзды", "Цветной шлейф", "Радужный круг под ногами", "Электрические искры", "Пиксели вверх", "Корона",
+			"Кошачьи ушки", "Шарф на ветру", "Бабочки", "Пламя за спиной", "Парящие кристаллы", "Созвездие", "Волны", "Нотки", "Щит-шестиугольник", "Бантик"};
+		static int s_aExtraButtons[20];
+		const auto DoExtras = [&](CUIRect &Column, const char *pTitle, int First) {
+			CUIRect Card = BeginCard(Column, pTitle, 10);
+			for(int i = First; i < First + 10; i++)
+			{
+				CUIRect Button = NextRow(Card, i == First + 9);
+				if(DoButton_CheckBox(&s_aExtraButtons[i], s_apExtras[i], (g_Config.m_ClFxExtra >> i) & 1, &Button))
+					g_Config.m_ClFxExtra ^= 1 << i;
+			}
+		};
+		if(Which == VISUALS_FX_AROUND)
+			DoExtras(Column, "Визуалы вокруг тии", 0);
+		else
+			DoExtras(Column, "Эффекты в цветах скина", 10);
+		return;
+	}
+
+	CUIRect Card;
+	if(Which == VISUALS_FX_HUD_EDITOR)
+	{
+		Card = BeginCard(Column, "Modular HUD", 2);
 		static CButtonContainer s_HudButton;
 		static bool s_HudOffline = false;
 		CUIRect Row = NextRow(Card);
@@ -474,22 +482,21 @@ void CMenus::RenderVisualsFx(CUIRect &Left, CUIRect &Middle, CUIRect &Right)
 				SetActive(false);
 		}
 		DoText(Card, s_HudOffline && Client()->State() == IClient::STATE_OFFLINE ? "Откройте на сервере или в демке." : "Двигать, прозрачность, сброс.", true);
+		return;
 	}
-	Card = BeginCard(Right, "Прозрачность своего тии", 1);
+	if(Which == VISUALS_FX_OWN_ALPHA)
 	{
+		Card = BeginCard(Column, "Прозрачность своего тии", 1);
 		CUIRect Row = NextRow(Card, true);
 		Ui()->DoScrollbarOption(&g_Config.m_ClOwnTeeAlpha, &g_Config.m_ClOwnTeeAlpha, &Row, "Видимость", 0, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
+		return;
 	}
-	Card = BeginCard(Right, "Хук", 2);
-	DoToggle(Card, g_Config.m_ClFxHookRgb, "RGB-хук (радужная спираль)");
-	DoToggle(Card, g_Config.m_ClFxHookPulse, "Импульсы и вспышка захвата", true);
-
-	// the next row of cards starts below the longest column
-	const float Below = std::max(Left.y, std::max(Middle.y, Right.y));
-	for(CUIRect *pColumn : {&Left, &Middle, &Right})
+	if(Which == VISUALS_FX_HOOK)
 	{
-		pColumn->h -= Below - pColumn->y;
-		pColumn->y = Below;
+		Card = BeginCard(Column, "Эффекты хука", 2);
+		DoToggle(Card, g_Config.m_ClFxHookRgb, "RGB-хук (радужная спираль)");
+		DoToggle(Card, g_Config.m_ClFxHookPulse, "Импульсы и вспышка захвата", true);
+		return;
 	}
 
 	const float Now = (float)std::fmod(Client()->LocalTime(), 10000.0);
@@ -562,9 +569,13 @@ void CMenus::RenderVisualsFx(CUIRect &Left, CUIRect &Middle, CUIRect &Right)
 	};
 	static const char *s_apComboStyles[4] = {"Цифры", "Рамка", "Искры", "Неон"};
 	static const char *s_apLaserStyles[4] = {"Молния", "Пульс", "Плазма", "Кристалл"};
-	DoEffectCard(Middle, "Комбо хаммера", g_Config.m_ClFxHammer, g_Config.m_ClFxHammerPower, g_Config.m_ClFxHammerColor, 1769369u, g_Config.m_ClFxHammerStyle, s_apComboStyles, false);
-	DoEffectCard(Right, "Эффект лазера", g_Config.m_ClFxLaser, g_Config.m_ClFxLaserPower, g_Config.m_ClFxLaserColor, 9240486u, g_Config.m_ClFxLaserStyle, s_apLaserStyles, true);
-	Card = BeginCard(Left, "Как работает комбо", 4);
+	if(Which == VISUALS_FX_LASER)
+	{
+		DoEffectCard(Column, "Эффект лазера", g_Config.m_ClFxLaser, g_Config.m_ClFxLaserPower, g_Config.m_ClFxLaserColor, 9240486u, g_Config.m_ClFxLaserStyle, s_apLaserStyles, true);
+		return;
+	}
+	DoEffectCard(Column, "Комбо хаммера", g_Config.m_ClFxHammer, g_Config.m_ClFxHammerPower, g_Config.m_ClFxHammerColor, 1769369u, g_Config.m_ClFxHammerStyle, s_apComboStyles, false);
+	Card = BeginCard(Column, "Как работает комбо", 4);
 	DoText(Card, "Бейте игрока хаммером: под ним");
 	DoText(Card, "появляется x1, x2, x3...");
 	DoText(Card, "Секунда без удара сбрасывает комбо,");

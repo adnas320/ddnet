@@ -2385,7 +2385,8 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 	}
 
 	// the self camera is not centered on the own tee, so the server has to send a larger area
-	if(g_Config.m_ClSelfCam && !m_Snap.m_SpecInfo.m_Active && m_Camera.ZoomAllowed())
+	// (the radar, the arrows and the list of frozen players need the players around, too)
+	if((g_Config.m_ClSelfCam || g_Config.m_ClHudRadar || g_Config.m_ClHudArrows || g_Config.m_ClHudFrozen) && !m_Snap.m_SpecInfo.m_Active && m_Camera.ZoomAllowed())
 		ShowDistanceZoom *= 2.0f;
 
 	float Deadzone = m_Camera.Deadzone();

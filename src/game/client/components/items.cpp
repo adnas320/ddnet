@@ -104,7 +104,7 @@ void CItems::RenderProjectile(const CProjectileData *pCurrent, int ItemId, const
 	if(CurWeapon == WEAPON_GRENADE)
 	{
 		const bool Glow = g_Config.m_ClVisualsGrenadeGlow != 0;
-		if(!Glow)
+		if(!Glow || g_Config.m_ClVisualsGlowSmoke)
 			GameClient()->m_Effects.SmokeTrail(Pos, Vel * -1, Alpha, 0.0f);
 		static float s_Time = 0.0f;
 		static float s_LastLocalTime = LocalTime();
@@ -114,25 +114,17 @@ void CItems::RenderProjectile(const CProjectileData *pCurrent, int ItemId, const
 
 		if(Glow)
 		{
-			ColorRGBA Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClVisualsGrenadeGlowColor));
-			const float Size = 64.0f * g_Config.m_ClVisualsGrenadeGlowSize / 100.0f;
-			Graphics()->BlendAdditive();
-			// a short soft tail along the path which was just flown, then the light around the grenade
-			for(int i = 6; i >= 1; i--)
+			// a short tail along the path which was just flown
+			vec2 aTail[CVisuals::MAX_GLOW_TAIL];
+			int NumTail = 0;
+			for(int i = 1; i <= g_Config.m_ClVisualsGlowTail && i <= CVisuals::MAX_GLOW_TAIL; i++)
 			{
 				const float TailTime = Ct - i * 0.014f;
 				if(TailTime < 0.0f)
-					continue;
-				const float Part = 1.0f - i / 7.0f;
-				Color.a = Alpha * 0.35f * Part;
-				GameClient()->m_Visuals.RenderProjectileGlow(CalcPos(pCurrent->m_StartPos, pCurrent->m_StartVel, Curvature, Speed, TailTime), Size * (0.35f + 0.55f * Part), Color);
+					break;
+				aTail[NumTail++] = CalcPos(pCurrent->m_StartPos, pCurrent->m_StartVel, Curvature, Speed, TailTime);
 			}
-			const float Pulse = 0.92f + 0.08f * std::sin(LocalTime() * 14.0f + ItemId);
-			Color.a = Alpha * 0.75f;
-			GameClient()->m_Visuals.RenderProjectileGlow(Pos, Size * 1.5f * Pulse, Color);
-			Color.a = Alpha;
-			GameClient()->m_Visuals.RenderProjectileGlow(Pos, Size * 0.75f, Color);
-			Graphics()->BlendNormal();
+			GameClient()->m_Visuals.RenderGrenadeGlow(Pos, aTail, NumTail, Alpha, ItemId);
 		}
 	}
 	else
@@ -773,7 +765,7 @@ void CItems::ReconstructSmokeTrail(const CProjectileData *pCurrent, int DestroyT
 	if(!GameClient()->AntiPingGunfire() || !LocalPlayerInGame)
 		return;
 	// the glow replaces the smoke of grenades
-	if(pCurrent->m_Type == WEAPON_GRENADE && g_Config.m_ClVisualsGrenadeGlow)
+	if(pCurrent->m_Type == WEAPON_GRENADE && g_Config.m_ClVisualsGrenadeGlow && !g_Config.m_ClVisualsGlowSmoke)
 		return;
 
 	int PredictionTick = Client()->GetPredictionTick();

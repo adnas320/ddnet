@@ -1737,6 +1737,14 @@ void CHud::OnRender()
 			Draw(CHudLayout::SPECTATOR_INFO, [&] { RenderSpectatorHud(); });
 		}
 
+		if(g_Config.m_ClHudArrows)
+			RenderTeamArrows();
+		if(g_Config.m_ClHudRadar)
+			Draw(CHudLayout::RADAR, [&] { RenderRadar(); });
+		if(g_Config.m_ClHudFrozen)
+			Draw(CHudLayout::FROZEN, [&] { RenderFrozenTees(); });
+		if(g_Config.m_ClHudKeys)
+			Draw(CHudLayout::KEYS, [&] { RenderKeysOverlay(); });
 		if(g_Config.m_ClShowhudTimer)
 			Draw(CHudLayout::TIMER, [&] { RenderGameTimer(); });
 		RenderPauseNotification();

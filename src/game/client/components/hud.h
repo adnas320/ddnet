@@ -126,6 +126,15 @@ public:
 private:
 	void RenderRecord();
 	void RenderDDRaceEffects();
+	// hud_extra.cpp
+	int ViewedClientId() const;
+	void RenderSmallTee(int ClientId, vec2 Pos, float Size, float Alpha);
+	void RenderKeysOverlay();
+	void RenderRadar();
+	void RenderFrozenTees();
+	void RenderTeamArrows();
+	float m_WheelUpTime = -1.0f;
+	float m_WheelDownTime = -1.0f;
 	float m_TimeCpDiff;
 	float m_aPlayerRecord[NUM_DUMMIES];
 	float m_FinishTimeDiff;

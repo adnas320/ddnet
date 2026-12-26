@@ -225,9 +225,68 @@ void CVisuals::GetEcho(int Index, vec2 &Pos, float &Alpha) const
 	Alpha = Order * Fade * (g_Config.m_ClVisualsEchoAlpha / 100.0f);
 }
 
-void CVisuals::RenderProjectileGlow(vec2 Pos, float Size, ColorRGBA Color) const
+void CVisuals::RenderGrenadeGlow(vec2 Pos, const vec2 *pTail, int NumTail, float Alpha, int Seed, float Scale) const
 {
-	DrawSprite(m_GlowTexture, Pos, Size, Size, 0.0f, false, Color);
+	const float Time = (float)std::fmod(Client()->LocalTime(), 1000.0f);
+	const int Mode = g_Config.m_ClVisualsGlowColorMode;
+	const int Style = g_Config.m_ClVisualsGlowStyle;
+	const float Size = 64.0f * Scale * g_Config.m_ClVisualsGrenadeGlowSize / 100.0f;
+	const float Light = Alpha * g_Config.m_ClVisualsGlowBrightness / 80.0f;
+	const float Pulse = 1.0f + g_Config.m_ClVisualsGlowPulse / 250.0f * std::sin(Time * g_Config.m_ClVisualsGlowPulseSpeed + Seed);
+	const ColorRGBA Main = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClVisualsGrenadeGlowColor));
+	const ColorRGBA Second = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClVisualsGlowColor2));
+
+	// Part goes from 1 at the grenade to 0 at the end of the tail
+	const auto ColorAt = [&](float Part, float A) {
+		ColorRGBA Color = Main;
+		if(Mode == 1)
+			Color = ColorRGBA(mix(Second.r, Main.r, Part), mix(Second.g, Main.g, Part), mix(Second.b, Main.b, Part), 1.0f);
+		else if(Mode == 2)
+			Color = color_cast<ColorRGBA>(ColorHSLA(std::fmod(Time * 0.8f + Part * 0.6f + (Seed & 15) / 16.0f, 1.0f), 1.0f, 0.55f));
+		Color.a = std::clamp(A, 0.0f, 1.0f);
+		return Color;
+	};
+
+	Graphics()->BlendAdditive();
+	const float TailSize = Size * g_Config.m_ClVisualsGlowTailSize / 100.0f;
+	for(int i = NumTail - 1; i >= 0; i--)
+	{
+		const float Part = 1.0f - (i + 1.0f) / (NumTail + 1.0f);
+		const float PartSize = TailSize * (0.35f + 0.55f * Part);
+		DrawSprite(m_GlowTexture, pTail[i], PartSize, PartSize, 0.0f, false, ColorAt(Part, Light * 0.35f * (0.3f + 0.7f * Part)));
+		if(Style == 1 && i % 2 == 1)
+			DrawSprite(m_StarTexture, pTail[i], PartSize * 0.6f, PartSize * 0.6f, Time * 3.0f + i, false, ColorAt(Part, Light * 0.8f * Part));
+		else if(Style == 2 && i % 3 == 2)
+			DrawSprite(m_CircleTexture, pTail[i], PartSize * 0.7f, PartSize * 0.7f, 0.0f, false, ColorAt(Part, Light * 0.3f * Part));
+	}
+
+	DrawSprite(m_GlowTexture, Pos, Size * 1.5f * Pulse, Size * 1.5f * Pulse, 0.0f, false, ColorAt(1.0f, Light * 0.75f));
+	const float Core = Size * 0.75f * g_Config.m_ClVisualsGlowCore / 100.0f;
+	if(Core > 0.0f)
+		DrawSprite(m_GlowTexture, Pos, Core, Core, 0.0f, false, ColorAt(1.0f, Light));
+
+	if(Style == 1)
+		DrawSprite(m_StarTexture, Pos, Size * 1.6f * Pulse, Size * 1.6f * Pulse, Time * 2.5f + Seed, false, ColorAt(1.0f, Light * 0.9f));
+	else if(Style == 2)
+	{
+		// two rings which grow out of the grenade one after another
+		for(int i = 0; i < 2; i++)
+		{
+			const float Phase = std::fmod(Time * 2.0f + i * 0.5f, 1.0f);
+			const float RingSize = Size * (0.4f + 1.4f * Phase);
+			DrawSprite(m_CircleTexture, Pos, RingSize, RingSize, 0.0f, false, ColorAt(1.0f - Phase, Light * 0.45f * (1.0f - Phase)));
+		}
+	}
+	else if(Style == 3)
+	{
+		for(int i = 0; i < 5; i++)
+		{
+			const float Angle = Time * 7.0f + i * 2.0f * pi / 5.0f + Seed;
+			const float Radius = Size * (0.55f + 0.12f * std::sin(Time * 11.0f + i * 2.0f));
+			DrawSprite(m_GlowTexture, Pos + direction(Angle) * Radius, Size * 0.3f, Size * 0.3f, 0.0f, false, ColorAt(i / 4.0f, Light));
+		}
+	}
+	Graphics()->BlendNormal();
 }
 
 void CVisuals::RenderCape(vec2 Position, vec2 BodyPos, float TeeSize, float Alpha, vec2 LookDir, vec2 Vel, bool InAir)

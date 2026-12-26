@@ -344,6 +344,8 @@ void CGameClient::ResetSelfCam()
 	std::fill(std::begin(m_aSelfCamId), std::end(m_aSelfCamId), false);
 	m_SelfCamOffset = vec2(0.0f, 0.0f);
 	m_SelfCamZooming = false;
+	m_SelfCamGroup = vec2(0.0f, 0.0f);
+	m_SelfCamHasFollow = false;
 }
 
 void CGameClient::UpdateSelfCam()
@@ -357,6 +359,8 @@ void CGameClient::UpdateSelfCam()
 			m_SelfCamOffset = vec2(0.0f, 0.0f);
 		else
 			m_SelfCamOffset += (vec2(0.0f, 0.0f) - m_SelfCamOffset) * Blend;
+		m_SelfCamGroup = vec2(0.0f, 0.0f);
+		m_SelfCamHasFollow = false;
 		m_SelfCamZooming = false;
 		return;
 	}
@@ -376,7 +380,7 @@ void CGameClient::UpdateSelfCam()
 	vec2 MaxPos = m_LocalCharacterPos;
 	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
 	{
-		if(ClientId == LocalId || !m_Snap.m_aCharacters[ClientId].m_Active)
+		if(!g_Config.m_ClSelfCamOthers || ClientId == LocalId || !m_Snap.m_aCharacters[ClientId].m_Active)
 			continue;
 		if(HasSelection ? !m_aSelfCamId[ClientId] : (LocalTeam != TEAM_FLOCK && m_Teams.Team(ClientId) != LocalTeam))
 			continue;
@@ -392,13 +396,36 @@ void CGameClient::UpdateSelfCam()
 	float Width, Height;
 	Graphics()->CalcScreenParams(Graphics()->ScreenAspect(), 1.0f, &Width, &Height);
 
+	// the own movement: speed in units per tick, smoothed so that bumps do not shake the view
+	const float Time = std::min(Client()->RenderFrameTime(), 0.1f);
+	const vec2 Vel = m_PredictedChar.m_Vel;
+	const float Speed = length(Vel);
+	m_SelfCamSpeed += (Speed - m_SelfCamSpeed) * (1.0f - std::exp(-Time * (Speed > m_SelfCamSpeed ? 3.0f : 1.0f)));
+	m_SelfCamLook += (Vel - m_SelfCamLook) * (1.0f - std::exp(-Time * 2.5f));
+
+	// the camera trails behind softly, teleports and respawns are followed at once
+	if(!m_SelfCamHasFollow || distance(m_SelfCamFollow, m_LocalCharacterPos) > 700.0f)
+	{
+		m_SelfCamFollow = m_LocalCharacterPos;
+		m_SelfCamLook = vec2(0.0f, 0.0f);
+		m_SelfCamHasFollow = true;
+	}
+	const float FollowRate = mix(40.0f, 3.0f, g_Config.m_ClSelfCamSmooth / 100.0f);
+	m_SelfCamFollow += (m_LocalCharacterPos - m_SelfCamFollow) * (1.0f - std::exp(-Time * FollowRate));
+	vec2 Own = m_SelfCamLook * (g_Config.m_ClSelfCamLook * 0.14f);
+	if(g_Config.m_ClSelfCamSmooth > 0)
+		Own += m_SelfCamFollow - m_LocalCharacterPos;
+
 	float Zoom = m_Camera.m_UserZoomTarget;
 	if(g_Config.m_ClSelfCamZoom && m_Camera.ZoomAllowed())
 	{
 		const float Margin = 360.0f;
 		const float Needed = std::max((MaxPos.x - MinPos.x + Margin) / Width, (MaxPos.y - MinPos.y + Margin) / Height);
-		// steps of a quarter, so the zoom does not tremble and the server is not told about every unit
-		Zoom = std::max(Zoom, std::ceil(Needed * 4.0f) / 4.0f);
+		// zooms out while moving fast
+		const float Fast = std::clamp((m_SelfCamSpeed - 12.0f) / 25.0f, 0.0f, 1.0f);
+		const float SpeedZoom = m_Camera.m_UserZoomTarget * (1.0f + g_Config.m_ClSelfCamSpeedZoom / 100.0f * Fast);
+		// steps, so the zoom does not tremble and the server is not told about every unit
+		Zoom = std::max({Zoom, std::ceil(Needed * 4.0f) / 4.0f, std::round(SpeedZoom * 10.0f) / 10.0f});
 		m_SelfCamZooming = true;
 		const float Current = m_Camera.m_Zooming ? m_Camera.m_ZoomSmoothingTarget : m_Camera.m_Zoom;
 		if(absolute(Current - Zoom) > 0.01f)
@@ -407,10 +434,13 @@ void CGameClient::UpdateSelfCam()
 	else
 		m_SelfCamZooming = false;
 
-	// the own tee always stays on the screen
-	vec2 Target = (MinPos + MaxPos) / 2.0f - m_LocalCharacterPos;
 	const float ViewZoom = m_Camera.m_Zoom;
-	Target.x = std::clamp(Target.x, -0.38f * Width * ViewZoom, 0.38f * Width * ViewZoom);
-	Target.y = std::clamp(Target.y, -0.38f * Height * ViewZoom, 0.38f * Height * ViewZoom);
-	m_SelfCamOffset += (Target - m_SelfCamOffset) * Blend;
+	const vec2 Group = (MinPos + MaxPos) / 2.0f - m_LocalCharacterPos;
+	m_SelfCamGroup += (Group - m_SelfCamGroup) * Blend;
+
+	// the own tee always stays on the screen
+	vec2 Offset = m_SelfCamGroup + Own;
+	Offset.x = std::clamp(Offset.x, -0.38f * Width * ViewZoom, 0.38f * Width * ViewZoom);
+	Offset.y = std::clamp(Offset.y, -0.38f * Height * ViewZoom, 0.38f * Height * ViewZoom);
+	m_SelfCamOffset = Offset;
 }
