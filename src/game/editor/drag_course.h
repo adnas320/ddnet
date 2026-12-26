@@ -47,7 +47,8 @@ struct SDragCheck
  * the other one lies frozen below and has to be dragged along by hooking through
  * these cracks. Each of them ends with a freeze pit which only one of the players
  * can pass without help. Large zones get several parts which are linked by
- * teleporters, between the duo parts are hand made solo rooms with weapons.
+ * teleporters. Every second part between them is a solo part: generated floors, islands
+ * over freeze or shafts, at most one of them is a hand made weapon room.
  *
  * @param pChecks if not null, receives the places where a player has to be dragged
  *

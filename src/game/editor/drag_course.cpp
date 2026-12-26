@@ -30,12 +30,13 @@ namespace
 	enum
 	{
 		PART_DUO = -1,
-		// the hand made duo part with the see through ceiling
-		PART_DRAG_PIECE = -2,
-		// three rooms of the first example maps and two newer ones
-		NUM_ROOMS = 5,
-		ROOM_CLIMB = 3,
-		ROOM_WEAPONS = 4,
+		// solo parts which are generated
+		PART_FLOORS = -2,
+		PART_ISLANDS = -3,
+		PART_SHAFTS = -4,
+		// the weapon rooms of the example maps, they can not be generated
+		NUM_ROOMS = 4,
+		ROOM_WEAPONS = 3,
 	};
 
 	constexpr int MAX_PARTS = 36;
@@ -416,6 +417,275 @@ namespace
 		}
 	}
 
+	// ---------------------------------------------------------------- generated solo parts
+	// New solo parts which are built from scratch: floors with freeze posts, pits and walls, seas of freeze
+	// with small islands and shafts which are climbed up and down. Every freeze which one could get stuck in
+	// teleports back to the last checkpoint.
+
+	// a freeze tile which sends back to the checkpoint with the given number
+	void Trap(CPart &Part, int x, int y, int Number)
+	{
+		Part.Set(x, y, TILE_FREEZE);
+		Part.Tele(x, y, TILE_TELEINEVIL, Number);
+	}
+
+	// start line or arrival from the part before, and the number which leads back to the beginning
+	int BuildSoloEntry(CPart &Part, const SPartInfo &Info, int Top, int Ground)
+	{
+		if(Info.m_First)
+		{
+			Part.Fill(4, 4, Top, Ground, TILE_START);
+			Part.Set(1, Ground, ENTITY_OFFSET + ENTITY_SPAWN);
+			Part.Set(2, Ground, ENTITY_OFFSET + ENTITY_SPAWN);
+			const int Number = (*Info.m_pNextNumber)++;
+			Part.Tele(3, Ground, TILE_TELEOUT, Number);
+			return Number;
+		}
+		Part.Set(2, Ground, TILE_UNFREEZE);
+		Part.Tele(2, Ground, TILE_TELEOUT, Info.m_EntryNumber);
+		return Info.m_EntryNumber;
+	}
+
+	// the finish or the way into the next part
+	void BuildSoloExit(CPart &Part, const SPartInfo &Info, int x, int Top, int Ground)
+	{
+		for(int y = Top; y <= Ground; y++)
+		{
+			if(Info.m_Last)
+				Part.Set(x, y, TILE_FINISH);
+			else
+				Part.Tele(x, y, TILE_TELEINEVIL, Info.m_ExitNumber);
+		}
+	}
+
+	void AddSoloCheck(const CPart &Part, const SPartInfo &Info, int StartX, int StartY, int GoalX0, int GoalY0, int GoalX1, int GoalY1, int Kind)
+	{
+		if(!Info.m_pChecks)
+			return;
+		Info.m_pChecks->push_back({Part.m_X0, Part.m_Y0, Part.m_W, Part.m_H, Part.GlobalX(StartX), Part.m_Y0 + StartY, Part.GlobalX(StartX), Part.m_Y0 + StartY, -1, -1,
+			std::min(Part.GlobalX(GoalX0), Part.GlobalX(GoalX1)), Part.m_Y0 + GoalY0, std::max(Part.GlobalX(GoalX0), Part.GlobalX(GoalX1)), Part.m_Y0 + GoalY1, Kind});
+	}
+
+	// floors on top of each other, every second one runs the other way
+	void BuildFloorsPart(CPart &Part, const SPartInfo &Info, bool Islands)
+	{
+		const int W = Part.m_W, H = Part.m_H;
+		const int Diff = Info.m_Difficulty;
+		const bool Flip = Part.Chance(50);
+		Part.m_Mirror = false;
+		Part.Border();
+
+		const int NumFloors = std::clamp((H - 1) / 11, 1, 5);
+		int Top = 1;
+		for(int k = 0; k < NumFloors; k++)
+		{
+			Part.m_Mirror = Flip != ((k & 1) != 0);
+			const bool Last = k == NumFloors - 1;
+			const int FloorY = (H - 1) * (k + 1) / NumFloors;
+			const int Ground = FloorY - 1; // where the tee stands
+			const int Height = FloorY - Top;
+			if(!Last)
+			{
+				Part.Fill(1, W - 2, FloorY, FloorY, TILE_SOLID);
+				Part.Fill(W - 6, W - 2, FloorY, FloorY, TILE_AIR); // the way down
+			}
+
+			int Checkpoint;
+			if(k == 0)
+				Checkpoint = BuildSoloEntry(Part, Info, Top, Ground);
+			else
+			{
+				Checkpoint = (*Info.m_pNextNumber)++;
+				Part.Tele(3, Ground, TILE_TELEOUT, Checkpoint);
+			}
+
+			const int End = W - 9;
+			if(Islands)
+			{
+				// the sea lies in the platform, on the lowest floor on top of the border
+				const int Sea = Last ? Ground : FloorY;
+				int x = 8;
+				while(x <= End)
+				{
+					const int Gap = Part.Rand(3 + Diff, 5 + Diff * 2);
+					for(int i = 0; i < Gap && x <= End; i++, x++)
+						Trap(Part, x, Sea, Checkpoint);
+					if(x > End)
+						break;
+					const int Width = Part.Rand(2, 4 - Diff / 2);
+					const int Rise = Part.Rand(0, std::min(2, Height - 7));
+					for(int i = 0; i < Width && x <= End; i++, x++)
+						Part.Fill(x, x, Sea - Rise, Sea, TILE_SOLID);
+					// a block to hook at above the next gap, on brutal with freeze below it
+					if(Height >= 9 && x + 3 <= End && Part.Chance(70))
+					{
+						const int BlockY = Top + 1;
+						Part.Fill(x + 1, x + 2, BlockY, BlockY, TILE_SOLID);
+						if(Diff == 2 && Part.Chance(50))
+							Trap(Part, x + 1, BlockY + 1, Checkpoint);
+					}
+				}
+			}
+			else
+			{
+				int x = 9;
+				int Kind = Part.Rand(0, 3);
+				while(x <= End)
+				{
+					Kind = (Kind + Part.Rand(1, 3)) % 4; // never the same obstacle twice in a row
+					int Width = 1;
+					if(Kind == 0)
+					{
+						// a post of freeze standing on the floor
+						const int Tall = Part.Rand(1, 2 + Diff / 2);
+						for(int i = 0; i < Tall; i++)
+							Part.Set(x, Ground - i, TILE_FREEZE);
+						Trap(Part, x, Ground, Checkpoint);
+					}
+					else if(Kind == 1)
+					{
+						// hanging from the ceiling, one has to stay low
+						const int Clear = 4 - Diff / 2;
+						Width = Part.Rand(1, 1 + Diff);
+						for(int i = 0; i < Width && x + i <= End; i++)
+						{
+							for(int y = Top; y <= Ground - Clear; y++)
+								Part.Set(x + i, y, TILE_FREEZE);
+						}
+					}
+					else if(Kind == 2)
+					{
+						// a hole in the floor
+						Width = Part.Rand(3 + Diff, 5 + Diff * 2);
+						for(int i = 0; i < Width && x + i <= End; i++)
+						{
+							if(Last)
+								Trap(Part, x + i, Ground, Checkpoint);
+							else
+								Trap(Part, x + i, FloorY, Checkpoint);
+						}
+					}
+					else
+					{
+						// a wall which has to be jumped or hooked over, sometimes one can hook through it
+						const int Tall = std::min(Part.Rand(3, 4 + Diff), Height - 4);
+						const bool Glass = Part.Chance(35);
+						for(int i = 0; i < Tall; i++)
+						{
+							if(Glass)
+								Part.Glass(x, Ground - i);
+							else
+								Part.Set(x, Ground - i, TILE_SOLID);
+						}
+					}
+					x += Width + Part.Rand(6 - Diff / 2, 8 - Diff);
+				}
+			}
+
+			if(Last)
+			{
+				BuildSoloExit(Part, Info, W - 3, Top, Ground);
+				AddSoloCheck(Part, Info, 3, Ground, W - 3, Top, W - 3, Ground, Islands ? 21 : 20);
+			}
+			else
+				AddSoloCheck(Part, Info, 3, Ground, W - 6, FloorY, W - 2, FloorY + 3, Islands ? 21 : 20);
+			Top = FloorY + 1;
+		}
+		Part.m_Mirror = false;
+	}
+
+	// shafts side by side, climbed up and down in turns
+	void BuildShaftsPart(CPart &Part, const SPartInfo &Info)
+	{
+		const int W = Part.m_W, H = Part.m_H;
+		const int Diff = Info.m_Difficulty;
+		Part.m_Mirror = Part.Chance(50);
+		Part.Border();
+
+		const int NumShafts = std::clamp((W - 1) / 13, 2, 4);
+		const int Ground = H - 2;
+		for(int k = 1; k < NumShafts; k++)
+		{
+			const int WallX = (W - 1) * k / NumShafts;
+			Part.Fill(WallX, WallX, 1, H - 2, TILE_SOLID);
+			// the opening to the next shaft, at the top after going up and at the bottom after going down
+			if(k % 2 == 1)
+				Part.Fill(WallX, WallX, 1, 5, TILE_AIR);
+			else
+				Part.Fill(WallX, WallX, H - 6, H - 2, TILE_AIR);
+		}
+
+		for(int k = 0; k < NumShafts; k++)
+		{
+			const int X0 = (W - 1) * k / NumShafts + 1;
+			const int X1 = (W - 1) * (k + 1) / NumShafts - 1;
+			const int Width = X1 - X0 + 1;
+			const bool Up = k % 2 == 0;
+			const bool Last = k == NumShafts - 1;
+			const int Ledge = std::max(3, Width / 2 - 1);
+
+			// the checkpoint at the entry of the shaft
+			int Checkpoint;
+			const int EntryY = Up ? Ground : 5;
+			if(k == 0)
+				Checkpoint = BuildSoloEntry(Part, Info, 1, Ground);
+			else
+			{
+				Checkpoint = (*Info.m_pNextNumber)++;
+				if(!Up)
+					Part.Fill(X0, X0 + Ledge - 1, 6, 6, TILE_SOLID);
+				Part.Tele(X0 + 1, EntryY, TILE_TELEOUT, Checkpoint);
+			}
+
+			if(Up)
+			{
+				// ledges from both walls in turns, the highest one is below the opening
+				const int Step = 4 + Diff / 2;
+				bool Right = true;
+				for(int y = 6; y <= Ground - 4; y += Step, Right = !Right)
+				{
+					const int LedgeX0 = Right ? X1 - Ledge + 1 : X0;
+					Part.Fill(LedgeX0, LedgeX0 + Ledge - 1, y, y, TILE_SOLID);
+					// freeze on the ledge at the wall, one has to land near its tip
+					if(Diff > 0 && y > 6 && Part.Chance(30 + 30 * Diff))
+					{
+						const int TrapX = Right ? X1 : X0;
+						Trap(Part, TrapX, y - 1, Checkpoint);
+						if(Diff == 2)
+							Trap(Part, Right ? X1 - 1 : X0 + 1, y - 1, Checkpoint);
+					}
+				}
+			}
+			else
+			{
+				// falling down past freeze which juts out of the walls in turns
+				const int Step = 7 - Diff / 2;
+				bool Right = true;
+				for(int y = 11; y <= Ground - 6; y += Step, Right = !Right)
+				{
+					const int Length = std::min(Width - 3, Width / 2 + Part.Rand(-1, Diff));
+					const int LedgeX0 = Right ? X1 - Length + 1 : X0;
+					for(int x = LedgeX0; x < LedgeX0 + Length; x++)
+						Trap(Part, x, y, Checkpoint);
+					Part.Fill(LedgeX0, LedgeX0 + Length - 1, y + 1, y + 1, TILE_SOLID);
+				}
+			}
+
+			if(Last)
+			{
+				const int ExitTop = Up ? 1 : H - 6;
+				const int ExitGround = Up ? 5 : Ground;
+				if(Up)
+					Part.Fill(X0 + 1, X1, 6, 6, TILE_SOLID);
+				BuildSoloExit(Part, Info, X1, ExitTop, ExitGround);
+				AddSoloCheck(Part, Info, k == 0 ? 3 : X0 + 1, EntryY, X1, ExitTop, X1, ExitGround, 22);
+			}
+			else
+				AddSoloCheck(Part, Info, k == 0 ? 3 : X0 + 1, EntryY, X1 + 2, Up ? 1 : H - 6, X1 + 3, Up ? 5 : Ground, 22);
+		}
+		Part.m_Mirror = false;
+	}
+
 	// Copies a hand made part with its walls, possibly mirrored. Its start, spawns and finish are only
 	// kept at the ends of the course, everywhere else they become the teleporters between the parts.
 	void BuildPiece(CPart &Part, const SPartInfo &Info, const SPieceTile *pTiles, size_t NumTiles, int Width, int Height)
@@ -493,11 +763,6 @@ namespace
 	// one of the hand made solo rooms, possibly mirrored
 	void BuildSoloPart(CPart &Part, const SPartInfo &Info, int Room)
 	{
-		if(Room == ROOM_CLIMB)
-		{
-			BuildPiece(Part, Info, s_aClimbPiece, std::size(s_aClimbPiece), CLIMB_PIECE_WIDTH, CLIMB_PIECE_HEIGHT);
-			return;
-		}
 		if(Room == ROOM_WEAPONS)
 		{
 			BuildPiece(Part, Info, s_aWeaponsPiece, std::size(s_aWeaponsPiece), WEAPONS_PIECE_WIDTH, WEAPONS_PIECE_HEIGHT);
@@ -541,9 +806,10 @@ int DragCourseTeleNumbers(int W, int H)
 {
 	int Columns, Rows;
 	PartGrid(W, H, Columns, Rows);
+	const int PartWidth = (W - 1) / Columns + 2;
 	const int PartHeight = (H - 1) / Rows + 2;
-	// the hand made parts have their own teleporters
-	return Columns * Rows * (PartHeight / 18 + 3) + BIG_PIECE_TELES + DRAG_PIECE_TELES + 8;
+	// every part needs one to lead on and one per checkpoint
+	return Columns * Rows * (std::max(PartHeight / 11, std::min(PartWidth / 13, 4)) + 2) + 8;
 }
 
 bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCourse &Course, std::vector<SDragCheck> *pChecks)
@@ -565,66 +831,26 @@ bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCou
 	if(pChecks)
 		pChecks->clear();
 
-	// The big hand made part (flying up with the hook, then a safe way and a risky shortcut) comes first
-	// if it fits, the rest of the zone is filled with parts beside or below it.
-	const bool Big = Settings.m_Parts && W >= BIG_PIECE_WIDTH && H >= BIG_PIECE_HEIGHT;
-	int RegionX = 0, RegionY = 0, RegionW = W, RegionH = H;
-	if(Big)
-	{
-		const int RightW = W - (BIG_PIECE_WIDTH - 1);
-		const int BottomH = H - (BIG_PIECE_HEIGHT - 1);
-		const bool RightFits = RightW >= DRAG_COURSE_MIN_WIDTH;
-		const bool BottomFits = BottomH >= DRAG_COURSE_MIN_HEIGHT;
-		if(RightFits && (!BottomFits || (long long)RightW * H >= (long long)W * BottomH))
-		{
-			RegionX = BIG_PIECE_WIDTH - 1;
-			RegionW = RightW;
-		}
-		else if(BottomFits)
-		{
-			RegionY = BIG_PIECE_HEIGHT - 1;
-			RegionH = BottomH;
-		}
-		else
-			RegionW = 0;
-		Course.m_vGame.assign(Size, TILE_SOLID);
-	}
-
 	int Columns = 1, Rows = 1;
-	if(RegionW == 0)
-		Columns = Rows = 0;
-	else if(Settings.m_Parts)
-		PartGrid(RegionW, RegionH, Columns, Rows);
-	const int NumGridParts = Columns * Rows;
-	const int FirstGridPart = Big ? 1 : 0;
-	const int NumParts = FirstGridPart + NumGridParts;
+	if(Settings.m_Parts)
+		PartGrid(W, H, Columns, Rows);
+	const int NumParts = Columns * Rows;
 
-	// which kind each part is: duo parts at both ends, the solo rooms in turns in between.
-	// Hand made rooms are only used when the part is about their size.
+	// which kind each part is: duo parts at both ends, solo parts in every second one in between
 	std::vector<int> vKinds(NumParts, PART_DUO);
-	int aRooms[NUM_ROOMS] = {0, 1, 2, ROOM_CLIMB, ROOM_WEAPONS};
-	std::shuffle(std::begin(aRooms), std::end(aRooms), Rng);
-	const int PartW = NumGridParts ? (RegionW - 1) / Columns + 1 : 0;
-	const int PartH = NumGridParts ? (RegionH - 1) / Rows + 1 : 0;
+	std::vector<int> vSolo;
+	for(int i = 1; i + 1 < NumParts; i += 2)
+		vSolo.push_back(i);
+	int aStyles[3] = {PART_FLOORS, PART_ISLANDS, PART_SHAFTS};
+	std::shuffle(std::begin(aStyles), std::end(aStyles), Rng);
+	for(size_t i = 0; i < vSolo.size(); i++)
+		vKinds[vSolo[i]] = aStyles[i % 3];
+	// one of them can be a weapon room, if there are others and the parts are about its size
+	const int PartW = (W - 1) / Columns + 1;
+	const int PartH = (H - 1) / Rows + 1;
 	const bool RoomsFit = PartW >= ROOM_SIZE && PartW <= ROOM_SIZE + 10 && PartH >= ROOM_SIZE && PartH <= ROOM_SIZE + 12;
-	if(RoomsFit)
-	{
-		int NumSolo = 0;
-		for(int i = 1; i + 1 < NumParts; i++)
-		{
-			if(i % 2 == 1 && i >= FirstGridPart)
-				vKinds[i] = aRooms[NumSolo++ % NUM_ROOMS];
-		}
-		// the hand made duo part replaces one of the generated ones
-		std::vector<int> vDuo;
-		for(int i = FirstGridPart; i < NumParts; i++)
-		{
-			if(vKinds[i] == PART_DUO)
-				vDuo.push_back(i);
-		}
-		if(!vDuo.empty() && (NumParts > 1 || Rng() % 2 == 0))
-			vKinds[vDuo[Rng() % vDuo.size()]] = PART_DRAG_PIECE;
-	}
+	if(RoomsFit && vSolo.size() >= 2)
+		vKinds[vSolo[Rng() % vSolo.size()]] = Rng() % NUM_ROOMS;
 
 	int NextNumber = Settings.m_FirstTeleNumber;
 	int NextSwitch = Settings.m_FirstSwitchNumber;
@@ -643,26 +869,38 @@ bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCou
 		Info.m_pChecks = pChecks;
 		EntryNumber = Info.m_ExitNumber;
 
-		if(i < FirstGridPart)
-		{
-			CPart Part(Course, W, Rng, 0, 0, BIG_PIECE_WIDTH, BIG_PIECE_HEIGHT);
-			BuildPiece(Part, Info, s_aBigPiece, std::size(s_aBigPiece), BIG_PIECE_WIDTH, BIG_PIECE_HEIGHT);
-			continue;
-		}
-
 		// the parts are passed row by row in turns, neighbouring parts share their walls
-		const int Cell = i - FirstGridPart;
-		const int Row = Cell / Columns;
-		const int Column = (Row % 2 == 0) ? Cell % Columns : Columns - 1 - Cell % Columns;
-		const int X0 = RegionX + (RegionW - 1) * Column / Columns, X1 = RegionX + (RegionW - 1) * (Column + 1) / Columns;
-		const int Y0 = RegionY + (RegionH - 1) * Row / Rows, Y1 = RegionY + (RegionH - 1) * (Row + 1) / Rows;
+		const int Row = i / Columns;
+		const int Column = (Row % 2 == 0) ? i % Columns : Columns - 1 - i % Columns;
+		const int X0 = (W - 1) * Column / Columns, X1 = (W - 1) * (Column + 1) / Columns;
+		const int Y0 = (H - 1) * Row / Rows, Y1 = (H - 1) * (Row + 1) / Rows;
 		CPart Part(Course, W, Rng, X0, Y0, X1 - X0 + 1, Y1 - Y0 + 1);
 		if(vKinds[i] == PART_DUO)
 			BuildDuoPart(Part, Info);
-		else if(vKinds[i] == PART_DRAG_PIECE)
-			BuildPiece(Part, Info, s_aDragPiece, std::size(s_aDragPiece), DRAG_PIECE_WIDTH, DRAG_PIECE_HEIGHT);
+		else if(vKinds[i] == PART_FLOORS)
+			BuildFloorsPart(Part, Info, false);
+		else if(vKinds[i] == PART_ISLANDS)
+			BuildFloorsPart(Part, Info, true);
+		else if(vKinds[i] == PART_SHAFTS)
+			BuildShaftsPart(Part, Info);
 		else
 			BuildSoloPart(Part, Info, vKinds[i]);
+	}
+
+	// checkpoints which no trap leads to are removed again
+	bool aUsed[256] = {false};
+	for(size_t i = 0; i < Size; i++)
+	{
+		if(Course.m_vTeleType[i] && Course.m_vTeleType[i] != TILE_TELEOUT)
+			aUsed[Course.m_vTeleNumber[i]] = true;
+	}
+	for(size_t i = 0; i < Size; i++)
+	{
+		if(Course.m_vTeleType[i] == TILE_TELEOUT && !aUsed[Course.m_vTeleNumber[i]])
+		{
+			Course.m_vTeleType[i] = 0;
+			Course.m_vTeleNumber[i] = 0;
+		}
 	}
 	return true;
 }
