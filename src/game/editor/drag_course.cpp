@@ -1,5 +1,6 @@
 #include "drag_course.h"
 
+#include "drag_pieces.h"
 #include "drag_rooms.h"
 
 #include <game/mapitems.h>
@@ -29,7 +30,12 @@ namespace
 	enum
 	{
 		PART_DUO = -1,
-		NUM_ROOMS = 3,
+		// the hand made duo part with the see through ceiling
+		PART_DRAG_PIECE = -2,
+		// three rooms of the first example maps and two newer ones
+		NUM_ROOMS = 5,
+		ROOM_CLIMB = 3,
+		ROOM_WEAPONS = 4,
 	};
 
 	constexpr int MAX_PARTS = 36;
@@ -410,9 +416,93 @@ namespace
 		}
 	}
 
+	// Copies a hand made part with its walls, possibly mirrored. Its start, spawns and finish are only
+	// kept at the ends of the course, everywhere else they become the teleporters between the parts.
+	void BuildPiece(CPart &Part, const SPartInfo &Info, const SPieceTile *pTiles, size_t NumTiles, int Width, int Height)
+	{
+		Part.m_Mirror = false;
+		Part.Fill(0, Part.m_W - 1, 0, Part.m_H - 1, TILE_SOLID);
+		Part.Fill(1, Width - 2, 1, Height - 2, TILE_AIR);
+
+		const int PartWidth = Part.m_W, PartHeight = Part.m_H;
+		Part.m_W = Width;
+		Part.m_H = Height;
+		Part.m_Mirror = Part.Chance(50);
+
+		// the numbers of the example map are replaced by unused ones
+		int aTeleNumbers[256] = {0};
+		int aSwitchNumbers[256] = {0};
+		bool Entered = false;
+		for(size_t i = 0; i < NumTiles; i++)
+		{
+			const SPieceTile &Tile = pTiles[i];
+			int Game = Tile.m_Game;
+			int Front = Tile.m_Front;
+			if(!Info.m_First && Game == TILE_START)
+				Game = TILE_AIR;
+			if(!Info.m_First && Front == TILE_START)
+				Front = TILE_AIR;
+			const bool Exit = !Info.m_Last && (Game == TILE_FINISH || Front == TILE_FINISH);
+			const bool Spawn = !Info.m_First && Game == ENTITY_OFFSET + ENTITY_SPAWN;
+			if(Exit)
+			{
+				Game = Game == TILE_FINISH ? TILE_AIR : Game;
+				Front = Front == TILE_FINISH ? TILE_AIR : Front;
+			}
+			if(Spawn)
+			{
+				// the partner arrives here without the weapons of the part before
+				Game = Entered ? TILE_AIR : ENTITY_OFFSET + ENTITY_ARMOR_1;
+			}
+
+			Part.Set(Tile.m_X, Tile.m_Y, Game);
+			if(Front)
+			{
+				int Flags = Tile.m_FrontFlags;
+				// a stopper to the left becomes one to the right
+				if(Part.m_Mirror && Front == TILE_STOP && (Flags == ROTATION_90 || Flags == ROTATION_270))
+					Flags ^= ROTATION_90 ^ ROTATION_270;
+				Part.Front(Tile.m_X, Tile.m_Y, Front, Flags);
+			}
+			if(Tile.m_TeleType)
+			{
+				int &Number = aTeleNumbers[Tile.m_TeleNumber];
+				if(Number == 0)
+					Number = (*Info.m_pNextNumber)++;
+				Part.Tele(Tile.m_X, Tile.m_Y, Tile.m_TeleType, Number);
+			}
+			if(Exit)
+				Part.Tele(Tile.m_X, Tile.m_Y, TILE_TELEINEVIL, Info.m_ExitNumber);
+			if(Spawn && !Entered)
+			{
+				Part.Tele(Tile.m_X, Tile.m_Y, TILE_TELEOUT, Info.m_EntryNumber);
+				Entered = true;
+			}
+			if(Tile.m_SwitchType)
+			{
+				int &Number = aSwitchNumbers[Tile.m_SwitchNumber];
+				if(Number == 0)
+					Number = (*Info.m_pNextSwitch)++;
+				Part.Switch(Tile.m_X, Tile.m_Y, Tile.m_SwitchType, Number, Tile.m_SwitchFlags, Tile.m_SwitchDelay);
+			}
+		}
+		Part.m_W = PartWidth;
+		Part.m_H = PartHeight;
+	}
+
 	// one of the hand made solo rooms, possibly mirrored
 	void BuildSoloPart(CPart &Part, const SPartInfo &Info, int Room)
 	{
+		if(Room == ROOM_CLIMB)
+		{
+			BuildPiece(Part, Info, s_aClimbPiece, std::size(s_aClimbPiece), CLIMB_PIECE_WIDTH, CLIMB_PIECE_HEIGHT);
+			return;
+		}
+		if(Room == ROOM_WEAPONS)
+		{
+			BuildPiece(Part, Info, s_aWeaponsPiece, std::size(s_aWeaponsPiece), WEAPONS_PIECE_WIDTH, WEAPONS_PIECE_HEIGHT);
+			return;
+		}
 		const SRoomTile *pTiles = Room == 0 ? s_aGrenadeRoom : (Room == 1 ? s_aLaserRoom : s_aShotgunRoom);
 		const int NumTiles = Room == 0 ? std::size(s_aGrenadeRoom) : (Room == 1 ? std::size(s_aLaserRoom) : std::size(s_aShotgunRoom));
 		// a part which is a bit larger than the room is rock around it
@@ -452,7 +542,8 @@ int DragCourseTeleNumbers(int W, int H)
 	int Columns, Rows;
 	PartGrid(W, H, Columns, Rows);
 	const int PartHeight = (H - 1) / Rows + 2;
-	return Columns * Rows * (PartHeight / 18 + 3);
+	// the hand made parts have their own teleporters
+	return Columns * Rows * (PartHeight / 18 + 3) + BIG_PIECE_TELES + DRAG_PIECE_TELES + 8;
 }
 
 bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCourse &Course, std::vector<SDragCheck> *pChecks)
@@ -474,23 +565,65 @@ bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCou
 	if(pChecks)
 		pChecks->clear();
 
+	// The big hand made part (flying up with the hook, then a safe way and a risky shortcut) comes first
+	// if it fits, the rest of the zone is filled with parts beside or below it.
+	const bool Big = Settings.m_Parts && W >= BIG_PIECE_WIDTH && H >= BIG_PIECE_HEIGHT;
+	int RegionX = 0, RegionY = 0, RegionW = W, RegionH = H;
+	if(Big)
+	{
+		const int RightW = W - (BIG_PIECE_WIDTH - 1);
+		const int BottomH = H - (BIG_PIECE_HEIGHT - 1);
+		const bool RightFits = RightW >= DRAG_COURSE_MIN_WIDTH;
+		const bool BottomFits = BottomH >= DRAG_COURSE_MIN_HEIGHT;
+		if(RightFits && (!BottomFits || (long long)RightW * H >= (long long)W * BottomH))
+		{
+			RegionX = BIG_PIECE_WIDTH - 1;
+			RegionW = RightW;
+		}
+		else if(BottomFits)
+		{
+			RegionY = BIG_PIECE_HEIGHT - 1;
+			RegionH = BottomH;
+		}
+		else
+			RegionW = 0;
+		Course.m_vGame.assign(Size, TILE_SOLID);
+	}
+
 	int Columns = 1, Rows = 1;
-	if(Settings.m_Parts)
-		PartGrid(W, H, Columns, Rows);
-	const int NumParts = Columns * Rows;
+	if(RegionW == 0)
+		Columns = Rows = 0;
+	else if(Settings.m_Parts)
+		PartGrid(RegionW, RegionH, Columns, Rows);
+	const int NumGridParts = Columns * Rows;
+	const int FirstGridPart = Big ? 1 : 0;
+	const int NumParts = FirstGridPart + NumGridParts;
 
 	// which kind each part is: duo parts at both ends, the solo rooms in turns in between.
-	// A room is only used when the part is about its size.
+	// Hand made rooms are only used when the part is about their size.
 	std::vector<int> vKinds(NumParts, PART_DUO);
-	int aRooms[NUM_ROOMS] = {0, 1, 2};
+	int aRooms[NUM_ROOMS] = {0, 1, 2, ROOM_CLIMB, ROOM_WEAPONS};
 	std::shuffle(std::begin(aRooms), std::end(aRooms), Rng);
-	const bool RoomsFit = (W - 1) / Columns + 1 <= ROOM_SIZE + 10 && (H - 1) / Rows + 1 <= ROOM_SIZE + 12 &&
-			      (W - 1) / Columns + 1 >= ROOM_SIZE && (H - 1) / Rows + 1 >= ROOM_SIZE;
-	int NumSolo = 0;
-	for(int i = 1; i + 1 < NumParts && RoomsFit; i++)
+	const int PartW = NumGridParts ? (RegionW - 1) / Columns + 1 : 0;
+	const int PartH = NumGridParts ? (RegionH - 1) / Rows + 1 : 0;
+	const bool RoomsFit = PartW >= ROOM_SIZE && PartW <= ROOM_SIZE + 10 && PartH >= ROOM_SIZE && PartH <= ROOM_SIZE + 12;
+	if(RoomsFit)
 	{
-		if(i % 2 == 1)
-			vKinds[i] = aRooms[NumSolo++ % NUM_ROOMS];
+		int NumSolo = 0;
+		for(int i = 1; i + 1 < NumParts; i++)
+		{
+			if(i % 2 == 1 && i >= FirstGridPart)
+				vKinds[i] = aRooms[NumSolo++ % NUM_ROOMS];
+		}
+		// the hand made duo part replaces one of the generated ones
+		std::vector<int> vDuo;
+		for(int i = FirstGridPart; i < NumParts; i++)
+		{
+			if(vKinds[i] == PART_DUO)
+				vDuo.push_back(i);
+		}
+		if(!vDuo.empty() && (NumParts > 1 || Rng() % 2 == 0))
+			vKinds[vDuo[Rng() % vDuo.size()]] = PART_DRAG_PIECE;
 	}
 
 	int NextNumber = Settings.m_FirstTeleNumber;
@@ -498,13 +631,6 @@ bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCou
 	int EntryNumber = 0;
 	for(int i = 0; i < NumParts; i++)
 	{
-		// the parts are passed row by row in turns, neighbouring parts share their walls
-		const int Row = i / Columns;
-		const int Column = (Row % 2 == 0) ? i % Columns : Columns - 1 - i % Columns;
-		const int X0 = (W - 1) * Column / Columns, X1 = (W - 1) * (Column + 1) / Columns;
-		const int Y0 = (H - 1) * Row / Rows, Y1 = (H - 1) * (Row + 1) / Rows;
-		CPart Part(Course, W, Rng, X0, Y0, X1 - X0 + 1, Y1 - Y0 + 1);
-
 		SPartInfo Info;
 		Info.m_First = i == 0;
 		Info.m_Last = i == NumParts - 1;
@@ -515,11 +641,28 @@ bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCou
 		Info.m_pNextNumber = &NextNumber;
 		Info.m_pNextSwitch = &NextSwitch;
 		Info.m_pChecks = pChecks;
+		EntryNumber = Info.m_ExitNumber;
+
+		if(i < FirstGridPart)
+		{
+			CPart Part(Course, W, Rng, 0, 0, BIG_PIECE_WIDTH, BIG_PIECE_HEIGHT);
+			BuildPiece(Part, Info, s_aBigPiece, std::size(s_aBigPiece), BIG_PIECE_WIDTH, BIG_PIECE_HEIGHT);
+			continue;
+		}
+
+		// the parts are passed row by row in turns, neighbouring parts share their walls
+		const int Cell = i - FirstGridPart;
+		const int Row = Cell / Columns;
+		const int Column = (Row % 2 == 0) ? Cell % Columns : Columns - 1 - Cell % Columns;
+		const int X0 = RegionX + (RegionW - 1) * Column / Columns, X1 = RegionX + (RegionW - 1) * (Column + 1) / Columns;
+		const int Y0 = RegionY + (RegionH - 1) * Row / Rows, Y1 = RegionY + (RegionH - 1) * (Row + 1) / Rows;
+		CPart Part(Course, W, Rng, X0, Y0, X1 - X0 + 1, Y1 - Y0 + 1);
 		if(vKinds[i] == PART_DUO)
 			BuildDuoPart(Part, Info);
+		else if(vKinds[i] == PART_DRAG_PIECE)
+			BuildPiece(Part, Info, s_aDragPiece, std::size(s_aDragPiece), DRAG_PIECE_WIDTH, DRAG_PIECE_HEIGHT);
 		else
 			BuildSoloPart(Part, Info, vKinds[i]);
-		EntryNumber = Info.m_ExitNumber;
 	}
 	return true;
 }

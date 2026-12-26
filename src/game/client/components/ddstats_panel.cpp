@@ -137,7 +137,8 @@ bool CDdStatsPanel::OnInput(const IInput::CEvent &Event)
 		// releases go on to the game, otherwise keys held while opening the panel would stick
 		return (Event.m_Flags & IInput::FLAG_RELEASE) == 0;
 	}
-	if(!Press || Event.m_Key != KEY_MOUSE_3 || GameClient()->m_Menus.IsActive())
+	// while spectating the key belongs to the spectator menu
+	if(!Press || Event.m_Key != KEY_MOUSE_3 || GameClient()->m_Menus.IsActive() || GameClient()->m_Snap.m_SpecInfo.m_Active)
 		return false;
 	const int ClientId = AimedPlayer();
 	if(ClientId < 0)

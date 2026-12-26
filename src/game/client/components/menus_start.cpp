@@ -32,6 +32,9 @@
 #include <unordered_map>
 #include <vector>
 
+// окно профиля у тишки в правом нижнем углу
+static bool s_ProfileOpen = false;
+
 // уровни огня после 100: у каждого свой цвет и своё число искр вокруг
 static const int STREAK_TIERS[] = {150, 200, 225, 275, 300, 350, 375, 400, 425, 450, 500};
 static const int NUM_STREAK_TIERS = (int)(sizeof(STREAK_TIERS) / sizeof(STREAK_TIERS[0]));
@@ -367,6 +370,9 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 	static CButtonContainer s_QuitButton;
 	GrowStartButton(Button, &s_QuitButton);
 	bool UsedEscape = false;
+	// Esc сначала закрывает профиль, а не предлагает выйти из игры
+	if(s_ProfileOpen && Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
+		s_ProfileOpen = false;
 	if(GameClient()->m_Menus.DoButton_Menu(&s_QuitButton, Localize("Quit"), 0, &Button, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, Rounding, 0.5f, StartColor(&s_QuitButton)) || (UsedEscape = Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE)) || CheckHotKey(KEY_Q))
 	{
 		if(UsedEscape || GameClient()->Editor()->HasUnsavedData() || (GameClient()->CurrentRaceTime() / 60 >= g_Config.m_ClConfirmQuitTime && g_Config.m_ClConfirmQuitTime >= 0))
@@ -462,10 +468,17 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 
 		// кнопка-область вокруг тишки
 		static CButtonContainer s_TeeButton;
-		static bool s_ProfileOpen = false;
+		static CLineInputBuffered<16> s_ProfileNick;
 		CUIRect TeeHit(TeePos.x - 38.0f, TeePos.y - 36.0f, 76.0f, 76.0f);
 		if(Ui()->DoButtonLogic(&s_TeeButton, 0, &TeeHit, BUTTONFLAG_LEFT))
+		{
 			s_ProfileOpen = !s_ProfileOpen;
+			if(s_ProfileOpen)
+			{
+				s_ProfileNick.Set(GameClient()->m_DdStatsPanel.OwnName());
+				GameClient()->m_DdStats.Request(s_ProfileNick.GetString());
+			}
+		}
 		const bool Petting = Ui()->HotItem() == &s_TeeButton;
 
 		// сердечки: летят вверх и тают, пока тишку гладят
@@ -521,70 +534,124 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 			TextRender()->TextColor(TextRender()->DefaultTextColor());
 		}
 
-		// окно профиля
+		// окно профиля: своя статистика клиента и всё, что есть на DDStats
 		if(s_ProfileOpen)
 		{
-			CUIRect Panel(MainView.x + MainView.w - 14.0f - 250.0f, TeePos.y - 50.0f - 200.0f, 250.0f, 200.0f);
-			Panel.y = std::max(Panel.y, MainView.y + 6.0f);
+			const float PanelW = std::min(640.0f, MainView.w - 24.0f);
+			const float PanelH = std::min(510.0f, TeePos.y - 44.0f - MainView.y - 6.0f);
+			const CUIRect Panel(MainView.x + MainView.w - 14.0f - PanelW, TeePos.y - 44.0f - PanelH, PanelW, PanelH);
 			CUIRect Outer = Panel;
 			Outer.Margin(-1.5f, &Outer);
-			static CButtonContainer s_PanelBlock, s_ProfileClose;
+			static CButtonContainer s_PanelBlock, s_ProfileClose, s_Search, s_Mine, s_Save;
 			Ui()->DoButtonLogic(&s_PanelBlock, 0, &Outer, BUTTONFLAG_LEFT); // клики не проходят сквозь окно
 			Outer.Draw(ColorRGBA(0.62f, 0.38f, 1.0f, 0.55f), IGraphics::CORNER_ALL, 12.0f);
-			Panel.Draw4(ColorRGBA(0.18f, 0.07f, 0.34f, 0.97f), ColorRGBA(0.06f, 0.02f, 0.12f, 0.97f), ColorRGBA(0.10f, 0.03f, 0.20f, 0.97f), ColorRGBA(0.03f, 0.01f, 0.07f, 0.97f), IGraphics::CORNER_ALL, 10.0f);
+			Panel.Draw4(ColorRGBA(0.18f, 0.07f, 0.34f, 0.98f), ColorRGBA(0.06f, 0.02f, 0.12f, 0.98f), ColorRGBA(0.10f, 0.03f, 0.20f, 0.98f), ColorRGBA(0.03f, 0.01f, 0.07f, 0.98f), IGraphics::CORNER_ALL, 10.0f);
 			CUIRect Inner;
-			Panel.Margin(12.0f, &Inner);
+			Panel.Margin(10.0f, &Inner);
 
-			CUIRect Top, CloseRect;
-			Inner.HSplitTop(70.0f, &Top, &Inner);
+			// шапка: тишка, ник, клан и скин
+			CUIRect Top, CloseRect, TeeArea, Name;
+			Inner.HSplitTop(46.0f, &Top, &Inner);
 			Top.VSplitRight(22.0f, &Top, &CloseRect);
 			CloseRect.h = 22.0f;
 			if(GameClient()->m_Menus.DoButton_Menu(&s_ProfileClose, "x", 0, &CloseRect, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.45f, 0.2f, 0.8f, 0.5f)))
 				s_ProfileOpen = false;
-
-			CUIRect TeeArea, Name;
-			Top.VSplitLeft(70.0f, &TeeArea, &Name);
+			Top.VSplitLeft(52.0f, &TeeArea, &Name);
 			CTeeRenderInfo BigInfo = TeeInfo;
-			BigInfo.m_Size = 60.0f;
+			BigInfo.m_Size = 44.0f;
 			vec2 BigOffset;
 			CRenderTools::GetRenderTeeOffsetToRenderedTee(CAnimState::GetIdle(), &BigInfo, BigOffset);
-			RenderTools()->RenderTee(CAnimState::GetIdle(), &BigInfo, EMOTE_HAPPY, vec2(1.0f, 0.2f), vec2(TeeArea.x + 32.0f, TeeArea.y + 34.0f + BigOffset.y));
-
-			Name.VMargin(4.0f, &Name);
-			CUIRect NameLine, ClanLine, SkinLine;
-			Name.HSplitTop(22.0f, &NameLine, &Name);
+			RenderTools()->RenderTee(CAnimState::GetIdle(), &BigInfo, EMOTE_HAPPY, vec2(1.0f, 0.2f), vec2(TeeArea.x + 24.0f, TeeArea.y + 22.0f + BigOffset.y));
+			CUIRect NameLine, ClanLine;
+			Name.HSplitTop(24.0f, &NameLine, &Name);
 			Name.HSplitTop(16.0f, &ClanLine, &Name);
-			Name.HSplitTop(16.0f, &SkinLine, &Name);
 			TextRender()->TextColor(0.9f, 0.82f, 1.0f, 1.0f);
-			Ui()->DoLabel(&NameLine, g_Config.m_PlayerName, 15.0f, TEXTALIGN_ML);
+			Ui()->DoLabel(&NameLine, g_Config.m_PlayerName, 16.0f, TEXTALIGN_ML);
+			char aClanSkin[96];
+			str_format(aClanSkin, sizeof(aClanSkin), "%s · скин %s", g_Config.m_PlayerClan[0] ? g_Config.m_PlayerClan : "без клана", g_Config.m_ClPlayerSkin[0] ? g_Config.m_ClPlayerSkin : "default");
 			TextRender()->TextColor(0.7f, 0.62f, 0.9f, 0.9f);
-			Ui()->DoLabel(&ClanLine, g_Config.m_PlayerClan[0] ? g_Config.m_PlayerClan : "без клана", 10.0f, TEXTALIGN_ML);
-			Ui()->DoLabel(&SkinLine, g_Config.m_ClPlayerSkin[0] ? g_Config.m_ClPlayerSkin : "default", 10.0f, TEXTALIGN_ML);
+			Ui()->DoLabel(&ClanLine, aClanSkin, 10.0f, TEXTALIGN_ML);
 			TextRender()->TextColor(TextRender()->DefaultTextColor());
 
-			Inner.HSplitTop(4.0f, nullptr, &Inner);
+			// статистика самого клиента одной строкой
 			const int StreakNow = std::max(g_Config.m_ClStreakCount, 0);
-			char aStreak[64], aTier[48];
+			char aStreak[64], aTier[48], aSessions[24], aPets[24];
 			str_format(aStreak, sizeof(aStreak), "%d (рекорд %d)", StreakNow, std::max(g_Config.m_ClStreakBest, StreakNow));
-			const int StatTier = StreakTier(StreakNow);
-			str_format(aTier, sizeof(aTier), "%d из %d", StatTier, 11);
-			char aSessions[24], aPets[24];
+			str_format(aTier, sizeof(aTier), "%d из %d", StreakTier(StreakNow), 11);
 			str_format(aSessions, sizeof(aSessions), "%d", g_Config.m_ClStatSessions);
 			str_format(aPets, sizeof(aPets), "%d раз", g_Config.m_ClStatPets);
 			const std::string PlayTime = FormatPlayTime(g_Config.m_ClStatPlaySeconds);
-			const char *apLabels[5] = {"Наиграно на серверах", "Заходов на серверы", "Огонь (дни подряд)", "Уровень огня", "Тишку погладили"};
+			const char *apLabels[5] = {"Наиграно в клиенте", "Заходов на серверы", "Огонь (дни подряд)", "Уровень огня", "Тишку погладили"};
 			const char *apValues[5] = {PlayTime.c_str(), aSessions, aStreak, aTier, aPets};
-			for(int Line = 0; Line < 5; Line++)
+			CUIRect Own;
+			Inner.HSplitTop(30.0f, &Own, &Inner);
+			const float ItemWidth = Own.w / 5.0f;
+			for(int i = 0; i < 5; i++)
 			{
-				CUIRect Row, Label, Value;
-				Inner.HSplitTop(17.0f, &Row, &Inner);
-				Row.VSplitMid(&Label, &Value);
+				CUIRect Item, Label, Value;
+				Own.VSplitLeft(ItemWidth, &Item, &Own);
+				Item.HSplitTop(13.0f, &Label, &Value);
 				TextRender()->TextColor(0.72f, 0.66f, 0.9f, 0.9f);
-				Ui()->DoLabel(&Label, apLabels[Line], 9.5f, TEXTALIGN_ML);
+				Ui()->DoLabel(&Label, apLabels[i], 8.5f, TEXTALIGN_ML);
 				TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
-				Value.VSplitLeft(10.0f, nullptr, &Value);
-				Ui()->DoLabel(&Value, apValues[Line], 10.5f, TEXTALIGN_ML);
+				Ui()->DoLabel(&Value, apValues[i], 10.5f, TEXTALIGN_ML);
 				TextRender()->TextColor(TextRender()->DefaultTextColor());
+			}
+			Inner.HSplitTop(6.0f, nullptr, &Inner);
+
+			// ник для DDStats: свой или любой другой
+			CDdStats &Stats = GameClient()->m_DdStats;
+			CUIRect Line, Edit, Search, Mine, Save;
+			Inner.HSplitTop(22.0f, &Line, &Inner);
+			Line.VSplitLeft(200.0f, &Edit, &Line);
+			Line.VSplitLeft(6.0f, nullptr, &Line);
+			Line.VSplitLeft(34.0f, &Search, &Line);
+			Line.VSplitLeft(6.0f, nullptr, &Line);
+			Line.VSplitLeft(100.0f, &Mine, &Line);
+			Line.VSplitLeft(6.0f, nullptr, &Save);
+			Ui()->DoEditBox(&s_ProfileNick, &Edit, 13.0f);
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			const bool SearchClicked = Ui()->DoButton_FontIcon(&s_Search, FontIcon::MAGNIFYING_GLASS, 0, &Search, BUTTONFLAG_LEFT);
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			const bool Entered = CLineInput::GetActiveInput() == &s_ProfileNick && Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER);
+			if(SearchClicked || Entered)
+				Stats.Request(s_ProfileNick.GetString(), true);
+			if(Ui()->DoButton_PopupMenu(&s_Mine, "Мой ник", &Mine, 11.0f, TEXTALIGN_MC))
+			{
+				s_ProfileNick.Set(GameClient()->m_DdStatsPanel.OwnName());
+				Stats.Request(s_ProfileNick.GetString());
+			}
+			const bool IsOwn = !s_ProfileNick.IsEmpty() && str_comp(g_Config.m_ClDdStatsNick, s_ProfileNick.GetString()) == 0;
+			if(Ui()->DoButton_PopupMenu(&s_Save, IsOwn ? "Это мой ник ✓" : "Запомнить как мой", &Save, 11.0f, TEXTALIGN_MC))
+				str_copy(g_Config.m_ClDdStatsNick, s_ProfileNick.GetString());
+			Inner.HSplitTop(8.0f, nullptr, &Inner);
+
+			const CDdStats::SPlayer *pPlayer = Stats.Player();
+			if(!pPlayer)
+			{
+				const char *pText = "Введите ник и нажмите на лупу.";
+				if(Stats.State() == CDdStats::EState::LOADING)
+					pText = "Загрузка...";
+				else if(Stats.State() == CDdStats::EState::FAILED)
+					pText = "Не удалось получить статистику.";
+				Inner.HSplitTop(18.0f, &Line, &Inner);
+				Ui()->DoLabel(&Line, pText, 13.0f, TEXTALIGN_ML);
+				if(Stats.State() == CDdStats::EState::FAILED)
+				{
+					Inner.HSplitTop(16.0f, &Line, &Inner);
+					Ui()->DoLabel(&Line, Stats.Error(), 10.0f, TEXTALIGN_ML);
+				}
+			}
+			else
+			{
+				CUIRect Columns, Months, Numbers, Right, Maps, Recent;
+				Inner.HSplitBottom(92.0f, &Columns, &Months);
+				Columns.VSplitMid(&Numbers, &Right, 16.0f);
+				Right.HSplitTop(20.0f + CDdStats::MAX_TOP_MAPS * 17.0f, &Maps, &Recent);
+				CDdStatsPanel::DrawStats(Ui(), Numbers, *pPlayer, 10.0f);
+				CDdStatsPanel::DrawTopMaps(Ui(), Maps, *pPlayer, 10.0f);
+				CDdStatsPanel::DrawRecent(Ui(), Recent, *pPlayer, 9.5f);
+				CDdStatsPanel::DrawMonths(Ui(), Months, *pPlayer, 10.0f);
 			}
 		}
 	}

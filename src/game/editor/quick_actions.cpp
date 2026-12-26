@@ -105,7 +105,7 @@ void CEditor::GenerateGameplay(int X0, int Y0, int X1, int Y1, int Stage)
 				}
 			}
 		}
-		// a course has at most one switch per part
+		// a course has at most a few switches per part
 		if(Settings.m_FirstSwitchNumber > 200)
 		{
 			ShowFileDialogError("The map already uses too many switch numbers.");

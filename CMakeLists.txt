@@ -2849,6 +2849,7 @@ if(CLIENT)
     component.h
     drag_course.cpp
     drag_course.h
+    drag_pieces.h
     drag_rooms.h
     editor.cpp
     editor.h
