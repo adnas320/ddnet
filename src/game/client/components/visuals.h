@@ -214,7 +214,7 @@ class CVisuals : public CComponent
 	int m_NextRecentLaser = 0;
 	float m_MeteorTimer = 1.0f;
 	float m_AutoSkinTimer = 0.0f;
-	float m_CapeSway = 0.0f;
+	float m_CapeSway = 0.0f; // -1 to 1
 	float m_CapeLift = 0.0f;
 	float m_CircleAngle = 0.0f;
 
@@ -237,22 +237,12 @@ class CVisuals : public CComponent
 	bool m_JumpedInitialized = false;
 	float m_DustAccumulator = 0.0f;
 
-	// speed lines, holographic cursor trail and teleport effect
-	struct CTrailPoint
-	{
-		vec2 m_Pos;
-		float m_Time;
-		float m_Power;
-	};
-	std::vector<CTrailPoint> m_vCursorTrail;
-	vec2 m_PrevMouse = vec2(0.0f, 0.0f);
-	bool m_HavePrevMouse = false;
+	// speed lines and teleport effect
 	vec2 m_TeePos = vec2(0.0f, 0.0f);
 	float m_TeePosTime = -100.0f;
 	vec2 m_PrevTeePos = vec2(0.0f, 0.0f);
 	bool m_HavePrevTee = false;
 	float m_SmoothSpeed = 0.0f; // pixels per tick
-	float m_TrailPower = 0.0f;
 	struct CPortal
 	{
 		vec2 m_Pos;
@@ -262,7 +252,6 @@ class CVisuals : public CComponent
 		ColorRGBA m_Color;
 	};
 	std::vector<CPortal> m_vPortals;
-	void RenderSpeedAndCursor(const CScreenRect &View, float DeltaTime, double Time);
 	void RenderSpeedFx(float DeltaTime, double Time);
 	void RenderRuler();
 	static void ConRuler(IConsole::IResult *pResult, void *pUserData);
@@ -329,7 +318,11 @@ public:
 	// Only called for the own tee. Position is the tee position, BodyPos the center of the tee body.
 	// Called every frame (also when all effects are off) so that the state stays in sync.
 	// Aura and sparkle trail are drawn behind the tee, so this has to be called before the tee is rendered.
-	// long cape behind the tee, reaching the floor and waving when moving
+	// the textures of the soft light and of the sparkle, also used by the other effects
+	IGraphics::CTextureHandle GlowTexture() const { return m_GlowTexture; }
+	IGraphics::CTextureHandle StarTexture() const { return m_StarTexture; }
+
+	// cape behind the tee, it hangs to the floor and streams out when moving
 	void RenderCape(vec2 Position, vec2 BodyPos, float TeeSize, float Alpha, vec2 LookDir, vec2 Vel, bool InAir);
 	void RenderBehindTee(vec2 BodyPos, float TeeSize, float Alpha, ColorRGBA TeeColor);
 	// Hat, pet and effect spawning, drawn on top of the tee. LookDir is the aim direction,

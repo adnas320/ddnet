@@ -1,0 +1,785 @@
+#ifndef GAME_CLIENT_COMPONENTS_FX_SHAPES_H
+#define GAME_CLIENT_COMPONENTS_FX_SHAPES_H
+
+#include <base/color.h>
+#include <base/math.h>
+#include <base/vmath.h>
+
+#include <algorithm>
+#include <cmath>
+
+// The looks of the effects behind and around the tee, of the winter effects, of the laser effects and of
+// the capes. Everything is drawn through a painter, which has to provide:
+//   void Additive(bool Enable);
+//   void Glow(vec2 Center, float Size, ColorRGBA Color);
+//   void Star(vec2 Center, float Size, float Angle, ColorRGBA Color);
+//   void Disc(vec2 Center, float Radius, ColorRGBA Color);
+//   void Quad(vec2 TopLeft, vec2 TopRight, vec2 BottomLeft, vec2 BottomRight, ColorRGBA C0, ColorRGBA C1, ColorRGBA C2, ColorRGBA C3);
+// Positions are world units, a tee is 64 units big. Nothing here allocates memory.
+namespace FxShapes
+{
+	inline float Hash(int I, int Salt)
+	{
+		unsigned H = (unsigned)I * 73856093u ^ (unsigned)Salt * 19349663u;
+		H ^= H >> 13;
+		H *= 0x5bd1e995u;
+		H ^= H >> 15;
+		return (H & 0xffffu) / 65535.0f;
+	}
+
+	inline float Frac(float V) { return V - std::floor(V); }
+
+	inline ColorRGBA Alpha(ColorRGBA C, float A) { return ColorRGBA(C.r, C.g, C.b, C.a * A); }
+	inline ColorRGBA Solid(ColorRGBA C, float A) { return ColorRGBA(C.r, C.g, C.b, A); }
+
+	inline ColorRGBA MixColor(ColorRGBA A, ColorRGBA B, float T)
+	{
+		return ColorRGBA(A.r + (B.r - A.r) * T, A.g + (B.g - A.g) * T, A.b + (B.b - A.b) * T, A.a + (B.a - A.a) * T);
+	}
+
+	inline ColorRGBA Rgb(int R, int G, int B, float A = 1.0f) { return ColorRGBA(R / 255.0f, G / 255.0f, B / 255.0f, A); }
+
+	inline vec2 Dir(float Angle) { return vec2(std::cos(Angle), std::sin(Angle)); }
+
+	template<typename TPainter>
+	void Line(TPainter &P, vec2 A, vec2 B, float WidthA, float WidthB, ColorRGBA ColorA, ColorRGBA ColorB)
+	{
+		const vec2 D = B - A;
+		const float Len = length(D);
+		if(Len < 0.001f)
+			return;
+		const vec2 N = vec2(-D.y, D.x) / Len * 0.5f;
+		P.Quad(A - N * WidthA, A + N * WidthA, B - N * WidthB, B + N * WidthB, ColorA, ColorA, ColorB, ColorB);
+	}
+
+	template<typename TPainter>
+	void Flake(TPainter &P, vec2 C, float R, float Angle, ColorRGBA Color)
+	{
+		const float Width = std::max(0.7f, R * 0.17f);
+		for(int i = 0; i < 6; i++)
+		{
+			const float A = Angle + i * pi / 3.0f;
+			const vec2 Tip = C + Dir(A) * R;
+			Line(P, C, Tip, Width, Width * 0.6f, Color, Color);
+			const vec2 Fork = C + Dir(A) * R * 0.55f;
+			Line(P, Fork, Fork + Dir(A + 0.75f) * R * 0.36f, Width * 0.8f, Width * 0.4f, Color, Color);
+			Line(P, Fork, Fork + Dir(A - 0.75f) * R * 0.36f, Width * 0.8f, Width * 0.4f, Color, Color);
+		}
+	}
+
+	// ---------------------------------------------------------------- effects behind the tee
+
+	// wings of light, they beat faster while jumping or falling
+	template<typename TPainter>
+	void Wings(TPainter &P, vec2 C, float Time, ColorRGBA Col, float Size, vec2 Vel)
+	{
+		const float Beat = std::sin(Time * (3.0f + std::min(4.0f, std::fabs(Vel.y) * 0.25f)));
+		const ColorRGBA Light = MixColor(Col, ColorRGBA(1, 1, 1, 1), 0.65f);
+		for(int Side = -1; Side <= 1; Side += 2)
+		{
+			const vec2 Root = C + vec2(Side * 9.0f, -4.0f) * Size;
+			P.Additive(true);
+			P.Glow(Root + vec2(Side * 34.0f, -12.0f - Beat * 8.0f) * Size, 84.0f * Size, Solid(Col, 0.32f));
+			P.Additive(false);
+			// long feathers first, the shorter and brighter ones lie on top
+			for(int Layer = 0; Layer < 2; Layer++)
+			{
+				for(int i = 0; i < 6; i++)
+				{
+					const float Spread = -0.95f + i * 0.29f - Beat * (0.28f - i * 0.025f);
+					const vec2 D(std::cos(Spread) * Side, std::sin(Spread));
+					const vec2 N(-D.y * Side, D.x * Side);
+					const float Len = (66.0f - i * 6.5f) * Size * (Layer ? 0.62f : 1.0f);
+					const float Wide = (13.0f - i) * Size * (Layer ? 0.8f : 1.0f);
+					const vec2 Middle = Root + D * Len * 0.55f;
+					const vec2 Tip = Root + D * Len + vec2(0.0f, 5.0f * Size);
+					const ColorRGBA Base = Solid(Layer ? Light : Col, 0.92f);
+					const ColorRGBA End = Solid(Layer ? Col : MixColor(Col, Light, 0.35f), Layer ? 0.75f : 0.45f);
+					P.Quad(Root, Root, Middle - N * Wide * 0.5f, Middle + N * Wide * 0.5f, Base, Base, Base, Base);
+					P.Quad(Middle - N * Wide * 0.5f, Middle + N * Wide * 0.5f, Tip, Tip, Base, Base, End, End);
+				}
+			}
+			P.Additive(true);
+			for(int i = 0; i < 3; i++)
+			{
+				const float Spread = -0.95f + i * 0.29f - Beat * (0.28f - i * 0.025f);
+				const vec2 Tip = Root + vec2(std::cos(Spread) * Side, std::sin(Spread)) * (66.0f - i * 6.5f) * Size + vec2(0.0f, 5.0f * Size);
+				P.Star(Tip, (10.0f + 4.0f * std::sin(Time * 5.0f + i * 2.0f + Side)) * Size, Time + i, Solid(Light, 0.9f));
+			}
+			P.Additive(false);
+		}
+	}
+
+	// a ribbon of light along the last positions, pPoints[0] is the newest one
+	template<typename TPainter>
+	void Comet(TPainter &P, const vec2 *pPoints, int Num, float Time, ColorRGBA Col, ColorRGBA Col2, float Size)
+	{
+		if(Num < 2)
+			return;
+		P.Additive(true);
+		for(int Pass = 0; Pass < 3; Pass++)
+		{
+			const float Width = (Pass == 0 ? 52.0f : Pass == 1 ? 26.0f :
+									     9.0f) *
+					    Size;
+			const float Strength = Pass == 0 ? 0.16f : Pass == 1 ? 0.5f :
+									       0.85f;
+			vec2 PrevLeft, PrevRight;
+			ColorRGBA PrevColor;
+			for(int i = 0; i < Num; i++)
+			{
+				const float T = (float)i / (Num - 1);
+				const vec2 D = pPoints[std::max(i - 1, 0)] - pPoints[std::min(i + 1, Num - 1)];
+				const float Len = length(D);
+				const vec2 N = Len > 0.001f ? vec2(-D.y, D.x) / Len : vec2(0.0f, 1.0f);
+				const vec2 Half = N * Width * 0.5f * (1.0f - T);
+				const vec2 Left = pPoints[i] - Half, Right = pPoints[i] + Half;
+				const ColorRGBA Color = Solid(Pass == 2 ? MixColor(Col, ColorRGBA(1, 1, 1, 1), 0.75f) : MixColor(Col, Col2, T), Strength * (1.0f - T));
+				if(i > 0)
+					P.Quad(PrevLeft, PrevRight, Left, Right, PrevColor, PrevColor, Color, Color);
+				PrevLeft = Left;
+				PrevRight = Right;
+				PrevColor = Color;
+			}
+		}
+		for(int i = 3; i < Num; i += 3)
+		{
+			const float T = (float)i / Num;
+			const vec2 Jitter = vec2(Hash(i, 1) - 0.5f, Hash(i, 2) - 0.5f) * 26.0f * Size;
+			if(distance(pPoints[i], pPoints[0]) > 14.0f)
+				P.Star(pPoints[i] + Jitter, (16.0f * (1.0f - T) + 3.0f) * Size, Time * 2.0f + i, Solid(Col2, 0.85f * (1.0f - T)));
+		}
+		P.Additive(false);
+	}
+
+	// a slowly turning circle of light with three arcs like a portal
+	template<typename TPainter>
+	void Portal(TPainter &P, vec2 C, float Time, ColorRGBA Col, ColorRGBA Col2, float Size)
+	{
+		P.Additive(true);
+		P.Glow(C, (150.0f + std::sin(Time * 2.0f) * 8.0f) * Size, Solid(Col, 0.3f));
+		for(int Arc = 0; Arc < 3; Arc++)
+		{
+			const float Radius = (34.0f + Arc * 9.0f) * Size;
+			const float Speed = (Arc == 1 ? -1.6f : 1.1f + Arc * 0.35f);
+			const float Head = Time * Speed + Arc * 2.1f;
+			const float Sweep = 3.6f * (Speed > 0.0f ? 1.0f : -1.0f);
+			const ColorRGBA Color = Arc == 1 ? Col2 : Col;
+			constexpr int SEGMENTS = 26;
+			for(int i = 0; i < SEGMENTS; i++)
+			{
+				const float T0 = (float)i / SEGMENTS, T1 = (float)(i + 1) / SEGMENTS;
+				const vec2 A = C + Dir(Head - Sweep * T0) * Radius;
+				const vec2 B = C + Dir(Head - Sweep * T1) * Radius;
+				Line(P, A, B, 9.0f * Size * (1.0f - T0), 9.0f * Size * (1.0f - T1), Solid(Color, 0.22f * (1.0f - T0)), Solid(Color, 0.22f * (1.0f - T1)));
+				Line(P, A, B, 2.8f * Size * (1.0f - T0), 2.8f * Size * (1.0f - T1), Solid(Color, 0.95f * (1.0f - T0)), Solid(Color, 0.95f * (1.0f - T1)));
+			}
+			P.Star(C + Dir(Head) * Radius, 17.0f * Size, Time * 3.0f, Solid(MixColor(Color, ColorRGBA(1, 1, 1, 1), 0.6f), 0.95f));
+		}
+		P.Additive(false);
+	}
+
+	// little stars which leave the tee and drift away against the movement
+	template<typename TPainter>
+	void Stardust(TPainter &P, vec2 C, float Time, ColorRGBA Col, ColorRGBA Col2, float Size, vec2 Vel)
+	{
+		P.Additive(true);
+		for(int i = 0; i < 34; i++)
+		{
+			const float Life = Frac(Time * (0.45f + 0.35f * Hash(i, 2)) + Hash(i, 1));
+			const float Angle = Hash(i, 3) * 2.0f * pi + Life * 0.8f;
+			const vec2 Pos = C + Dir(Angle) * (16.0f + 46.0f * Life) * Size - Vel * Life * 3.0f + vec2(0.0f, -22.0f * Life * Life * Size);
+			const float Fade = std::sin(Life * pi);
+			const ColorRGBA Color = i % 3 == 0 ? ColorRGBA(1, 1, 1, 1) : (i % 3 == 1 ? Col : Col2);
+			P.Glow(Pos, (14.0f + 8.0f * Hash(i, 4)) * Size * Fade, Solid(Color, 0.4f * Fade));
+			P.Star(Pos, (6.0f + 9.0f * Hash(i, 5)) * Size * Fade, Life * 4.0f + i, Solid(Color, Fade));
+		}
+		P.Additive(false);
+	}
+
+	// two ribbons which orbit around the tee; the half which is behind it and the one in front are drawn separately
+	template<typename TPainter>
+	void Ribbons(TPainter &P, vec2 C, float Time, ColorRGBA Col, ColorRGBA Col2, float Size, bool Front)
+	{
+		P.Additive(true);
+		for(int k = 0; k < 2; k++)
+		{
+			const float Tilt = k == 0 ? 0.42f : -0.42f;
+			const float Head = Time * (k == 0 ? 3.1f : -2.6f) + k * pi;
+			const float Back = k == 0 ? 0.11f : -0.11f;
+			const ColorRGBA Color = k == 0 ? Col : Col2;
+			const auto At = [&](float Angle) {
+				const vec2 Flat(std::cos(Angle) * 43.0f, std::sin(Angle) * 13.0f);
+				return C + vec2(Flat.x * std::cos(Tilt) - Flat.y * std::sin(Tilt), Flat.x * std::sin(Tilt) + Flat.y * std::cos(Tilt)) * Size;
+			};
+			constexpr int SEGMENTS = 34;
+			for(int i = 0; i < SEGMENTS; i++)
+			{
+				const float A0 = Head - Back * i, A1 = Head - Back * (i + 1);
+				if((std::sin((A0 + A1) / 2.0f) > 0.0f) != Front)
+					continue;
+				const float T0 = 1.0f - (float)i / SEGMENTS, T1 = 1.0f - (float)(i + 1) / SEGMENTS;
+				const vec2 A = At(A0), B = At(A1);
+				Line(P, A, B, 13.0f * Size * T0, 13.0f * Size * T1, Solid(Color, 0.25f * T0), Solid(Color, 0.25f * T1));
+				Line(P, A, B, 4.5f * Size * T0, 4.5f * Size * T1, Solid(Color, 0.95f * T0), Solid(Color, 0.95f * T1));
+			}
+			if((std::sin(Head) > 0.0f) == Front)
+			{
+				P.Glow(At(Head), 24.0f * Size, Solid(Color, 0.7f));
+				P.Star(At(Head), 14.0f * Size, Time * 4.0f, ColorRGBA(1, 1, 1, 0.95f));
+			}
+		}
+		P.Additive(false);
+	}
+
+	// ---------------------------------------------------------------- winter effects
+
+	// snowflakes which circle around the tee and rise, behind it and in front of it
+	template<typename TPainter>
+	void SnowVortex(TPainter &P, vec2 C, float Time, float Amount, bool Front)
+	{
+		const int Num = std::clamp((int)(30.0f * Amount), 8, 70);
+		for(int i = 0; i < Num; i++)
+		{
+			const float Angle = Time * (1.1f + 0.7f * Hash(i, 2)) + Hash(i, 1) * 2.0f * pi;
+			const float Depth = std::sin(Angle);
+			if((Depth > 0.0f) != Front)
+				continue;
+			const float Height = Frac(Hash(i, 3) + Time * (0.07f + 0.05f * Hash(i, 4)));
+			const float Radius = 34.0f + 20.0f * Hash(i, 5) + 8.0f * std::sin(Height * 6.0f + i);
+			const vec2 Pos = C + vec2(std::cos(Angle) * Radius, 34.0f - 88.0f * Height + Depth * Radius * 0.24f);
+			const float Fade = std::min(1.0f, std::sin(Height * pi) * 2.2f);
+			const float R = (2.6f + 3.8f * Hash(i, 6)) * (1.0f + Depth * 0.28f);
+			P.Additive(true);
+			P.Glow(Pos, R * 5.0f, ColorRGBA(0.55f, 0.75f, 1.0f, 0.3f * Fade));
+			P.Additive(false);
+			if(R > 4.2f)
+				Flake(P, Pos, R, Time * (Hash(i, 7) - 0.5f) * 3.0f + i, ColorRGBA(0.96f, 0.98f, 1.0f, 0.95f * Fade));
+			else
+				P.Disc(Pos, R * 0.45f, ColorRGBA(1.0f, 1.0f, 1.0f, 0.95f * Fade));
+		}
+	}
+
+	inline ColorRGBA FestiveColor(int i)
+	{
+		static const float s_aaColors[4][3] = {{1.0f, 0.22f, 0.25f}, {1.0f, 0.78f, 0.2f}, {0.25f, 0.95f, 0.4f}, {0.3f, 0.6f, 1.0f}};
+		const int Index = (unsigned)i % 4;
+		return ColorRGBA(s_aaColors[Index][0], s_aaColors[Index][1], s_aaColors[Index][2], 1.0f);
+	}
+
+	// a string of blinking lamps above the head
+	template<typename TPainter>
+	void Garland(TPainter &P, vec2 C, float Time, float Sway)
+	{
+		constexpr int LAMPS = 9;
+		const auto At = [&](float T) {
+			const float U = T * 2.0f - 1.0f;
+			return C + vec2(U * 42.0f + Sway * (1.0f - U * U), -24.0f - 24.0f * (1.0f - U * U) + std::fabs(std::sin(T * pi * (LAMPS - 1))) * 3.5f);
+		};
+		constexpr int SEGMENTS = 32;
+		for(int i = 0; i < SEGMENTS; i++)
+			Line(P, At((float)i / SEGMENTS), At((float)(i + 1) / SEGMENTS), 1.6f, 1.6f, Rgb(30, 70, 45), Rgb(30, 70, 45));
+		for(int i = 0; i < LAMPS; i++)
+		{
+			const vec2 Pos = At((float)i / (LAMPS - 1)) + vec2(0.0f, 4.0f);
+			const ColorRGBA Color = FestiveColor(i);
+			const float Shine = 0.6f + 0.4f * std::sin(Time * 4.0f + i * 1.9f);
+			P.Additive(true);
+			P.Glow(Pos, 30.0f * Shine, Solid(Color, 0.65f * Shine));
+			P.Additive(false);
+			P.Disc(Pos - vec2(0.0f, 3.4f), 1.7f, Rgb(190, 170, 90));
+			P.Disc(Pos, 3.9f, MixColor(Color, ColorRGBA(0, 0, 0, 1), 0.3f * (1.0f - Shine)));
+			P.Disc(Pos + vec2(-1.2f, -1.2f), 1.2f, ColorRGBA(1, 1, 1, 0.85f));
+		}
+	}
+
+	// cold shine with ice crystals which float around the tee
+	template<typename TPainter>
+	void FrostAura(TPainter &P, vec2 C, float Time, float Amount)
+	{
+		P.Additive(true);
+		P.Glow(C, 140.0f + 10.0f * std::sin(Time * 1.7f), ColorRGBA(0.45f, 0.7f, 1.0f, 0.34f));
+		const int Num = std::clamp((int)(9.0f * Amount), 4, 18);
+		for(int i = 0; i < Num; i++)
+		{
+			const float Angle = Time * 0.45f + i * 2.0f * pi / Num;
+			const float Radius = 44.0f + 7.0f * std::sin(Time * 1.6f + i * 2.3f);
+			const vec2 Pos = C + Dir(Angle) * Radius;
+			const vec2 Out = Dir(Angle) * (9.0f + 4.0f * Hash(i, 1));
+			const vec2 Side = vec2(-Out.y, Out.x) * 0.3f;
+			const ColorRGBA Ice(0.75f, 0.9f, 1.0f, 0.8f), Deep(0.35f, 0.6f, 1.0f, 0.55f);
+			P.Quad(Pos + Out, Pos + Side, Pos - Side, Pos - Out, ColorRGBA(1, 1, 1, 0.95f), Ice, Ice, Deep);
+			const float Twinkle = std::max(0.0f, std::sin(Time * 3.0f + i * 4.1f));
+			P.Star(Pos + Out, 13.0f * Twinkle, Time, ColorRGBA(1, 1, 1, Twinkle));
+		}
+		P.Additive(false);
+	}
+
+	// snow which falls off the tee where it has just been, pPoints[0] is the newest position
+	template<typename TPainter>
+	void SnowTrail(TPainter &P, const vec2 *pPoints, const float *pAges, const int *pIds, int Num, float Amount)
+	{
+		for(int i = 1; i < Num; i++)
+		{
+			const int Id = pIds[i];
+			if(distance(pPoints[i], pPoints[i - 1]) < 1.5f || Hash(Id, 1) > 0.75f * Amount)
+				continue;
+			const float Age = pAges[i];
+			const float Fade = std::clamp(1.0f - Age / 1.1f, 0.0f, 1.0f);
+			const vec2 Pos = pPoints[i] + vec2((Hash(Id, 2) - 0.5f) * 36.0f + std::sin(Age * 6.0f + Id) * 4.0f, (Hash(Id, 3) - 0.3f) * 24.0f + Age * 38.0f);
+			const float R = 2.5f + 3.5f * Hash(Id, 4);
+			P.Additive(true);
+			P.Glow(Pos, R * 4.5f, ColorRGBA(0.6f, 0.8f, 1.0f, 0.3f * Fade));
+			P.Additive(false);
+			Flake(P, Pos, R * (0.6f + 0.4f * Fade), Age * 3.0f + Id, ColorRGBA(1.0f, 1.0f, 1.0f, Fade));
+		}
+	}
+
+	// small fireworks above the tee
+	template<typename TPainter>
+	void Salute(TPainter &P, vec2 C, float Time)
+	{
+		P.Additive(true);
+		for(int k = 0; k < 2; k++)
+		{
+			const float Period = 1.9f;
+			const float Shifted = Time + k * Period * 0.5f;
+			const int Round = (int)std::floor(Shifted / Period) * 2 + k;
+			const float Age = Frac(Shifted / Period);
+			const vec2 Center = C + vec2((Hash(Round, 1) - 0.5f) * 150.0f, -78.0f - 45.0f * Hash(Round, 2));
+			const ColorRGBA Color = FestiveColor((int)(Hash(Round, 3) * 16.0f));
+			const float Out = 1.0f - std::exp(-Age * 5.0f);
+			const float Fade = std::clamp(1.3f - Age * 1.4f, 0.0f, 1.0f);
+			P.Glow(Center, 90.0f * Out, Solid(Color, 0.45f * Fade * Fade));
+			constexpr int RAYS = 18;
+			for(int i = 0; i < RAYS; i++)
+			{
+				const float Angle = i * 2.0f * pi / RAYS + Hash(Round, 4);
+				const float Far = (26.0f + 18.0f * Hash(Round * 31 + i, 5)) * Out;
+				const vec2 Drop(0.0f, 26.0f * Age * Age);
+				const vec2 Head = Center + Dir(Angle) * Far + Drop;
+				const vec2 Tail = Center + Dir(Angle) * Far * 0.6f + Drop * 0.6f;
+				Line(P, Tail, Head, 0.4f, 2.6f, Solid(Color, 0.0f), Solid(Color, Fade));
+				P.Star(Head, 7.0f * Fade, Age * 8.0f + i, Solid(MixColor(Color, ColorRGBA(1, 1, 1, 1), 0.5f), Fade));
+			}
+		}
+		P.Additive(false);
+	}
+
+	// ---------------------------------------------------------------- laser and shotgun
+
+	enum
+	{
+		LASER_GLOW = 0,
+		LASER_SPARKS,
+		LASER_SPIRAL,
+		LASER_LIGHTNING,
+		LASER_SNOW,
+		NUM_LASER_STYLES,
+	};
+
+	// an effect over the beam From-To of the game, Out and In are the two colors of the laser
+	template<typename TPainter>
+	void Laser(TPainter &P, vec2 From, vec2 To, float Fade, float Time, int Style, float Power, ColorRGBA Out, ColorRGBA In, int Seed)
+	{
+		const vec2 D = To - From;
+		const float Len = length(D);
+		if(Len < 1.0f || Fade <= 0.0f)
+			return;
+		const vec2 T = D / Len;
+		const vec2 N(-T.y, T.x);
+		const ColorRGBA Core = MixColor(In, ColorRGBA(1, 1, 1, 1), 0.5f);
+		P.Additive(true);
+		// every style has the soft shine and the flares at both ends
+		Line(P, From, To, 34.0f * Power * Fade, 34.0f * Power * Fade, Solid(Out, 0.13f * Fade), Solid(Out, 0.13f * Fade));
+		Line(P, From, To, 17.0f * Power * Fade, 17.0f * Power * Fade, Solid(Out, 0.28f * Fade), Solid(Out, 0.28f * Fade));
+		for(int End = 0; End < 2; End++)
+		{
+			const vec2 Pos = End ? To : From;
+			const float Size = (End ? 1.0f : 0.65f) * Power;
+			P.Glow(Pos, 78.0f * Size * (0.4f + 0.6f * Fade), Solid(Out, 0.8f * Fade));
+			P.Star(Pos, 46.0f * Size * Fade, Time * 2.5f + End, Solid(Core, Fade));
+		}
+
+		const int Num = std::clamp((int)(Len / 16.0f), 4, 60);
+		if(Style == LASER_SPARKS || Style == LASER_GLOW)
+		{
+			const int Count = Style == LASER_SPARKS ? Num * 2 : Num / 2;
+			for(int i = 0; i < Count; i++)
+			{
+				const float Life = Frac(Time * (1.2f + Hash(i + Seed, 1)) + Hash(i + Seed, 2));
+				const float Along = Hash(i + Seed, 3);
+				const float Side = (Hash(i + Seed, 4) - 0.5f) * 2.0f;
+				const vec2 Pos = From + D * Along + N * Side * (4.0f + 22.0f * Life) * Power;
+				const float Strength = (1.0f - Life) * Fade;
+				P.Star(Pos, (7.0f + 8.0f * Hash(i + Seed, 5)) * Power * Strength, Life * 6.0f + i, Solid(i % 2 ? Core : Out, Strength));
+			}
+		}
+		else if(Style == LASER_SPIRAL)
+		{
+			for(int k = 0; k < 2; k++)
+			{
+				vec2 Prev = From;
+				const int Segments = std::clamp((int)(Len / 6.0f), 8, 120);
+				for(int i = 1; i <= Segments; i++)
+				{
+					const float Along = (float)i / Segments;
+					const float Wave = std::sin(Along * Len * 0.075f - Time * 14.0f + k * pi);
+					const float Calm = std::min(1.0f, std::sin(Along * pi) * 3.0f);
+					const vec2 Pos = From + D * Along + N * Wave * 11.0f * Power * Calm;
+					Line(P, Prev, Pos, 7.0f * Power * Fade, 7.0f * Power * Fade, Solid(Out, 0.3f * Fade), Solid(Out, 0.3f * Fade));
+					Line(P, Prev, Pos, 2.4f * Power * Fade, 2.4f * Power * Fade, Solid(k ? Core : Out, Fade), Solid(k ? Core : Out, Fade));
+					Prev = Pos;
+				}
+			}
+		}
+		else if(Style == LASER_LIGHTNING)
+		{
+			const int Frame = (int)(Time * 18.0f);
+			for(int k = 0; k < 2; k++)
+			{
+				vec2 Prev = From;
+				for(int i = 1; i <= Num; i++)
+				{
+					const float Along = (float)i / Num;
+					const float Jump = i == Num ? 0.0f : (Hash(Seed + i + k * 97, Frame) - 0.5f) * (k ? 34.0f : 20.0f) * Power;
+					const vec2 Pos = From + D * Along + N * Jump;
+					Line(P, Prev, Pos, 8.0f * Power * Fade, 8.0f * Power * Fade, Solid(Out, 0.28f * Fade), Solid(Out, 0.28f * Fade));
+					Line(P, Prev, Pos, 2.2f * Power * Fade, 2.2f * Power * Fade, Solid(Core, Fade * (k ? 0.6f : 1.0f)), Solid(Core, Fade * (k ? 0.6f : 1.0f)));
+					Prev = Pos;
+				}
+			}
+		}
+		else if(Style == LASER_SNOW)
+		{
+			for(int i = 0; i < Num; i++)
+			{
+				const float Along = Frac((float)i / Num + Time * 0.25f);
+				const float Side = std::sin(Time * 3.0f + i * 1.7f);
+				const vec2 Pos = From + D * Along + N * Side * (8.0f + 8.0f * Hash(i + Seed, 1)) * Power;
+				P.Glow(Pos, 18.0f * Power * Fade, Solid(Out, 0.55f * Fade));
+				Flake(P, Pos, (4.0f + 3.5f * Hash(i + Seed, 2)) * Power * Fade, Time * 2.0f + i, ColorRGBA(1.0f, 1.0f, 1.0f, Fade));
+			}
+		}
+		P.Additive(false);
+	}
+
+	// ---------------------------------------------------------------- capes
+
+	enum
+	{
+		CAPE_OFF = 0,
+		CAPE_ROYAL,
+		CAPE_RGB,
+		CAPE_DARK,
+		CAPE_NIGHT,
+		CAPE_COMET,
+		CAPE_NEON,
+		CAPE_FLAME,
+		CAPE_ICE,
+		CAPE_XMAS,
+		CAPE_PIZZA,
+		CAPE_404,
+		CAPE_PAPER,
+		NUM_CAPES,
+	};
+
+	struct SCape
+	{
+		int m_Type;
+		vec2 m_Body; // center of the tee body
+		float m_FloorY;
+		float m_TeeSize;
+		float m_LookX;
+		float m_Sway; // -1 to 1: how strong the cape is blown to the left or the right
+		float m_Lift; // 0 hangs, 1 flies up while falling
+		float m_Time;
+		float m_Alpha;
+	};
+
+	template<typename TPainter>
+	void Cape(TPainter &P, const SCape &Cape)
+	{
+		const int Type = Cape.m_Type;
+		if(Type <= CAPE_OFF || Type >= NUM_CAPES)
+			return;
+		const float Time = Cape.m_Time;
+		const float Size = Cape.m_TeeSize;
+		const float A = Cape.m_Alpha;
+		const float TopY = Cape.m_Body.y - 0.16f * Size;
+		const float Hang = std::max(Cape.m_FloorY - TopY, 0.3f * Size);
+		const float Speed = std::clamp(std::fabs(Cape.m_Sway), 0.0f, 1.0f);
+		const float Fly = std::clamp(std::max(Speed, Cape.m_Lift), 0.0f, 1.0f);
+		const float Side = Speed > 0.02f ? (Cape.m_Sway > 0.0f ? 1.0f : -1.0f) : (Cape.m_LookX >= 0.0f ? -1.0f : 1.0f);
+		// standing it hangs down to the floor, moving it streams out like a flag
+		const float Length = Hang + (1.55f * Size - Hang) * Fly;
+		const float Angle = std::min(2.3f, Speed * 1.68f + Cape.m_Lift * 1.3f);
+		constexpr int SLICES = 24;
+		constexpr int COLUMNS = 8;
+		const float TopHalf = 0.3f * Size;
+		const float HemHalf = (0.74f - 0.3f * Fly) * Size;
+
+		vec2 aMid[SLICES + 1], aSide[SLICES + 1];
+		vec2 Point(Cape.m_Body.x - Cape.m_LookX * 0.04f * Size, TopY);
+		for(int i = 0; i <= SLICES; i++)
+		{
+			const float T = (float)i / SLICES;
+			const float Wave = std::sin(Time * (3.0f + 6.0f * Fly) - T * 6.5f) * (0.04f + 0.2f * Fly) * T;
+			const float Theta = Angle * (0.55f + 0.45f * T) + Wave;
+			const vec2 Forward(Side * std::sin(Theta), std::cos(Theta));
+			const float Half = TopHalf + (HemHalf - TopHalf) * std::pow(T, 0.8f);
+			aMid[i] = Point;
+			aSide[i] = vec2(std::cos(Theta), -Side * std::sin(Theta)) * Half;
+			Point += Forward * (Length / SLICES);
+		}
+		const float Floor = Cape.m_FloorY;
+		// the point of the cloth at height T (0 shoulders, 1 hem) and U (-1 one edge, 1 the other one)
+		const auto At = [&](float T, float U) {
+			const float Scaled = std::clamp(T, 0.0f, 1.0f) * SLICES;
+			const int i = std::min((int)Scaled, SLICES - 1);
+			const float F = Scaled - i;
+			vec2 Pos = mix(aMid[i], aMid[i + 1], F) + mix(aSide[i], aSide[i + 1], F) * U;
+			Pos.y = std::min(Pos.y, Floor);
+			return Pos;
+		};
+		// the direction away from the shoulders at the hem, for the teeth and fringes
+		const vec2 HemDir = normalize(vec2(Side * std::sin(Angle), std::cos(Angle)));
+
+		const auto Cloth = [&](float T, float U) {
+			ColorRGBA Color;
+			switch(Type)
+			{
+			case CAPE_ROYAL: Color = MixColor(Rgb(209, 23, 46), Rgb(107, 5, 28), T); break;
+			case CAPE_RGB: Color = color_cast<ColorRGBA>(ColorHSLA(Frac(Time * 0.3f + T * 0.55f + U * 0.08f + 1.0f), 1.0f, 0.55f)); break;
+			case CAPE_DARK: Color = MixColor(Rgb(43, 43, 56), Rgb(13, 13, 20), T); break;
+			case CAPE_NIGHT: Color = MixColor(Rgb(20, 26, 74), Rgb(72, 26, 112), T); break;
+			case CAPE_COMET: Color = MixColor(Rgb(235, 40, 52), Rgb(150, 12, 40), T); break;
+			case CAPE_NEON: Color = MixColor(Rgb(18, 24, 36), Rgb(8, 10, 18), T); break;
+			case CAPE_FLAME: Color = T < 0.55f ? MixColor(Rgb(130, 8, 8), Rgb(228, 60, 10), T / 0.55f) : MixColor(Rgb(228, 60, 10), Rgb(255, 190, 30), (T - 0.55f) / 0.45f); break;
+			case CAPE_ICE: Color = MixColor(Rgb(90, 160, 235), Rgb(215, 242, 255), T); break;
+			case CAPE_XMAS: Color = MixColor(Rgb(196, 22, 34), Rgb(122, 6, 20), T); break;
+			case CAPE_PIZZA: Color = MixColor(Rgb(255, 205, 70), Rgb(244, 168, 40), T); break;
+			case CAPE_404: Color = Rgb(16, 16, 20); break;
+			default: Color = MixColor(Rgb(250, 250, 252), Rgb(215, 218, 228), T); break;
+			}
+			// folds: they run down the cloth and move with it
+			const float Fold = std::sin(U * 7.5f + std::sin(Time * 2.0f + T * 3.0f) * 0.9f) * 0.07f * (0.35f + T);
+			Color.r = std::clamp(Color.r + Fold, 0.0f, 1.0f);
+			Color.g = std::clamp(Color.g + Fold, 0.0f, 1.0f);
+			Color.b = std::clamp(Color.b + Fold, 0.0f, 1.0f);
+			Color.a = A;
+			return Color;
+		};
+
+		P.Additive(false);
+		for(int i = 0; i < SLICES; i++)
+		{
+			const float T0 = (float)i / SLICES, T1 = (float)(i + 1) / SLICES;
+			for(int k = 0; k < COLUMNS; k++)
+			{
+				const float U0 = -1.0f + 2.0f * k / COLUMNS, U1 = -1.0f + 2.0f * (k + 1) / COLUMNS;
+				P.Quad(At(T0, U0), At(T0, U1), At(T1, U0), At(T1, U1), Cloth(T0, U0), Cloth(T0, U1), Cloth(T1, U0), Cloth(T1, U1));
+			}
+		}
+
+		ColorRGBA Trim;
+		switch(Type)
+		{
+		case CAPE_ROYAL: Trim = Rgb(255, 209, 64); break;
+		case CAPE_DARK: Trim = Rgb(115, 107, 153); break;
+		case CAPE_NIGHT: Trim = Rgb(190, 204, 240); break;
+		case CAPE_COMET: Trim = Rgb(255, 200, 40); break;
+		case CAPE_NEON: Trim = color_cast<ColorRGBA>(ColorHSLA(0.5f + 0.06f * std::sin(Time * 2.0f), 1.0f, 0.6f)); break;
+		case CAPE_FLAME: Trim = Rgb(255, 224, 90); break;
+		case CAPE_ICE: Trim = Rgb(240, 252, 255); break;
+		case CAPE_XMAS: Trim = Rgb(250, 248, 244); break;
+		case CAPE_PIZZA: Trim = Rgb(190, 118, 48); break;
+		case CAPE_404: Trim = Rgb(70, 70, 82); break;
+		case CAPE_PAPER: Trim = Rgb(196, 200, 214); break;
+		default: Trim = Rgb(255, 255, 255); break;
+		}
+		Trim.a = A;
+		const ColorRGBA Outline = ColorRGBA(0.0f, 0.0f, 0.0f, 0.75f * A);
+		// trim along both edges with a thin dark outline, so the cape stands out from every background
+		for(int i = 0; i < SLICES; i++)
+		{
+			const float T0 = (float)i / SLICES, T1 = (float)(i + 1) / SLICES;
+			for(int Side = -1; Side <= 1; Side += 2)
+			{
+				Line(P, At(T0, Side * 0.93f), At(T1, Side * 0.93f), 0.055f * Size, 0.055f * Size, Trim, Trim);
+				Line(P, At(T0, Side), At(T1, Side), 1.6f, 1.6f, Outline, Outline);
+			}
+		}
+
+		// the hem
+		if(Type == CAPE_DARK || Type == CAPE_FLAME || Type == CAPE_ICE)
+		{
+			constexpr int TEETH = 6;
+			for(int i = 0; i < TEETH; i++)
+			{
+				const float U0 = -1.0f + 2.0f * i / TEETH, U1 = -1.0f + 2.0f * (i + 1) / TEETH;
+				float Long = 0.13f;
+				if(Type == CAPE_FLAME)
+					Long = 0.12f + 0.14f * std::fabs(std::sin(Time * 6.0f + i * 1.9f));
+				else if(Type == CAPE_ICE)
+					Long = 0.09f + 0.14f * Hash(i, 5);
+				const vec2 Left = At(1.0f, U0), Right = At(1.0f, U1);
+				const vec2 Tip = (Left + Right) / 2.0f + HemDir * Long * Size + vec2(Type == CAPE_FLAME ? std::sin(Time * 8.0f + i) * 0.04f * Size : 0.0f, 0.0f);
+				const ColorRGBA Base = Cloth(1.0f, (U0 + U1) / 2.0f);
+				const ColorRGBA End = Type == CAPE_DARK ? Base : Type == CAPE_FLAME ? Solid(Rgb(255, 235, 120), 0.5f * A) :
+												      Solid(Rgb(255, 255, 255), A);
+				P.Quad(Left, Right, Tip, Tip, Base, Base, End, End);
+				Line(P, Left, Tip, 1.4f, 1.0f, Outline, Outline);
+				Line(P, Right, Tip, 1.4f, 1.0f, Outline, Outline);
+			}
+		}
+		else
+		{
+			const float Wide = Type == CAPE_XMAS || Type == CAPE_PIZZA ? 0.11f * Size : 0.06f * Size;
+			constexpr int PARTS = 12;
+			for(int i = 0; i < PARTS; i++)
+			{
+				const vec2 Left = At(0.97f, -1.0f + 2.0f * i / PARTS), Right = At(0.97f, -1.0f + 2.0f * (i + 1) / PARTS);
+				Line(P, Left, Right, Wide, Wide, Trim, Trim);
+				if(Type == CAPE_XMAS)
+					P.Disc(Left, Wide * 0.58f, Trim);
+				Line(P, At(1.0f, -1.0f + 2.0f * i / PARTS), At(1.0f, -1.0f + 2.0f * (i + 1) / PARTS), 1.6f, 1.6f, Outline, Outline);
+			}
+		}
+
+		// the pattern
+		if(Type == CAPE_NIGHT)
+		{
+			for(int i = 0; i < 16; i++)
+			{
+				const vec2 Pos = At(0.2f + 0.72f * Hash(i, 1), (Hash(i, 2) - 0.5f) * 1.7f);
+				const float Twinkle = 0.35f + 0.65f * std::fabs(std::sin(Time * 2.2f + i * 1.3f));
+				P.Additive(true);
+				P.Star(Pos, (4.0f + 7.0f * Hash(i, 3)) * Twinkle, i, Solid(Rgb(220, 232, 255), A * Twinkle));
+				P.Additive(false);
+			}
+		}
+		else if(Type == CAPE_COMET)
+		{
+			// a golden comet with three tails
+			const vec2 Head = At(0.74f, 0.42f);
+			for(int i = -1; i <= 1; i++)
+				Line(P, At(0.5f + 0.08f * i, -0.62f + 0.16f * std::abs(i)), Head + vec2(0.0f, i * 3.0f), 0.6f, 5.0f, Solid(Trim, 0.0f), Trim);
+			P.Disc(Head, 0.115f * Size, Trim);
+			P.Disc(Head, 0.06f * Size, Solid(Rgb(255, 250, 220), A));
+			P.Additive(true);
+			P.Star(Head, 0.34f * Size, Time, Solid(Rgb(255, 230, 150), 0.8f * A));
+			P.Additive(false);
+		}
+		else if(Type == CAPE_NEON)
+		{
+			const float Pulse = Frac(Time * 0.6f);
+			for(int Side = -1; Side <= 1; Side += 2)
+			{
+				const vec2 aPath[4] = {At(0.12f, Side * 0.2f), At(0.45f, Side * 0.55f), At(0.66f, Side * 0.55f), At(0.9f, Side * 0.82f)};
+				for(int i = 0; i < 3; i++)
+				{
+					Line(P, aPath[i], aPath[i + 1], 5.0f, 5.0f, Solid(Trim, 0.35f), Solid(Trim, 0.35f));
+					Line(P, aPath[i], aPath[i + 1], 1.8f, 1.8f, Trim, Trim);
+				}
+				P.Disc(aPath[3], 2.6f, Trim);
+				const int Part = std::min(2, (int)(Pulse * 3.0f));
+				P.Additive(true);
+				P.Glow(mix(aPath[Part], aPath[Part + 1], Pulse * 3.0f - Part), 16.0f, Solid(Rgb(255, 255, 255), A));
+				P.Additive(false);
+			}
+		}
+		else if(Type == CAPE_ICE || Type == CAPE_XMAS)
+		{
+			static const float s_aaPlaces[5][2] = {{0.38f, -0.66f}, {0.45f, 0.6f}, {0.68f, -0.2f}, {0.76f, 0.7f}, {0.8f, -0.72f}};
+			for(int i = 0; i < 5; i++)
+				Flake(P, At(s_aaPlaces[i][0], s_aaPlaces[i][1]), 0.075f * Size + Hash(i, 2) * 2.0f, i * 0.7f, Solid(Rgb(255, 255, 255), 0.92f * A));
+		}
+		else if(Type == CAPE_PIZZA)
+		{
+			static const float s_aaPlaces[6][2] = {{0.32f, -0.6f}, {0.4f, 0.55f}, {0.62f, -0.1f}, {0.7f, 0.68f}, {0.76f, -0.66f}, {0.84f, 0.22f}};
+			for(int i = 0; i < 6; i++)
+			{
+				const vec2 Pos = At(s_aaPlaces[i][0], s_aaPlaces[i][1]);
+				P.Disc(Pos, 0.1f * Size, Solid(Rgb(150, 30, 20), A));
+				P.Disc(Pos, 0.078f * Size, Solid(Rgb(212, 56, 36), A));
+				P.Disc(Pos + vec2(-2.0f, -1.5f), 1.4f, Solid(Rgb(245, 140, 110), A));
+				P.Disc(Pos + vec2(2.0f, 2.0f), 1.1f, Solid(Rgb(120, 20, 16), A));
+				// little leaves of basil between the slices
+				const vec2 Leaf = At(s_aaPlaces[i][0] + 0.1f, s_aaPlaces[i][1] * 0.55f);
+				Line(P, Leaf - vec2(3.0f, 1.5f), Leaf, 0.5f, 4.0f, Solid(Rgb(70, 160, 60), A), Solid(Rgb(70, 160, 60), A));
+				Line(P, Leaf, Leaf + vec2(3.0f, 1.5f), 4.0f, 0.5f, Solid(Rgb(70, 160, 60), A), Solid(Rgb(70, 160, 60), A));
+			}
+		}
+		else if(Type == CAPE_404)
+		{
+			// the digits as pixels, the picture glitches from time to time
+			static const unsigned char s_aaFour[5] = {0b101, 0b101, 0b111, 0b001, 0b001};
+			static const unsigned char s_aaZero[5] = {0b111, 0b101, 0b101, 0b101, 0b111};
+			const float Glitch = Frac(Time * 0.45f) > 0.9f ? std::sin(Time * 60.0f) * 3.0f : 0.0f;
+			// the text stays upright however the cloth turns
+			const float Pixel = 0.064f * Size;
+			vec2 Corner = At(0.68f, 0.0f) - vec2(5.5f, 2.5f) * Pixel;
+			Corner.y = std::min(Corner.y, Floor - 5.5f * Pixel);
+			for(int Layer = 0; Layer < 3; Layer++)
+			{
+				const ColorRGBA Color = Layer == 0 ? Solid(Rgb(255, 40, 80), A) : Layer == 1 ? Solid(Rgb(40, 230, 255), A) :
+													       Solid(Rgb(245, 245, 250), A);
+				const float Shift = Layer == 0 ? -1.3f + Glitch : Layer == 1 ? 1.3f - Glitch :
+											       0.0f;
+				for(int Digit = 0; Digit < 3; Digit++)
+				{
+					const unsigned char *pRows = Digit == 1 ? s_aaZero : s_aaFour;
+					for(int y = 0; y < 5; y++)
+					{
+						for(int x = 0; x < 3; x++)
+						{
+							if(!(pRows[y] & (4 >> x)))
+								continue;
+							const vec2 TL = Corner + vec2((Digit * 4 + x) * Pixel + Shift, y * Pixel);
+							P.Quad(TL, TL + vec2(Pixel, 0.0f), TL + vec2(0.0f, Pixel), TL + vec2(Pixel, Pixel), Color, Color, Color, Color);
+						}
+					}
+				}
+			}
+		}
+		else if(Type == CAPE_PAPER)
+		{
+			// perforated lines between the sheets
+			for(int Row = 1; Row <= 3; Row++)
+			{
+				const float T = Row * 0.25f;
+				for(int i = 0; i < 9; i++)
+					Line(P, At(T, -0.9f + i * 0.2f), At(T, -0.8f + i * 0.2f), 1.5f, 1.5f, Trim, Trim);
+			}
+		}
+
+		// collar and clasp at the neck
+		const vec2 NeckLeft = At(0.04f, -1.0f), NeckRight = At(0.04f, 1.0f);
+		const vec2 Clasp = At(0.14f, 0.0f) + vec2(0.0f, 0.02f * Size);
+		if(Type == CAPE_ROYAL || Type == CAPE_XMAS)
+		{
+			const ColorRGBA Fur = Solid(Rgb(250, 247, 242), A);
+			for(int i = 0; i <= 6; i++)
+				P.Disc(mix(NeckLeft, NeckRight, i / 6.0f), 0.085f * Size, Fur);
+			if(Type == CAPE_ROYAL)
+			{
+				for(int i = 1; i <= 5; i++)
+					P.Disc(mix(NeckLeft, NeckRight, i / 6.0f) + vec2(0.0f, (i % 2) * 0.02f * Size), 0.022f * Size, Solid(Rgb(20, 20, 26), A));
+			}
+		}
+		else if(Type == CAPE_PAPER)
+		{
+			// the roll on the shoulder
+			const vec2 Roll = NeckRight + vec2(0.06f * Size, -0.02f * Size);
+			P.Disc(Roll, 0.16f * Size, Trim);
+			P.Disc(Roll, 0.14f * Size, Solid(Rgb(252, 252, 255), A));
+			P.Disc(Roll, 0.055f * Size, Solid(Rgb(168, 128, 84), A));
+			P.Disc(Roll, 0.03f * Size, Solid(Rgb(70, 50, 34), A));
+		}
+		P.Disc(Clasp, 0.06f * Size, Outline);
+		P.Disc(Clasp, 0.045f * Size, Type == CAPE_XMAS ? Solid(Rgb(255, 209, 64), A) : Trim);
+	}
+}
+
+#endif

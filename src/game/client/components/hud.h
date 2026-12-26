@@ -42,6 +42,8 @@ struct SScoreInfo
 	bool m_Initialized;
 };
 
+class CUIRect;
+
 class CHud : public CComponent
 {
 	float m_Width, m_Height;
@@ -131,6 +133,7 @@ private:
 	void RenderSmallTee(int ClientId, vec2 Pos, float Size, float Alpha);
 	void RenderKeysOverlay();
 	void RenderRadar();
+	void RenderRadarTiles(const CUIRect &Area, vec2 CenterTile, int Range);
 	void RenderFrozenTees();
 	void RenderTeamArrows();
 	float m_WheelUpTime = -1.0f;

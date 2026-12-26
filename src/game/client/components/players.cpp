@@ -907,8 +907,9 @@ void CPlayers::RenderPlayer(
 
 	if(Local)
 	{
-		// hat, halo and effects are only shown on your own tee
+		// hat and effects are only shown on your own tee
 		GameClient()->m_Visuals.RenderTeeAccessories(Position, BodyPos, TeeBaseSize, Alpha, Direction, Vel, InAir, Player.m_Jumped, RenderInfo.m_ColorBody);
+		GameClient()->m_Fx.RenderFront(BodyPos, Vel);
 	}
 	if(RenderInfo.m_TeeRenderFlags & TEE_EFFECT_FROZEN)
 	{

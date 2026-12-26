@@ -2787,6 +2787,8 @@ if(CLIENT)
     components/translator.h
     components/fx.cpp
     components/fx.h
+    components/fx_painter.h
+    components/fx_shapes.h
     components/visuals.cpp
     components/visuals.h
     components/voting.cpp

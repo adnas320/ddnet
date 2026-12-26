@@ -1,5 +1,8 @@
 #include "fx.h"
 
+#include "fx_painter.h"
+#include "fx_shapes.h"
+
 #include <base/math.h>
 
 #include <engine/client.h>
@@ -8,6 +11,7 @@
 #include <engine/textrender.h>
 
 #include <game/client/gameclient.h>
+#include <game/mapitems.h>
 
 #include <algorithm>
 #include <cmath>
@@ -85,166 +89,11 @@ ColorRGBA Visible(ColorRGBA Col)
 		Col.g += Add;
 		Col.b += Add;
 	}
+	Col.a = 1.0f;
 	return Col;
 }
 
-ColorRGBA Lighter(ColorRGBA Col, float Amount)
-{
-	return ColorRGBA(Col.r + (1.0f - Col.r) * Amount, Col.g + (1.0f - Col.g) * Amount, Col.b + (1.0f - Col.b) * Amount, Col.a);
-}
-
 } // namespace
-
-// bits 10 to 19 of cl_fx_extra, in the order of the settings page
-void CFx::RenderSkinExtras(vec2 P, float Now)
-{
-	IGraphics *pG = Graphics();
-	const auto &Snap = GameClient()->m_Snap;
-	const CTeeRenderInfo &Info = GameClient()->m_aClients[Snap.m_LocalClientId].m_RenderInfo;
-	const ColorRGBA Main = Visible(Info.m_CustomColoredSkin ? Info.m_ColorBody : Info.m_BloodColor);
-	const ColorRGBA Second = Info.m_CustomColoredSkin ? Visible(Info.m_ColorFeet) : Lighter(Main, 0.45f);
-	const auto With = [](ColorRGBA Col, float Alpha) { return ColorRGBA(Col.r, Col.g, Col.b, Alpha); };
-	const auto Enabled = [](int Index) { return (g_Config.m_ClFxExtra & (1 << (10 + Index))) != 0; };
-	pG->TextureClear();
-	pG->QuadsBegin();
-
-	// 0: cat ears
-	if(Enabled(0))
-	{
-		for(int Side = -1; Side <= 1; Side += 2)
-		{
-			const float Twitch = Frac(Now * 0.31f + Side * 0.13f) < 0.04f ? 3.0f : 0.0f;
-			const vec2 Tip = P + vec2(Side * (30.0f + Twitch), -49.0f + Twitch);
-			DrawTriangle(pG, Tip, P + vec2(Side * 31.0f, -12.0f), P + vec2(Side * 4.0f, -30.0f), With(Main, 1.0f));
-			DrawTriangle(pG, mix(Tip, P, 0.14f), P + vec2(Side * 26.0f, -20.0f), P + vec2(Side * 12.0f, -29.0f), With(Lighter(Second, 0.3f), 1.0f));
-		}
-	}
-	// 1: scarf which flies against the movement
-	if(Enabled(1))
-	{
-		const float VelX = Snap.m_pLocalCharacter->m_VelX / 256.0f;
-		if(std::fabs(VelX) > 1.0f)
-			m_ScarfTarget = VelX > 0.0f ? -1.0f : 1.0f;
-		m_ScarfSide += (m_ScarfTarget - m_ScarfSide) * std::min(1.0f, Client()->RenderFrameTime() * 8.0f);
-		const float Strength = 0.35f + std::min(1.0f, std::fabs(VelX) / 10.0f) * 0.65f;
-		vec2 Prev = P + vec2(0.0f, 14.0f);
-		for(int i = 1; i <= 8; i++)
-		{
-			const float T = i / 8.0f;
-			const vec2 Next = P + vec2(m_ScarfSide * (20.0f + 56.0f * T * Strength), 14.0f + 26.0f * T * (1.0f - Strength) + std::sin(Now * 9.0f - i * 0.8f) * 5.0f * T);
-			DrawLine(pG, Prev, Next, 15.0f - 7.0f * T, With(i % 2 ? Main : Second, 0.95f));
-			Prev = Next;
-		}
-	}
-	// 2: two butterflies
-	if(Enabled(2))
-	{
-		for(int i = 0; i < 2; i++)
-		{
-			const float A = Now * (0.9f + 0.25f * i) * (i ? -1.0f : 1.0f) + i * 2.4f;
-			const vec2 C = P + vec2(std::cos(A) * 62.0f, std::sin(A * 1.7f) * 34.0f - 8.0f);
-			const float Open = 0.25f + 0.75f * std::fabs(std::sin(Now * 11.0f + i));
-			const ColorRGBA Wing = With(i ? Second : Main, 0.95f);
-			for(int Side = -1; Side <= 1; Side += 2)
-			{
-				DrawTriangle(pG, C, C + vec2(Side * 14.0f * Open, -12.0f), C + vec2(Side * 13.0f * Open, 1.0f), Wing);
-				DrawTriangle(pG, C, C + vec2(Side * 9.0f * Open, 2.0f), C + vec2(Side * 7.0f * Open, 11.0f), With(Lighter(Wing, 0.35f), 0.9f));
-			}
-			DrawLine(pG, C + vec2(0.0f, -6.0f), C + vec2(0.0f, 8.0f), 2.5f, ColorRGBA(0.15f, 0.12f, 0.12f, 1.0f));
-		}
-	}
-	// 3: flames behind the back
-	if(Enabled(3))
-	{
-		for(int i = 0; i < 9; i++)
-		{
-			const float A = -pi + i * pi / 8.0f;
-			const vec2 Dir = direction(A), Side(-Dir.y, Dir.x);
-			const float Length = 45.0f + 14.0f * std::fabs(std::sin(Now * 7.0f + i * 2.3f));
-			const vec2 Root = P + Dir * 26.0f;
-			const vec2 Tip = P + Dir * Length + vec2(std::sin(Now * 5.0f + i) * 4.0f, -8.0f);
-			DrawTriangle(pG, Root - Side * 9.0f, Root + Side * 9.0f, Tip, With(Main, 0.6f));
-			DrawTriangle(pG, Root - Side * 4.0f, Root + Side * 4.0f, mix(Root, Tip, 0.65f), With(Lighter(Second, 0.4f), 0.85f));
-		}
-	}
-	// 4: crystals which float around
-	if(Enabled(4))
-	{
-		for(int i = 0; i < 6; i++)
-		{
-			const float A = Now * 0.8f + i * pi / 3.0f;
-			const vec2 C = P + vec2(std::cos(A) * 58.0f, std::sin(A) * 22.0f + std::sin(Now * 2.0f + i * 1.3f) * 8.0f);
-			const float Size = 8.0f + 2.0f * std::sin(A);
-			const ColorRGBA Col = With(i % 2 ? Main : Second, 0.9f);
-			DrawTriangle(pG, C + vec2(0.0f, -Size), C + vec2(Size * 0.55f, 0.0f), C + vec2(-Size * 0.55f, 0.0f), Lighter(Col, 0.35f));
-			DrawTriangle(pG, C + vec2(0.0f, Size), C + vec2(Size * 0.55f, 0.0f), C + vec2(-Size * 0.55f, 0.0f), Col);
-		}
-	}
-	// 5: constellation
-	if(Enabled(5))
-	{
-		vec2 aStar[8];
-		for(int i = 0; i < 8; i++)
-		{
-			const float A = i * pi / 4.0f + Now * 0.25f;
-			const float Radius = 52.0f + 18.0f * Hash(i, 11) + std::sin(Now * 1.5f + i) * 4.0f;
-			aStar[i] = P + direction(A) * Radius;
-		}
-		for(int i = 0; i < 8; i++)
-		{
-			DrawLine(pG, aStar[i], aStar[(i + 1) % 8], 1.2f, With(Main, 0.45f));
-			DrawDisc(pG, aStar[i], 2.5f + 1.5f * std::fabs(std::sin(Now * 2.0f + i * 1.7f)), With(Lighter(Second, 0.6f), 0.95f));
-		}
-	}
-	// 6: waves running outwards
-	if(Enabled(6))
-	{
-		for(int i = 0; i < 3; i++)
-		{
-			const float Phase = Frac(Now * 0.6f + i / 3.0f);
-			DrawRing(pG, P, 32.0f + 42.0f * Phase, 2.5f * (1.0f - Phase) + 0.5f, 0.0f, 2.0f * pi, With(i % 2 ? Second : Main, 0.75f * (1.0f - Phase)));
-		}
-	}
-	// 7: notes which rise
-	if(Enabled(7))
-	{
-		for(int i = 0; i < 5; i++)
-		{
-			const float Phase = Frac(Now * 0.4f + i / 5.0f);
-			const vec2 C = P + vec2((i % 2 ? 1.0f : -1.0f) * (34.0f + 14.0f * Hash(i, 12)) + std::sin(Phase * 8.0f + i) * 7.0f, 14.0f - 76.0f * Phase);
-			const ColorRGBA Col = With(Lighter(i % 2 ? Second : Main, 0.2f), std::sin(Phase * pi));
-			DrawDisc(pG, C, 5.0f, Col);
-			DrawLine(pG, C + vec2(4.0f, 0.0f), C + vec2(4.0f, -17.0f), 2.2f, Col);
-			DrawLine(pG, C + vec2(4.0f, -17.0f), C + vec2(11.0f, -11.0f), 3.0f, Col);
-		}
-	}
-	// 8: rotating hexagon shield
-	if(Enabled(8))
-	{
-		for(int i = 0; i < 6; i++)
-		{
-			const vec2 A = P + direction(Now * 0.7f + i * pi / 3.0f) * 50.0f;
-			const vec2 B = P + direction(Now * 0.7f + (i + 1) * pi / 3.0f) * 50.0f;
-			const float Glint = 0.35f + 0.5f * std::max(0.0f, std::sin(Now * 3.0f - i * 1.05f));
-			DrawTriangle(pG, P, A, B, With(Main, 0.07f));
-			DrawLine(pG, A, B, 3.0f, With(Second, Glint));
-			DrawDisc(pG, A, 3.0f, With(Lighter(Main, 0.5f), 0.9f));
-		}
-	}
-	// 9: bow on the head
-	if(Enabled(9))
-	{
-		const vec2 C = P + vec2(8.0f, -35.0f + std::sin(Now * 2.0f));
-		for(int Side = -1; Side <= 1; Side += 2)
-		{
-			DrawTriangle(pG, C, C + vec2(Side * 22.0f, -13.0f), C + vec2(Side * 23.0f, 9.0f), With(Main, 1.0f));
-			DrawTriangle(pG, C, C + vec2(Side * 16.0f, -6.0f), C + vec2(Side * 16.0f, 3.0f), With(Lighter(Main, 0.3f), 1.0f));
-		}
-		DrawDisc(pG, C, 6.0f, With(Second, 1.0f));
-	}
-
-	pG->QuadsEnd();
-}
 
 void CFx::OnReset()
 {
@@ -252,6 +101,7 @@ void CFx::OnReset()
 	m_vHits.clear();
 	m_vLasers.clear();
 	m_FireInitialized = false;
+	m_HistorySize = 0;
 }
 
 void CFx::OnHammerHit(vec2 Pos)
@@ -262,10 +112,17 @@ void CFx::OnHammerHit(vec2 Pos)
 		m_vHits.push_back({Pos, (float)std::fmod(Client()->LocalTime(), 10000.0)});
 }
 
-void CFx::OnLaser(vec2 From, vec2 To, float Fade)
+void CFx::OnLaser(vec2 From, vec2 To, float Fade, int Type, ColorRGBA Outer, ColorRGBA Inner)
 {
-	if(g_Config.m_ClFxLaser && m_vLasers.size() < 64)
-		m_vLasers.push_back({From, To, Fade, (int)(From.x * 3.0f + From.y * 7.0f)});
+	const bool Enabled = Type == LASERTYPE_SHOTGUN ? g_Config.m_ClFxShotgun != 0 : g_Config.m_ClFxLaser != 0;
+	if(!Enabled || m_vLasers.size() >= 64)
+		return;
+	if(g_Config.m_ClFxLaserColorMode == 1)
+	{
+		Outer = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxLaserColor));
+		Inner = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxLaserColor));
+	}
+	m_vLasers.push_back({From, To, Fade, (int)(From.x * 3.0f + From.y * 7.0f), Visible(Outer), Visible(Inner)});
 }
 
 // ---------------------------------------------------------------- hammer combo
@@ -342,238 +199,146 @@ void CFx::DrawCombo(vec2 Pos, int Count, float SinceHit, float Remaining, float 
 	TextRender()->TextColor(TextRender()->DefaultTextColor());
 }
 
-// ---------------------------------------------------------------- laser
+// ---------------------------------------------------------------- laser and shotgun
 
-void CFx::DrawLaserFx(vec2 From, vec2 To, float Fade, float Time, int Style, float Power, ColorRGBA Col, int Seed)
+void CFx::DrawLaserFx(vec2 From, vec2 To, float Fade, float Time, int Style, float Power, ColorRGBA Outer, ColorRGBA Inner, int Seed)
 {
-	const float P = std::clamp(Power, 0.2f, 2.0f);
-	const vec2 Delta = To - From;
-	const float Len = length(Delta);
-	if(Len < 4.0f || Fade <= 0.0f)
-		return;
-	const vec2 D = Delta / Len, N(-D.y, D.x);
-	const ColorRGBA Glow(Col.r, Col.g, Col.b, 1.0f);
+	CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
+	FxShapes::Laser(Painter, From, To, Fade, Time, Style, std::clamp(Power, 0.2f, 2.0f), Outer, Inner, Seed);
+	Painter.Finish();
+}
 
-	Graphics()->TextureClear();
-	Graphics()->BlendAdditive();
-	Graphics()->QuadsBegin();
-	if(Style == 0)
+// ---------------------------------------------------------------- effects behind and around the own tee
+
+enum
+{
+	BACK_WINGS = 0,
+	BACK_COMET,
+	BACK_PORTAL,
+	BACK_STARDUST,
+	BACK_RIBBONS,
+};
+
+enum
+{
+	XMAS_VORTEX = 0,
+	XMAS_GARLAND,
+	XMAS_FROST,
+	XMAS_TRAIL,
+	XMAS_SALUTE,
+};
+
+void CFx::AddHistory(vec2 Pos, float Now)
+{
+	if(m_HistorySize > 0)
 	{
-		// lightning: a jagged bolt that jumps 30 times a second, with a short branch
-		const int Segs = std::clamp((int)(Len / 18.0f), 4, 60);
-		const int Step = (int)(Time * 30.0f);
-		vec2 Prev = From;
-		for(int i = 1; i <= Segs; i++)
-		{
-			const float Fr = (float)i / Segs;
-			const float Taper = std::sin(Fr * pi) * 0.8f + 0.2f;
-			const vec2 Pt = i == Segs ? To : From + D * (Len * Fr) + N * ((Hash(Step * 53 + i, Seed) - 0.5f) * 16.0f * P * Taper);
-			DrawLine(Graphics(), Prev, Pt, 7.0f * P, ColorRGBA(Glow.r, Glow.g, Glow.b, 0.25f * Fade));
-			DrawLine(Graphics(), Prev, Pt, 1.7f * P, ColorRGBA(1.0f, 1.0f, 1.0f, 0.95f * Fade));
-			if(i % 7 == 3)
-				DrawLine(Graphics(), Pt, Pt + N * ((Hash(Step + i, Seed + 5) - 0.5f) * 40.0f * P) + D * 10.0f, 1.2f * P, ColorRGBA(Glow.r, Glow.g, Glow.b, 0.7f * Fade));
-			Prev = Pt;
-		}
+		const float Since = Now - m_aHistoryTime[m_HistoryHead];
+		// teleported, respawned or the time wrapped around
+		if(distance(m_aHistory[m_HistoryHead], Pos) > 320.0f || Since < 0.0f || Since > 2.0f)
+			m_HistorySize = 0;
+		else if(Since < 0.018f)
+			return;
 	}
-	else if(Style == 1)
+	m_HistoryHead = (m_HistoryHead + 1) % HISTORY_LENGTH;
+	m_aHistory[m_HistoryHead] = Pos;
+	m_aHistoryTime[m_HistoryHead] = Now;
+	m_aHistoryId[m_HistoryHead] = m_HistoryNextId++;
+	m_HistorySize = std::min(m_HistorySize + 1, (int)HISTORY_LENGTH);
+}
+
+void CFx::BackColors(float Now, ColorRGBA &Color, ColorRGBA &Color2) const
+{
+	if(g_Config.m_ClFxBackColorMode == 2)
 	{
-		// pulses run along the beam
-		DrawLine(Graphics(), From, To, 5.0f * P, ColorRGBA(Glow.r, Glow.g, Glow.b, 0.18f * Fade));
-		const int Count = std::clamp((int)(Len / 80.0f) + 1, 1, 12);
-		for(int i = 0; i < Count; i++)
-		{
-			const float S = Frac(Time * 2.2f + (float)i / Count);
-			const vec2 Pt = From + D * (Len * S);
-			DrawDisc(Graphics(), Pt, 7.0f * P, ColorRGBA(Glow.r, Glow.g, Glow.b, 0.3f * Fade));
-			DrawDisc(Graphics(), Pt, 3.0f * P, ColorRGBA(1.0f, 1.0f, 1.0f, 0.95f * Fade));
-		}
+		Color = Hue(Now * 0.12f);
+		Color2 = Hue(Now * 0.12f + 0.3f);
+		return;
 	}
-	else if(Style == 2)
+	if(g_Config.m_ClFxBackColorMode == 1)
 	{
-		// plasma: a wide soft halo and sparks that swim around the beam
-		DrawLine(Graphics(), From, To, 16.0f * P * (0.85f + 0.15f * std::sin(Time * 9.0f)), ColorRGBA(Glow.r, Glow.g, Glow.b, 0.12f * Fade));
-		DrawLine(Graphics(), From, To, 8.0f * P, ColorRGBA(Glow.r, Glow.g, Glow.b, 0.2f * Fade));
-		const int Count = std::clamp((int)(Len / 14.0f), 6, 50);
-		for(int i = 0; i < Count; i++)
-		{
-			const float Along = Frac(Hash(i, Seed) + Time * (0.2f + 0.3f * Hash(i, Seed + 1)));
-			const vec2 Pt = From + D * (Len * Along) + N * (std::sin(Time * 7.0f + i * 1.9f) * 11.0f * P);
-			DrawDisc(Graphics(), Pt, (1.2f + 1.6f * Hash(i, Seed + 2)) * P, ColorRGBA(1.0f, 1.0f, 1.0f, 0.85f * Fade * (0.5f + 0.5f * std::sin(Time * 12.0f + i))));
-		}
+		Color = Visible(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxBackColor)));
+		Color2 = FxShapes::MixColor(Color, ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), 0.45f);
+		return;
 	}
-	else
+	const int LocalId = GameClient()->m_Snap.m_LocalClientId;
+	const CTeeRenderInfo &Info = GameClient()->m_aClients[LocalId].m_RenderInfo;
+	Color = Visible(Info.m_CustomColoredSkin ? Info.m_ColorBody : Info.m_BloodColor);
+	Color2 = Info.m_CustomColoredSkin ? Visible(Info.m_ColorFeet) : FxShapes::MixColor(Color, ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), 0.45f);
+}
+
+void CFx::RenderBack(vec2 P, float Now)
+{
+	const int Back = g_Config.m_ClFxBack;
+	const int Xmas = g_Config.m_ClFxXmas;
+	const float Size = g_Config.m_ClFxBackSize / 100.0f;
+	const float Amount = g_Config.m_ClFxXmasAmount / 100.0f;
+	const vec2 Vel = GameClient()->m_PredictedChar.m_Vel;
+
+	// the newest first
+	vec2 aPoints[HISTORY_LENGTH];
+	float aAges[HISTORY_LENGTH];
+	int aIds[HISTORY_LENGTH];
+	for(int i = 0; i < m_HistorySize; i++)
 	{
-		// crystal: diamonds on the beam that breathe
-		DrawLine(Graphics(), From, To, 2.0f * P, ColorRGBA(Glow.r, Glow.g, Glow.b, 0.35f * Fade));
-		const float Gap = 26.0f;
-		const int Count = std::clamp((int)(Len / Gap), 1, 60);
-		for(int i = 0; i < Count; i++)
-		{
-			const vec2 C = From + D * (Gap * (i + 0.5f) + std::fmod(Time * 40.0f, Gap));
-			if(distance(From, C) > Len)
-				continue;
-			const float Br = 0.75f + 0.25f * std::sin(Time * 5.0f + i * 0.9f);
-			const vec2 A = C + D * (8.0f * P * Br), B = C - D * (8.0f * P * Br), E = C + N * (4.0f * P * Br), F = C - N * (4.0f * P * Br);
-			Graphics()->SetColor(Glow.r, Glow.g, Glow.b, 0.8f * Fade);
-			const IGraphics::CFreeformItem Item(A.x, A.y, E.x, E.y, F.x, F.y, B.x, B.y);
-			Graphics()->QuadsDrawFreeform(&Item, 1);
-			DrawLine(Graphics(), A, B, 1.2f, ColorRGBA(1.0f, 1.0f, 1.0f, 0.8f * Fade));
-		}
+		const int Index = (m_HistoryHead - i + HISTORY_LENGTH) % HISTORY_LENGTH;
+		aPoints[i] = i == 0 ? P : m_aHistory[Index];
+		aAges[i] = Now - m_aHistoryTime[Index];
+		aIds[i] = m_aHistoryId[Index];
 	}
-	// the hit at the end of the beam
-	const float Out = 1.0f - Fade;
-	DrawDisc(Graphics(), To, (9.0f + 8.0f * Out) * P, ColorRGBA(Glow.r, Glow.g, Glow.b, 0.45f * Fade));
-	DrawDisc(Graphics(), To, 4.0f * P, ColorRGBA(1.0f, 1.0f, 1.0f, 0.9f * Fade));
-	for(int i = 0; i < 5; i++)
+
+	ColorRGBA Color, Color2;
+	BackColors(Now, Color, Color2);
+	CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
+	if(Back & (1 << BACK_PORTAL))
+		FxShapes::Portal(Painter, P, Now, Color, Color2, Size);
+	if(Back & (1 << BACK_COMET))
 	{
-		const float A = Time * 3.0f + i * 2.0f * pi / 5.0f;
-		DrawLine(Graphics(), To, To + vec2(std::cos(A), std::sin(A)) * (14.0f + 14.0f * Out) * P, 1.6f * P, ColorRGBA(Glow.r, Glow.g, Glow.b, 0.8f * Fade));
+		// only the last part of the way, so it stays a tail
+		int Num = 0;
+		while(Num < m_HistorySize && aAges[Num] < 0.45f)
+			Num++;
+		FxShapes::Comet(Painter, aPoints, Num, Now, Color, Color2, Size);
 	}
-	DrawRing(Graphics(), To, (6.0f + 28.0f * Out) * P, 1.8f * P * Fade + 0.3f, 0.0f, 2.0f * pi, ColorRGBA(Glow.r, Glow.g, Glow.b, 0.7f * Fade));
-	Graphics()->QuadsEnd();
-	Graphics()->BlendNormal();
+	if(Back & (1 << BACK_WINGS))
+		FxShapes::Wings(Painter, P, Now, Color, Size, Vel);
+	if(Back & (1 << BACK_STARDUST))
+		FxShapes::Stardust(Painter, P, Now, Color, Color2, Size, Vel);
+	if(Back & (1 << BACK_RIBBONS))
+		FxShapes::Ribbons(Painter, P, Now, Color, Color2, Size, false);
+	if(Xmas & (1 << XMAS_FROST))
+		FxShapes::FrostAura(Painter, P, Now, Amount);
+	if(Xmas & (1 << XMAS_TRAIL))
+		FxShapes::SnowTrail(Painter, aPoints, aAges, aIds, m_HistorySize, Amount);
+	if(Xmas & (1 << XMAS_SALUTE))
+		FxShapes::Salute(Painter, P, Now);
+	if(Xmas & (1 << XMAS_VORTEX))
+		FxShapes::SnowVortex(Painter, P, Now, Amount, false);
+	Painter.Finish();
+}
+
+void CFx::RenderFront(vec2 P, vec2 Vel)
+{
+	const bool Ribbons = (g_Config.m_ClFxBack & (1 << BACK_RIBBONS)) != 0;
+	const bool Vortex = (g_Config.m_ClFxXmas & (1 << XMAS_VORTEX)) != 0;
+	const bool Garland = (g_Config.m_ClFxXmas & (1 << XMAS_GARLAND)) != 0;
+	if(!Ribbons && !Vortex && !Garland)
+		return;
+	const float Now = (float)std::fmod(Client()->LocalTime(), 10000.0);
+	CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
+	if(Ribbons)
+	{
+		ColorRGBA Color, Color2;
+		BackColors(Now, Color, Color2);
+		FxShapes::Ribbons(Painter, P, Now, Color, Color2, g_Config.m_ClFxBackSize / 100.0f, true);
+	}
+	if(Vortex)
+		FxShapes::SnowVortex(Painter, P, Now, g_Config.m_ClFxXmasAmount / 100.0f, true);
+	if(Garland)
+		FxShapes::Garland(Painter, P, Now, std::clamp(-Vel.x * 0.5f, -10.0f, 10.0f));
+	Painter.Finish();
 }
 
 // ---------------------------------------------------------------- everything that is drawn between hooks and tees
-
-// ten effects around the own tee, one bit of cl_fx_extra each, in the order of the settings page
-void CFx::RenderExtras(vec2 P, float Now)
-{
-	IGraphics *pG = Graphics();
-	const auto Enabled = [](int Index) { return (g_Config.m_ClFxExtra & (1 << Index)) != 0; };
-	pG->TextureClear();
-	pG->QuadsBegin();
-
-	// 0: pulsing aura
-	if(Enabled(0))
-	{
-		const float Pulse = 0.5f + 0.5f * std::sin(Now * 3.0f);
-		for(int i = 0; i < 4; i++)
-			DrawDisc(pG, P, 36.0f + i * 7.0f + Pulse * 6.0f, Hue(0.75f, 0.07f));
-	}
-	// 1: three orbs circling the tee
-	if(Enabled(1))
-	{
-		for(int i = 0; i < 3; i++)
-		{
-			const float A = Now * 2.5f + i * 2.0f * pi / 3.0f;
-			const vec2 Pos = P + vec2(std::cos(A) * 52.0f, std::sin(A) * 30.0f);
-			DrawDisc(pG, Pos, 10.0f, Hue(0.5f + i * 0.12f, 0.25f));
-			DrawDisc(pG, Pos, 5.0f, Hue(0.5f + i * 0.12f, 0.9f));
-		}
-	}
-	// 2: halo above the head
-	if(Enabled(2))
-	{
-		const vec2 C = P + vec2(0.0f, -46.0f + std::sin(Now * 2.0f) * 3.0f);
-		for(int i = 0; i < 24; i++)
-		{
-			const float A0 = i * 2.0f * pi / 24.0f, A1 = (i + 1) * 2.0f * pi / 24.0f;
-			DrawLine(pG, C + vec2(std::cos(A0) * 24.0f, std::sin(A0) * 7.0f), C + vec2(std::cos(A1) * 24.0f, std::sin(A1) * 7.0f), 4.0f, ColorRGBA(1.0f, 0.85f, 0.3f, 0.9f));
-		}
-	}
-	// 3: flapping wings
-	if(Enabled(3))
-	{
-		const float Flap = std::sin(Now * 6.0f) * 10.0f;
-		for(int Side = -1; Side <= 1; Side += 2)
-		{
-			const vec2 Root = P + vec2(Side * 24.0f, -4.0f);
-			for(int i = 0; i < 5; i++)
-			{
-				const vec2 Tip = Root + vec2(Side * (50.0f - i * 6.0f), -30.0f + i * 11.0f - Flap * (1.0f - i * 0.18f));
-				DrawLine(pG, Root + vec2(0.0f, i * 3.0f), Tip, 7.0f - i * 0.8f, ColorRGBA(0.85f, 0.92f, 1.0f, 0.75f - i * 0.08f));
-			}
-		}
-	}
-	// 4: twinkling stars
-	if(Enabled(4))
-	{
-		for(int i = 0; i < 10; i++)
-		{
-			const float Life = Frac(Now * 0.7f + Hash(i, 1));
-			const int Cycle = (int)(Now * 0.7f + Hash(i, 1));
-			const vec2 Pos = P + vec2((Hash(Cycle * 31 + i, 2) - 0.5f) * 130.0f, (Hash(Cycle * 31 + i, 3) - 0.5f) * 110.0f);
-			const float Size = std::sin(Life * pi) * 8.0f;
-			const ColorRGBA Col(1.0f, 0.97f, 0.7f, std::sin(Life * pi));
-			DrawLine(pG, Pos - vec2(Size, 0.0f), Pos + vec2(Size, 0.0f), 2.0f, Col);
-			DrawLine(pG, Pos - vec2(0.0f, Size), Pos + vec2(0.0f, Size), 2.0f, Col);
-		}
-	}
-	// 5: colored trail behind the tee
-	if(Enabled(5))
-	{
-		if(Now - m_TrailTime > 0.015f || Now < m_TrailTime)
-		{
-			m_TrailTime = Now;
-			// a teleport or respawn starts a new trail
-			if(m_TrailSize > 0 && distance(m_aTrail[0], P) > 300.0f)
-				m_TrailSize = 0;
-			m_TrailSize = std::min(m_TrailSize + 1, TRAIL_LENGTH);
-			for(int i = m_TrailSize - 1; i > 0; i--)
-				m_aTrail[i] = m_aTrail[i - 1];
-			m_aTrail[0] = P;
-		}
-		for(int i = 1; i < m_TrailSize; i++)
-		{
-			const float Left = 1.0f - (float)i / TRAIL_LENGTH;
-			DrawLine(pG, m_aTrail[i - 1], m_aTrail[i], 26.0f * Left, Hue(Now * 0.3f - i * 0.02f, 0.6f * Left));
-		}
-	}
-	// 6: rotating rainbow ring under the feet
-	if(Enabled(6))
-	{
-		const vec2 C = P + vec2(0.0f, 32.0f);
-		for(int i = 0; i < 32; i++)
-		{
-			const float A0 = i * 2.0f * pi / 32.0f, A1 = (i + 1) * 2.0f * pi / 32.0f;
-			DrawLine(pG, C + vec2(std::cos(A0) * 46.0f, std::sin(A0) * 11.0f), C + vec2(std::cos(A1) * 46.0f, std::sin(A1) * 11.0f), 4.0f, Hue(i / 32.0f + Now * 0.5f, 0.85f));
-		}
-	}
-	// 7: electric sparks
-	if(Enabled(7))
-	{
-		const int Step = (int)(Now * 14.0f);
-		for(int i = 0; i < 4; i++)
-		{
-			const float A = Hash(Step + i, 4) * 2.0f * pi;
-			vec2 Last = P + direction(A) * 32.0f;
-			for(int k = 1; k <= 3; k++)
-			{
-				const vec2 Next = P + direction(A + (Hash(Step * 7 + i, k) - 0.5f) * 0.6f) * (32.0f + k * 9.0f);
-				DrawLine(pG, Last, Next, 2.5f, ColorRGBA(0.6f, 0.85f, 1.0f, 1.0f - k * 0.2f));
-				Last = Next;
-			}
-		}
-	}
-	// 8: pixels rising around the tee
-	if(Enabled(8))
-	{
-		for(int i = 0; i < 16; i++)
-		{
-			const float Life = Frac(Now * (0.5f + Hash(i, 5) * 0.5f) + Hash(i, 6));
-			const vec2 Pos = P + vec2((Hash(i, 7) - 0.5f) * 90.0f, 36.0f - Life * 100.0f);
-			DrawLine(pG, Pos, Pos + vec2(0.0f, 6.0f), 6.0f, ColorRGBA(0.3f, 1.0f, 0.5f, (1.0f - Life) * 0.9f));
-		}
-	}
-	// 9: crown
-	if(Enabled(9))
-	{
-		const vec2 C = P + vec2(0.0f, -36.0f);
-		const ColorRGBA Gold(1.0f, 0.78f, 0.15f, 1.0f);
-		DrawLine(pG, C + vec2(-20.0f, 0.0f), C + vec2(20.0f, 0.0f), 8.0f, Gold);
-		for(int i = -1; i <= 1; i++)
-		{
-			const vec2 Tip = C + vec2(i * 17.0f, i == 0 ? -24.0f : -18.0f);
-			pG->SetColor(Gold.r, Gold.g, Gold.b, Gold.a);
-			const IGraphics::CFreeformItem Spike(Tip.x, Tip.y, Tip.x, Tip.y, C.x + i * 13.0f - 8.0f, C.y - 2.0f, C.x + i * 13.0f + 8.0f, C.y - 2.0f);
-			pG->QuadsDrawFreeform(&Spike, 1);
-			DrawDisc(pG, Tip, 3.5f, ColorRGBA(1.0f, 0.3f, 0.35f, 1.0f));
-		}
-	}
-
-	pG->QuadsEnd();
-}
 
 void CFx::RenderEffects()
 {
@@ -585,7 +350,7 @@ void CFx::RenderEffects()
 		m_vLasers.clear();
 		return;
 	}
-	const bool Any = g_Config.m_ClFxHearts || g_Config.m_ClFxEmbers || g_Config.m_ClFxLightning || g_Config.m_ClFxHookRgb || g_Config.m_ClFxHookPulse || g_Config.m_ClFxHammer || g_Config.m_ClFxLaser || g_Config.m_ClFxExtra;
+	const bool Any = g_Config.m_ClFxHearts || g_Config.m_ClFxEmbers || g_Config.m_ClFxLightning || g_Config.m_ClFxHammer || g_Config.m_ClFxLaser || g_Config.m_ClFxShotgun || g_Config.m_ClFxBack || g_Config.m_ClFxXmas;
 	if(!Any)
 	{
 		m_vCombos.clear();
@@ -606,13 +371,13 @@ void CFx::RenderEffects()
 	const bool HaveTee = Snap.m_pLocalCharacter && !Snap.m_SpecInfo.m_Active && Snap.m_LocalClientId >= 0 && Snap.m_LocalClientId < MAX_CLIENTS;
 	const vec2 P = HaveTee ? GameClient()->m_aClients[Snap.m_LocalClientId].m_RenderPos : vec2(0.0f, 0.0f);
 
-	if(g_Config.m_ClFxExtra && HaveTee)
+	if(HaveTee && (g_Config.m_ClFxBack || g_Config.m_ClFxXmas))
 	{
-		RenderExtras(P, Now);
-		RenderSkinExtras(P, Now);
+		AddHistory(P, Now);
+		RenderBack(P, Now);
 	}
-	if(!HaveTee || !(g_Config.m_ClFxExtra & (1 << 5)))
-		m_TrailSize = 0;
+	else
+		m_HistorySize = 0;
 
 	// ---- hammer combo: a hit of my hammer on another tee ----
 	if(g_Config.m_ClFxHammer && HaveTee)
@@ -780,91 +545,12 @@ void CFx::RenderEffects()
 	}
 
 
-	// ---- hook ----
-	if(HaveTee && (g_Config.m_ClFxHookRgb || g_Config.m_ClFxHookPulse))
-	{
-		const CNetObj_Character &Cur = GameClient()->m_aClients[Snap.m_LocalClientId].m_RenderCur;
-		if(Cur.m_HookState > 0)
-		{
-			const vec2 A = P, B(Cur.m_HookX, Cur.m_HookY);
-			const float Len = distance(A, B);
-			if(Len > 12.0f)
-			{
-				const vec2 D = (B - A) / Len, Nrm(-D.y, D.x);
-				const bool Grabbed = Cur.m_HookState == HOOK_GRABBED;
-				const float Fade = std::clamp(Len / 40.0f, 0.0f, 1.0f);
-				if(g_Config.m_ClFxHookRgb)
-				{
-					const int N = std::clamp((int)(Len / 6.0f), 8, 90);
-					vec2 Prev[3];
-					for(int i = 0; i <= N; i++)
-					{
-						const float Fr = (float)i / N;
-						const float Taper = std::sin(Fr * pi) * 0.7f + 0.3f; // calm at the ends
-						const float Wave = std::sin(Fr * Len * 0.045f - Now * 12.0f) * 7.0f * Taper;
-						const vec2 Base = A + D * (Len * Fr);
-						const vec2 Pt[3] = {Base, Base + Nrm * Wave, Base - Nrm * Wave};
-						const float Hh = Fr * 1.2f - Now * 0.9f;
-						if(i > 0)
-						{
-							// glow, two rainbow strands and a bright core
-							Line(Prev[0], Pt[0], 16.0f, Hue(Hh, 0.13f * Fade));
-							Line(Prev[0], Pt[0], 7.0f, Hue(Hh + 0.1f, 0.35f * Fade));
-							Line(Prev[1], Pt[1], 3.2f, Hue(Hh, 0.95f * Fade));
-							Line(Prev[2], Pt[2], 3.2f, Hue(Hh + 0.5f, 0.95f * Fade));
-							Line(Prev[0], Pt[0], 2.0f, ColorRGBA(1.0f, 1.0f, 1.0f, 0.85f * Fade));
-						}
-						for(int k = 0; k < 3; k++)
-							Prev[k] = Pt[k];
-					}
-					// the head of the hook
-					for(int k = 0; k < 6; k++)
-					{
-						const float Ak = Now * 4.0f + k * pi / 3.0f;
-						Disc(B + vec2(std::cos(Ak), std::sin(Ak)) * 9.0f, 2.6f, Hue(k / 6.0f - Now * 0.9f, 0.9f));
-					}
-					Disc(B, 9.0f, Hue(-Now * 0.9f, 0.3f));
-					Disc(B, 4.0f, ColorRGBA(1.0f, 1.0f, 1.0f, 0.9f));
-				}
-				if(g_Config.m_ClFxHookPulse)
-				{
-					// orbs run from the tee to the hook, bursts of rainbow rings at the place that was grabbed
-					for(int i = 0; i < 6; i++)
-					{
-						const float S = Frac(Now * 1.6f + i / 6.0f);
-						const vec2 Pt = A + D * (Len * S);
-						Disc(Pt, 6.0f, Hue(S - Now * 0.7f, 0.28f * Fade));
-						Disc(Pt, 3.0f, ColorRGBA(1.0f, 1.0f, 1.0f, 0.9f * Fade));
-					}
-					if(Grabbed)
-					{
-						for(int Ring = 0; Ring < 2; Ring++)
-						{
-							const float Ph = Frac(Now * 1.4f + Ring * 0.5f);
-							Arc(B, 6.0f + 40.0f * Ph, 2.5f * (1.0f - Ph) + 0.4f, 0.0f, 2.0f * pi, Hue(Ph + Now * 0.5f, 0.85f * (1.0f - Ph)));
-						}
-						for(int i = 0; i < 10; i++)
-						{
-							const float Ph = Frac(Now * 2.0f + Hash(i, 1));
-							const float Ai = 2.0f * pi * Hash(i, 2) + Now;
-							Disc(B + vec2(std::cos(Ai), std::sin(Ai)) * (8.0f + 28.0f * Ph), 2.4f * (1.0f - Ph) + 0.4f, Hue(Hash(i, 3) + Now * 0.4f, 1.0f - Ph));
-						}
-					}
-				}
-			}
-		}
-	}
-
 	Graphics()->QuadsEnd();
 	Graphics()->BlendNormal();
 
-	// ---- laser effects attached to the real beams ----
-	if(g_Config.m_ClFxLaser)
-	{
-		const ColorRGBA LaserCol = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxLaserColor));
-		for(const CLaserSeg &S : m_vLasers)
-			DrawLaserFx(S.m_From, S.m_To, S.m_Fade, Now, std::clamp(g_Config.m_ClFxLaserStyle, 0, 3), g_Config.m_ClFxLaserPower / 100.0f, LaserCol, S.m_Seed);
-	}
+	// ---- laser and shotgun effects attached to the real beams ----
+	for(const CLaserSeg &S : m_vLasers)
+		DrawLaserFx(S.m_From, S.m_To, S.m_Fade, Now, std::clamp(g_Config.m_ClFxLaserStyle, 0, FxShapes::NUM_LASER_STYLES - 1), g_Config.m_ClFxLaserPower / 100.0f, S.m_Outer, S.m_Inner, S.m_Seed);
 	m_vLasers.clear();
 
 	// ---- combo numbers under the tee that was hit ----

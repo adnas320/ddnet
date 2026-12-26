@@ -1,4 +1,6 @@
 #include "menus.h"
+#include "fx_painter.h"
+#include "fx_shapes.h"
 #include "visuals.h"
 
 #include <base/color.h>
@@ -35,7 +37,7 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	s_Scroll.Begin(&MainView, &ScrollParams);
 
 	// разделы в рамках друг под другом, в каждом три колонки карточек; самое полезное сверху
-	constexpr int NUM_GROUPS = 6;
+	constexpr int NUM_GROUPS = 5;
 	// the height of a frame is only known after its cards, the one of the last frame is drawn
 	static float s_aGroupHeight[NUM_GROUPS] = {};
 	constexpr float GROUP_PADDING = 10.0f;
@@ -118,8 +120,8 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 			CUIRect Row = NextRow(Card, false);
 			Ui()->DoScrollbarOption(&Value, &Value, &Row, pText, Min, Max, &CUi::ms_LinearScrollbarScale, 0u, pSuffix);
 		};
-		DoSlider(g_Config.m_ClSelfCamLook, "Взгляд вперёд по движению", 0, 100, "%");
-		DoSlider(g_Config.m_ClSelfCamSmooth, "Плавность за вами", 0, 100, "%");
+		DoSlider(g_Config.m_ClSelfCamLook, "Сдвиг по направлению движения", 0, 100, "%");
+		DoSlider(g_Config.m_ClSelfCamSmooth, "Мягкость", 0, 100, "%");
 		DoSlider(g_Config.m_ClSelfCamSpeedZoom, "Отдаление на скорости", 0, 60, "%");
 		DoToggle(Card, g_Config.m_ClSelfCamZoom, "Отдалять (где зум разрешён)");
 		DoToggle(Card, g_Config.m_ClSelfCamOthers, "Держать в кадре и других");
@@ -133,11 +135,18 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		Ui()->DoLabel(&Row, "bind <клавиша> \"toggle cl_self_cam 0 1\"", 11.0f, TEXTALIGN_ML);
 	}
 
-	Card = BeginCard(Middle, "Клавиатура и мышь на экране", 2);
+	Card = BeginCard(Middle, "Клавиатура и мышь на экране", 3);
 	DoToggle(Card, g_Config.m_ClHudKeys, "Показывать нажатия");
 	{
 		static CButtonContainer s_KeysReset;
-		DoColor(Card, s_KeysReset, g_Config.m_ClHudKeysColor, 11337603u, "Цвет нажатой", true);
+		DoColor(Card, s_KeysReset, g_Config.m_ClHudKeysColor, 11337603u, "Цвет нажатой", false);
+		static CButtonContainer s_MouseButton;
+		static const char *const s_apMice[3] = {"Обычная", "Закруглённая", "Квадратная"};
+		char aText[64];
+		str_format(aText, sizeof(aText), "Мышка: %s", s_apMice[std::clamp(g_Config.m_ClHudKeysMouse, 0, 2)]);
+		CUIRect Row = NextRow(Card, true);
+		if(DoButton_Menu(&s_MouseButton, aText, 0, &Row))
+			g_Config.m_ClHudKeysMouse = (g_Config.m_ClHudKeysMouse + 1) % 3;
 	}
 
 	Card = BeginCard(Middle, "Кто во фризе (тии сверху)", 3);
@@ -149,10 +158,11 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	DoToggle(Card, g_Config.m_ClHudArrows, "Показывать за краем экрана");
 	DoToggle(Card, g_Config.m_ClHudArrowsTeam, "Только своя команда", true);
 
-	Card = BeginCard(Right, "Радар для кога", 6);
+	Card = BeginCard(Right, "Радар для кога", 7);
 	DoToggle(Card, g_Config.m_ClHudRadar, "Включить радар");
 	DoToggle(Card, g_Config.m_ClHudRadarTeam, "Только своя команда");
 	DoToggle(Card, g_Config.m_ClHudRadarMap, "Показывать карту вокруг");
+	DoToggle(Card, g_Config.m_ClHudRadarTextures, "Блоки как в энтити");
 	{
 		CUIRect Row = NextRow(Card, false);
 		Ui()->DoScrollbarOption(&g_Config.m_ClHudRadarRange, &g_Config.m_ClHudRadarRange, &Row, "Дальность", 15, 120, &CUi::ms_LinearScrollbarScale, 0u, " тайлов");
@@ -167,7 +177,7 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 
 	// ---- Оружие и снаряды
 	BeginGroup(1, "Оружие и снаряды");
-	Card = BeginCard(Left, "Свечение гранаты", 18);
+	Card = BeginCard(Left, "Свечение гранаты", 21);
 	DoToggle(Card, g_Config.m_ClVisualsGrenadeGlow, "Свечение вместо дыма");
 	{
 		// the preview: a grenade which flies to and fro
@@ -189,6 +199,20 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		GameClient()->m_Visuals.RenderGrenadeGlow(Pos, aTail, NumTail, 1.0f, 3, 0.55f);
 		Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpriteWeaponProjectiles[WEAPON_GRENADE]);
 		Graphics()->QuadsBegin();
+		if(g_Config.m_ClVisualsAfterimage)
+		{
+			for(int i = g_Config.m_ClVisualsAfterimageCount; i >= 1; i--)
+			{
+				const float Fade = 0.6f * (1.0f - (float)i / (g_Config.m_ClVisualsAfterimageCount + 1));
+				const float Past = Time - i * g_Config.m_ClVisualsAfterimageGap * 0.02f;
+				const vec2 CopyPos = PathAt(Past);
+				Graphics()->SetColor(1.0f, 1.0f, 1.0f, Fade);
+				Graphics()->QuadsSetRotation(Past * 4.0f * pi);
+				IGraphics::CQuadItem Copy(CopyPos.x, CopyPos.y, 26.0f, 26.0f);
+				Graphics()->QuadsDraw(&Copy, 1);
+			}
+			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+		}
 		Graphics()->QuadsSetRotation(Time * 4.0f * pi);
 		IGraphics::CQuadItem Grenade(Pos.x, Pos.y, 26.0f, 26.0f);
 		Graphics()->QuadsDraw(&Grenade, 1);
@@ -223,6 +247,9 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		DoSlider(g_Config.m_ClVisualsGlowPulse, "Пульсация", 0, 100, "%");
 		DoSlider(g_Config.m_ClVisualsGlowPulseSpeed, "Скорость пульсации", 1, 30, "");
 		DoToggle(Card, g_Config.m_ClVisualsGlowSmoke, "Оставить и дым");
+		DoToggle(Card, g_Config.m_ClVisualsAfterimage, "Копии летящих снарядов");
+		DoSlider(g_Config.m_ClVisualsAfterimageCount, "Копий", 2, 16, "");
+		DoSlider(g_Config.m_ClVisualsAfterimageGap, "Расстояние копий", 1, 10, "");
 		CUIRect Row = NextRow(Card, true);
 		if(DoButton_Menu(&s_ResetAll, "Сбросить настройки свечения", 0, &Row))
 		{
@@ -243,15 +270,6 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 
 	RenderVisualsFx(VISUALS_FX_LASER, Middle);
 
-	Card = BeginCard(Middle, "Копии летящих снарядов", 3);
-	DoToggle(Card, g_Config.m_ClVisualsAfterimage, "Копии снарядов с затуханием");
-	{
-		CUIRect Row = NextRow(Card, false);
-		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsAfterimageCount, &g_Config.m_ClVisualsAfterimageCount, &Row, "Копий", 2, 16, &CUi::ms_LinearScrollbarScale, 0u, "");
-		Row = NextRow(Card, true);
-		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsAfterimageGap, &g_Config.m_ClVisualsAfterimageGap, &Row, "Расстояние", 1, 10, &CUi::ms_LinearScrollbarScale, 0u, "");
-	}
-
 	RenderVisualsFx(VISUALS_FX_HAMMER, Right);
 
 	Card = BeginCard(Right, "Эффект убийства", 2);
@@ -268,17 +286,11 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 
 	EndGroup(1);
 
-	// ---- Хук
-	BeginGroup(2, "Хук");
-	RenderVisualsFx(VISUALS_FX_HOOK, Left);
-
-	EndGroup(2);
-
 	// ---- Ваш тии
-	BeginGroup(3, "Ваш тии");
-	RenderVisualsFx(VISUALS_FX_AROUND, Left);
+	BeginGroup(2, "Ваш тии");
+	RenderVisualsFx(VISUALS_FX_BACK, Left);
 
-	RenderVisualsFx(VISUALS_FX_SKIN_COLORS, Middle);
+	RenderVisualsFx(VISUALS_FX_XMAS, Middle);
 
 	Card = BeginCard(Right, "Эффекты тишки", 5);
 	DoToggle(Card, g_Config.m_ClVisualsAura, "Аура цвета скина");
@@ -297,23 +309,44 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsEchoAlpha, &g_Config.m_ClVisualsEchoAlpha, &Row, "Видимость", 10, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
 	}
 
-	Card = BeginCard(Right, "Плащ", 1);
+	Card = BeginCard(Right, "Плащ", 6);
 	{
 		static CButtonContainer s_CapeButton;
-		const char *apCapes[4] = {"Выключен", "Королевский", "RGB", "Тёмный с маской"};
-		char aText[64];
-		str_format(aText, sizeof(aText), "Плащ: %s", apCapes[std::clamp(g_Config.m_ClVisualsCape, 0, 3)]);
-		CUIRect Button = NextRow(Card, true);
+		static const char *const s_apCapes[FxShapes::NUM_CAPES] = {"Выключен", "Королевский", "RGB", "Тёмный с маской", "Звёздная ночь", "Герой-комета", "Неоновый герой", "Пламя", "Ледяной", "Новогодний", "Мем: пицца", "Мем: 404", "Мем: туалетная бумага"};
+		char aText[96];
+		str_format(aText, sizeof(aText), "Плащ: %s", s_apCapes[std::clamp(g_Config.m_ClVisualsCape, 0, FxShapes::NUM_CAPES - 1)]);
+		CUIRect Button = NextRow(Card, false);
 		if(DoButton_Menu(&s_CapeButton, aText, 0, &Button))
-			g_Config.m_ClVisualsCape = (g_Config.m_ClVisualsCape + 1) % 4;
+			g_Config.m_ClVisualsCape = (g_Config.m_ClVisualsCape + 1) % FxShapes::NUM_CAPES;
+		static CButtonContainer s_CapeBackButton;
+		Button = NextRow(Card, false);
+		if(DoButton_Menu(&s_CapeBackButton, "Предыдущий плащ", 0, &Button))
+			g_Config.m_ClVisualsCape = (g_Config.m_ClVisualsCape + FxShapes::NUM_CAPES - 1) % FxShapes::NUM_CAPES;
+
+		// the preview: the cape while running to the right, the tee is only a circle
+		CUIRect Preview;
+		Card.HSplitTop(4.0f * ROW_HEIGHT + 3.0f * ROW_SPACING, &Preview, &Card);
+		Preview.Draw(ColorRGBA(0.5f, 0.65f, 0.85f, 0.55f), IGraphics::CORNER_ALL, 8.0f);
+		if(g_Config.m_ClVisualsCape != FxShapes::CAPE_OFF)
+		{
+			const vec2 Body(Preview.x + Preview.w * 0.72f, Preview.y + Preview.h * 0.5f);
+			const float Time = (float)std::fmod(Client()->LocalTime(), 10000.0);
+			Ui()->ClipEnable(&Preview);
+			CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
+			FxShapes::Cape(Painter, FxShapes::SCape{g_Config.m_ClVisualsCape, Body, Body.y + 18.0f, 64.0f, 1.0f, -0.85f, 0.0f, Time, 1.0f});
+			Painter.Disc(Body, 25.0f, ColorRGBA(0.05f, 0.05f, 0.05f, 1.0f));
+			Painter.Disc(Body, 22.0f, ColorRGBA(0.95f, 0.72f, 0.35f, 1.0f));
+			Painter.Finish();
+			Ui()->ClipDisable();
+		}
 	}
 
 	RenderVisualsFx(VISUALS_FX_OWN_ALPHA, Right);
 
-	EndGroup(3);
+	EndGroup(2);
 
 	// ---- Ник, скин и наряд
-	BeginGroup(4, "Ник, скин и наряд");
+	BeginGroup(3, "Ник, скин и наряд");
 	Card = BeginCard(Left, "Переливающийся ник (везде)", 7);
 	DoToggle(Card, g_Config.m_ClVisualsNameShimmer, "Переливающийся ник");
 	{
@@ -358,10 +391,10 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsWinterHatScale, &g_Config.m_ClVisualsWinterHatScale, &Row, "Размер шапки (большие тии — больше)", 50, 300, &CUi::ms_LinearScrollbarScale, 0u, "%");
 	}
 
-	EndGroup(4);
+	EndGroup(3);
 
 	// ---- Мир и экран
-	BeginGroup(5, "Мир и экран");
+	BeginGroup(4, "Мир и экран");
 	Card = BeginCard(Left, "Мир", 5);
 	DoToggle(Card, g_Config.m_ClVisualsFireflies, "Светлячки");
 	DoToggle(Card, g_Config.m_ClVisualsPetals, "Лепестки сакуры");
@@ -378,9 +411,6 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	DoToggle(Card, g_Config.m_ClVisualsSpeedLines, "Линии скорости");
 	DoToggle(Card, g_Config.m_ClVisualsSpeedVignette, "Свечение по краям экрана");
 	DoToggle(Card, g_Config.m_ClVisualsSpeedMeter, "Шкала скорости внизу", true);
-
-	Card = BeginCard(Middle, "Курсор", 1);
-	DoToggle(Card, g_Config.m_ClVisualsCursorTrail, "Белый след курсора", true);
 
 	Card = BeginCard(Right, "Линейка", 4);
 	DoToggle(Card, g_Config.m_ClVisualsRuler, "Линейка блоков");
@@ -405,7 +435,7 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		Ui()->DoLabel(&Row, "Своя клавиша: bind <клавиша> ruler", 11.0f, TEXTALIGN_ML);
 	}
 
-	EndGroup(5);
+	EndGroup(4);
 
 	s_Scroll.AddRect(CUIRect{MainView.x, MainView.y, MainView.w, Page.y - MainView.y});
 	s_Scroll.End();

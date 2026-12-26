@@ -8,7 +8,8 @@
 
 #include <vector>
 
-// Hook effects, hammer combo and laser effects (tab "Visuals") and three atmosphere effects (embers, hearts, storm).
+// Effects behind the own tee, winter effects, hammer combo, laser and shotgun effects (tab "Visuals")
+// and three atmosphere effects (embers, hearts, storm).
 class CFx : public CComponent
 {
 	struct CCombo
@@ -30,6 +31,8 @@ class CFx : public CComponent
 		vec2 m_To;
 		float m_Fade;
 		int m_Seed;
+		ColorRGBA m_Outer;
+		ColorRGBA m_Inner;
 	};
 	std::vector<CCombo> m_vCombos;
 	std::vector<CHit> m_vHits;
@@ -38,19 +41,19 @@ class CFx : public CComponent
 	bool m_FireInitialized = false;
 	float m_LastSwing = -100.0f;
 
-	// last positions of the own tee for the trail
-	static constexpr int TRAIL_LENGTH = 24;
-	vec2 m_aTrail[TRAIL_LENGTH];
-	int m_TrailSize = 0;
-	float m_TrailTime = 0.0f;
+	// last positions of the own tee for the comet and the snow which falls off, the newest at m_HistoryHead
+	static constexpr int HISTORY_LENGTH = 48;
+	vec2 m_aHistory[HISTORY_LENGTH];
+	float m_aHistoryTime[HISTORY_LENGTH];
+	int m_aHistoryId[HISTORY_LENGTH];
+	int m_HistoryHead = 0;
+	int m_HistorySize = 0;
+	int m_HistoryNextId = 0;
 
-	// the scarf flies against the movement, -1 to the left and 1 to the right
-	float m_ScarfSide = -1.0f;
-	float m_ScarfTarget = -1.0f;
-
-	void RenderExtras(vec2 P, float Now);
-	// ten more effects which take their colors from the own skin
-	void RenderSkinExtras(vec2 P, float Now);
+	void AddHistory(vec2 Pos, float Now);
+	// the colors of the effects behind the tee
+	void BackColors(float Now, ColorRGBA &Color, ColorRGBA &Color2) const;
+	void RenderBack(vec2 P, float Now);
 
 public:
 	int Sizeof() const override { return sizeof(*this); }
@@ -61,11 +64,13 @@ public:
 	// a hit of a hammer, called when the event arrives
 	void OnHammerHit(vec2 Pos);
 	// a laser beam that is drawn right now (called by the items component every frame)
-	void OnLaser(vec2 From, vec2 To, float Fade);
+	void OnLaser(vec2 From, vec2 To, float Fade, int Type, ColorRGBA Outer, ColorRGBA Inner);
+	// the parts of the effects which are in front of the own tee, called after it was drawn
+	void RenderFront(vec2 P, vec2 Vel);
 
 	// also used by the settings page for the previews
 	void DrawCombo(vec2 Pos, int Count, float SinceHit, float Remaining, float SinceMilestone, int Style, float Power, ColorRGBA Col);
-	void DrawLaserFx(vec2 From, vec2 To, float Fade, float Time, int Style, float Power, ColorRGBA Col, int Seed);
+	void DrawLaserFx(vec2 From, vec2 To, float Fade, float Time, int Style, float Power, ColorRGBA Outer, ColorRGBA Inner, int Seed);
 };
 
 #endif

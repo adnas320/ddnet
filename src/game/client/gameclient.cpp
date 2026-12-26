@@ -2384,6 +2384,13 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 		Zoom = m_Camera.m_ZoomSmoothingTarget;
 	}
 
+	// the self camera changes the zoom a little every frame, the server is only told about larger steps
+	if(m_SelfCamZooming)
+	{
+		ShowDistanceZoom = std::ceil(ShowDistanceZoom * 4.0f) / 4.0f;
+		Zoom = std::ceil(Zoom * 4.0f) / 4.0f;
+	}
+
 	// the self camera is not centered on the own tee, so the server has to send a larger area
 	// (the radar, the arrows and the list of frozen players need the players around, too)
 	if((g_Config.m_ClSelfCam || g_Config.m_ClHudRadar || g_Config.m_ClHudArrows || g_Config.m_ClHudFrozen) && !m_Snap.m_SpecInfo.m_Active && m_Camera.ZoomAllowed())

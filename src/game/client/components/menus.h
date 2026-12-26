@@ -583,11 +583,10 @@ protected:
 	// one of the cards of the effects for the tab "Visuals", drawn at the top of the column
 	enum EVisualsFxCard
 	{
-		VISUALS_FX_AROUND,
-		VISUALS_FX_SKIN_COLORS,
+		VISUALS_FX_BACK,
+		VISUALS_FX_XMAS,
 		VISUALS_FX_HUD_EDITOR,
 		VISUALS_FX_OWN_ALPHA,
-		VISUALS_FX_HOOK,
 		VISUALS_FX_HAMMER,
 		VISUALS_FX_LASER,
 	};

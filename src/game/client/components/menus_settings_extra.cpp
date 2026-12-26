@@ -1,5 +1,6 @@
 #include "menus.h"
 
+#include "fx_shapes.h"
 #include "paint.h"
 
 #include <base/color.h>
@@ -446,28 +447,6 @@ void CMenus::RenderVisualsFx(EVisualsFxCard Which, CUIRect &Column)
 {
 	CARD_HELPERS
 
-	if(Which == VISUALS_FX_AROUND || Which == VISUALS_FX_SKIN_COLORS)
-	{
-		static const char *const s_apExtras[20] = {
-			"Аура", "Орбитальные шары", "Нимб", "Крылья", "Мерцающие звёзды", "Цветной шлейф", "Радужный круг под ногами", "Электрические искры", "Пиксели вверх", "Корона",
-			"Кошачьи ушки", "Шарф на ветру", "Бабочки", "Пламя за спиной", "Парящие кристаллы", "Созвездие", "Волны", "Нотки", "Щит-шестиугольник", "Бантик"};
-		static int s_aExtraButtons[20];
-		const auto DoExtras = [&](CUIRect &Column, const char *pTitle, int First) {
-			CUIRect Card = BeginCard(Column, pTitle, 10);
-			for(int i = First; i < First + 10; i++)
-			{
-				CUIRect Button = NextRow(Card, i == First + 9);
-				if(DoButton_CheckBox(&s_aExtraButtons[i], s_apExtras[i], (g_Config.m_ClFxExtra >> i) & 1, &Button))
-					g_Config.m_ClFxExtra ^= 1 << i;
-			}
-		};
-		if(Which == VISUALS_FX_AROUND)
-			DoExtras(Column, "Визуалы вокруг тии", 0);
-		else
-			DoExtras(Column, "Эффекты в цветах скина", 10);
-		return;
-	}
-
 	CUIRect Card;
 	if(Which == VISUALS_FX_HUD_EDITOR)
 	{
@@ -491,43 +470,72 @@ void CMenus::RenderVisualsFx(EVisualsFxCard Which, CUIRect &Column)
 		Ui()->DoScrollbarOption(&g_Config.m_ClOwnTeeAlpha, &g_Config.m_ClOwnTeeAlpha, &Row, "Видимость", 0, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
 		return;
 	}
-	if(Which == VISUALS_FX_HOOK)
+	const auto DoColorRow = [&](CUIRect &Card, CButtonContainer &ResetId, unsigned int &Color, unsigned int DefaultColor) {
+		CUIRect ColorRow = NextRow(Card), ColorLabel, ColorRest, ResetButton, ColorButton;
+		ColorRow.VSplitRight(60.0f, &ColorRest, &ColorButton);
+		ColorRest.VSplitRight(70.0f, &ColorLabel, &ResetButton);
+		ResetButton.VSplitRight(66.0f, nullptr, &ResetButton);
+		Ui()->DoLabel(&ColorLabel, "Цвет", 13.0f, TEXTALIGN_ML);
+		if(DoButton_Menu(&ResetId, "Сброс", 0, &ResetButton))
+			Color = DefaultColor;
+		DoButton_ColorPicker(&ColorButton, &Color, false);
+	};
+	const auto DoBits = [&](CUIRect &Card, int &Mask, const char *const *apNames, int *pIds, int Num) {
+		for(int i = 0; i < Num; i++)
+		{
+			CUIRect Button = NextRow(Card);
+			if(DoButton_CheckBox(&pIds[i], apNames[i], (Mask >> i) & 1, &Button))
+				Mask ^= 1 << i;
+		}
+	};
+	if(Which == VISUALS_FX_BACK)
 	{
-		Card = BeginCard(Column, "Эффекты хука", 2);
-		DoToggle(Card, g_Config.m_ClFxHookRgb, "RGB-хук (радужная спираль)");
-		DoToggle(Card, g_Config.m_ClFxHookPulse, "Импульсы и вспышка захвата", true);
+		static const char *const s_apNames[5] = {"Крылья света", "Комета за спиной", "Портал из света", "Звёздная пыль", "Ленты вокруг"};
+		static int s_aIds[5];
+		static CButtonContainer s_ModeButton, s_ColorReset;
+		Card = BeginCard(Column, "Эффекты позади тии", 8);
+		DoBits(Card, g_Config.m_ClFxBack, s_apNames, s_aIds, 5);
+		static const char *const s_apModes[3] = {"Цвет скина", "Свой цвет", "Радуга"};
+		char aText[64];
+		str_format(aText, sizeof(aText), "Окраска: %s", s_apModes[std::clamp(g_Config.m_ClFxBackColorMode, 0, 2)]);
+		CUIRect Row = NextRow(Card);
+		if(DoButton_Menu(&s_ModeButton, aText, 0, &Row))
+			g_Config.m_ClFxBackColorMode = (g_Config.m_ClFxBackColorMode + 1) % 3;
+		DoColorRow(Card, s_ColorReset, g_Config.m_ClFxBackColor, 9240486u);
+		Row = NextRow(Card, true);
+		Ui()->DoScrollbarOption(&g_Config.m_ClFxBackSize, &g_Config.m_ClFxBackSize, &Row, "Размер", 50, 160, &CUi::ms_LinearScrollbarScale, 0u, "%");
+		return;
+	}
+	if(Which == VISUALS_FX_XMAS)
+	{
+		static const char *const s_apNames[5] = {"Снежный вихрь", "Гирлянда над головой", "Морозное сияние", "Снег осыпается следом", "Салют"};
+		static int s_aIds[5];
+		Card = BeginCard(Column, "Новогодние эффекты", 6);
+		DoBits(Card, g_Config.m_ClFxXmas, s_apNames, s_aIds, 5);
+		CUIRect Row = NextRow(Card, true);
+		Ui()->DoScrollbarOption(&g_Config.m_ClFxXmasAmount, &g_Config.m_ClFxXmasAmount, &Row, "Много снега", 30, 200, &CUi::ms_LinearScrollbarScale, 0u, "%");
 		return;
 	}
 
 	const float Now = (float)std::fmod(Client()->LocalTime(), 10000.0);
 
-	// one card for the hammer combo and one for the laser, both look the same: switch, power, color, style, preview
-	const auto DoEffectCard = [&](CUIRect &Column, const char *pTitle, int &Enabled, int &Power, unsigned int &Color, unsigned int DefaultColor, int &Style, const char *const *apStyles, bool IsLaser) {
+	// the card of the hammer combo: switch, power, color, style, preview
+	const auto DoEffectCard = [&](CUIRect &Column, const char *pTitle, int &Enabled, int &Power, unsigned int &Color, unsigned int DefaultColor, int &Style, const char *const *apStyles) {
 		Card = BeginCard(Column, pTitle, 10);
 		DoToggle(Card, Enabled, "Включить");
 		CUIRect Row = NextRow(Card);
 		Ui()->DoScrollbarOption(&Power, &Power, &Row, "Мощность", 30, 200, &CUi::ms_LinearScrollbarScale, 0u, "%");
-		{
-			// цвет + кнопка сброса к стандартному
-			CUIRect ColorRow = NextRow(Card), ColorLabel, ColorRest, ResetButton, ColorButton;
-			ColorRow.VSplitRight(60.0f, &ColorRest, &ColorButton);
-			ColorRest.VSplitRight(70.0f, &ColorLabel, &ResetButton);
-			ResetButton.VSplitRight(66.0f, nullptr, &ResetButton);
-			Ui()->DoLabel(&ColorLabel, "Цвет", 13.0f, TEXTALIGN_ML);
-			static CButtonContainer s_aColorReset[2];
-			if(DoButton_Menu(&s_aColorReset[IsLaser ? 1 : 0], "Сброс", 0, &ResetButton))
-				Color = DefaultColor;
-			DoButton_ColorPicker(&ColorButton, &Color, false);
-		}
+		static CButtonContainer s_ColorReset;
+		DoColorRow(Card, s_ColorReset, Color, DefaultColor);
 		for(int Line = 0; Line < 2; Line++)
 		{
 			CUIRect StyleRow = NextRow(Card), A, B;
 			StyleRow.VSplitMid(&A, &B, 4.0f);
-			static CButtonContainer s_aStyleButtons[2][2][2];
+			static CButtonContainer s_aStyleButtons[2][2];
 			for(int k = 0; k < 2; k++)
 			{
 				const int Index = Line * 2 + k;
-				if(DoButton_Menu(&s_aStyleButtons[IsLaser ? 1 : 0][Line][k], apStyles[Index], Style == Index, k == 0 ? &A : &B))
+				if(DoButton_Menu(&s_aStyleButtons[Line][k], apStyles[Index], Style == Index, k == 0 ? &A : &B))
 					Style = Index;
 			}
 		}
@@ -539,42 +547,68 @@ void CMenus::RenderVisualsFx(EVisualsFxCard Which, CUIRect &Column)
 		Preview.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.35f), IGraphics::CORNER_ALL, 8.0f);
 		const ColorRGBA Col = color_cast<ColorRGBA>(ColorHSLA(Color));
 		const float PowerF = Power / 100.0f;
-		if(IsLaser)
-		{
-			const vec2 From(Preview.x + 14.0f, Preview.y + Preview.h / 2.0f), To(Preview.x + Preview.w - 14.0f, Preview.y + Preview.h / 2.0f);
-			// the beam of the game itself, the effect lies over it
-			Graphics()->TextureClear();
-			Graphics()->QuadsBegin();
-			Graphics()->SetColor(0.15f, 0.25f, 0.9f, 1.0f);
-			const IGraphics::CFreeformItem Outer(From.x, From.y - 2.5f, To.x, To.y - 2.5f, From.x, From.y + 2.5f, To.x, To.y + 2.5f);
-			Graphics()->QuadsDrawFreeform(&Outer, 1);
-			Graphics()->SetColor(0.8f, 0.9f, 1.0f, 1.0f);
-			const IGraphics::CFreeformItem Inner(From.x, From.y - 1.0f, To.x, To.y - 1.0f, From.x, From.y + 1.0f, To.x, To.y + 1.0f);
-			Graphics()->QuadsDrawFreeform(&Inner, 1);
-			Graphics()->QuadsEnd();
-			GameClient()->m_Fx.DrawLaserFx(From, To, 0.65f + 0.35f * std::sin(Now * 3.0f), Now, Style, PowerF, Col, 7);
-		}
-		else
-		{
-			// a series of hits, then a pause, and the 100 combo animation at the end
-			const float Cycle = std::fmod(Now, 8.0f);
-			const float Step = 0.4f;
-			const int Count = std::min(12, (int)(Cycle / Step) + 1);
-			const float Since = Cycle - (Count - 1) * Step;
-			const float Remaining = std::clamp(1.0f - Since, 0.0f, 1.0f);
-			const float Milestone = (Cycle > 5.6f && Cycle < 6.9f) ? Cycle - 5.6f : -1.0f;
-			if(Cycle < 5.0f + 0.4f || Milestone >= 0.0f)
-				GameClient()->m_Fx.DrawCombo(vec2(Preview.x + Preview.w / 2.0f, Preview.y + Preview.h / 2.0f + 6.0f), Milestone >= 0.0f ? 100 : Count, Milestone >= 0.0f ? Milestone : Since, Milestone >= 0.0f ? 1.0f : Remaining, Milestone, Style, PowerF, Col);
-		}
+		// a series of hits, then a pause, and the 100 combo animation at the end
+		const float Cycle = std::fmod(Now, 8.0f);
+		const float Step = 0.4f;
+		const int Count = std::min(12, (int)(Cycle / Step) + 1);
+		const float Since = Cycle - (Count - 1) * Step;
+		const float Remaining = std::clamp(1.0f - Since, 0.0f, 1.0f);
+		const float Milestone = (Cycle > 5.6f && Cycle < 6.9f) ? Cycle - 5.6f : -1.0f;
+		if(Cycle < 5.0f + 0.4f || Milestone >= 0.0f)
+			GameClient()->m_Fx.DrawCombo(vec2(Preview.x + Preview.w / 2.0f, Preview.y + Preview.h / 2.0f + 6.0f), Milestone >= 0.0f ? 100 : Count, Milestone >= 0.0f ? Milestone : Since, Milestone >= 0.0f ? 1.0f : Remaining, Milestone, Style, PowerF, Col);
 	};
 	static const char *s_apComboStyles[4] = {"Цифры", "Рамка", "Искры", "Неон"};
-	static const char *s_apLaserStyles[4] = {"Молния", "Пульс", "Плазма", "Кристалл"};
 	if(Which == VISUALS_FX_LASER)
 	{
-		DoEffectCard(Column, "Эффект лазера", g_Config.m_ClFxLaser, g_Config.m_ClFxLaserPower, g_Config.m_ClFxLaserColor, 9240486u, g_Config.m_ClFxLaserStyle, s_apLaserStyles, true);
+		static const char *const s_apStyles[FxShapes::NUM_LASER_STYLES] = {"Свечение", "Искры", "Спираль", "Молния", "Снег"};
+		static CButtonContainer s_StyleButton, s_ModeButton, s_ColorReset;
+		Card = BeginCard(Column, "Эффекты лазера и шотгана", 10);
+		DoToggle(Card, g_Config.m_ClFxLaser, "На лазере");
+		DoToggle(Card, g_Config.m_ClFxShotgun, "На шотгане");
+		char aText[64];
+		str_format(aText, sizeof(aText), "Вид: %s", s_apStyles[std::clamp(g_Config.m_ClFxLaserStyle, 0, FxShapes::NUM_LASER_STYLES - 1)]);
+		CUIRect Row = NextRow(Card);
+		if(DoButton_Menu(&s_StyleButton, aText, 0, &Row))
+			g_Config.m_ClFxLaserStyle = (g_Config.m_ClFxLaserStyle + 1) % FxShapes::NUM_LASER_STYLES;
+		Row = NextRow(Card);
+		if(DoButton_Menu(&s_ModeButton, g_Config.m_ClFxLaserColorMode ? "Цвет: свой" : "Цвет: как у оружия", 0, &Row))
+			g_Config.m_ClFxLaserColorMode ^= 1;
+		DoColorRow(Card, s_ColorReset, g_Config.m_ClFxLaserColor, 9240486u);
+		Row = NextRow(Card);
+		Ui()->DoScrollbarOption(&g_Config.m_ClFxLaserPower, &g_Config.m_ClFxLaserPower, &Row, "Мощность", 30, 200, &CUi::ms_LinearScrollbarScale, 0u, "%");
+		CUIRect Preview = NextRow(Card);
+		CUIRect Last = Preview;
+		for(int k = 0; k < 3; k++)
+			Last = NextRow(Card, k == 2);
+		Preview.h = Last.y + Last.h - Preview.y;
+		Preview.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.55f), IGraphics::CORNER_ALL, 8.0f);
+		// the laser above and the shotgun below, in the colors of the game
+		for(int Weapon = 0; Weapon < 2; Weapon++)
+		{
+			ColorRGBA Outer = color_cast<ColorRGBA>(ColorHSLA(Weapon ? g_Config.m_ClLaserShotgunOutlineColor : g_Config.m_ClLaserRifleOutlineColor));
+			ColorRGBA Inner = color_cast<ColorRGBA>(ColorHSLA(Weapon ? g_Config.m_ClLaserShotgunInnerColor : g_Config.m_ClLaserRifleInnerColor));
+			const float y = Preview.y + Preview.h * (Weapon ? 0.72f : 0.28f);
+			const vec2 From(Preview.x + 18.0f, y), To(Preview.x + Preview.w - 18.0f, y);
+			Graphics()->TextureClear();
+			Graphics()->QuadsBegin();
+			Graphics()->SetColor(Outer.r, Outer.g, Outer.b, 1.0f);
+			const IGraphics::CFreeformItem OuterItem(From.x, From.y - 2.5f, To.x, To.y - 2.5f, From.x, From.y + 2.5f, To.x, To.y + 2.5f);
+			Graphics()->QuadsDrawFreeform(&OuterItem, 1);
+			Graphics()->SetColor(Inner.r, Inner.g, Inner.b, 1.0f);
+			const IGraphics::CFreeformItem InnerItem(From.x, From.y - 1.0f, To.x, To.y - 1.0f, From.x, From.y + 1.0f, To.x, To.y + 1.0f);
+			Graphics()->QuadsDrawFreeform(&InnerItem, 1);
+			Graphics()->QuadsEnd();
+			if(!(Weapon ? g_Config.m_ClFxShotgun : g_Config.m_ClFxLaser))
+				continue;
+			if(g_Config.m_ClFxLaserColorMode == 1)
+				Outer = Inner = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxLaserColor));
+			Ui()->ClipEnable(&Preview);
+			GameClient()->m_Fx.DrawLaserFx(From, To, 0.65f + 0.35f * std::sin(Now * 3.0f), Now, g_Config.m_ClFxLaserStyle, 0.6f * g_Config.m_ClFxLaserPower / 100.0f, Outer, Inner, 7 + Weapon);
+			Ui()->ClipDisable();
+		}
 		return;
 	}
-	DoEffectCard(Column, "Комбо хаммера", g_Config.m_ClFxHammer, g_Config.m_ClFxHammerPower, g_Config.m_ClFxHammerColor, 1769369u, g_Config.m_ClFxHammerStyle, s_apComboStyles, false);
+	DoEffectCard(Column, "Комбо хаммера", g_Config.m_ClFxHammer, g_Config.m_ClFxHammerPower, g_Config.m_ClFxHammerColor, 1769369u, g_Config.m_ClFxHammerStyle, s_apComboStyles);
 	Card = BeginCard(Column, "Как работает комбо", 4);
 	DoText(Card, "Бейте игрока хаммером: под ним");
 	DoText(Card, "появляется x1, x2, x3...");

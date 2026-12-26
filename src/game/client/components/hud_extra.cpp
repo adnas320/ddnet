@@ -15,6 +15,7 @@
 #include <engine/textrender.h>
 
 #include <game/client/animstate.h>
+#include <game/client/components/mapimages.h>
 #include <game/client/gameclient.h>
 #include <game/client/render.h>
 #include <game/client/ui_rect.h>
@@ -57,10 +58,10 @@ void CHud::RenderKeysOverlay()
 	const ColorRGBA Active = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClHudKeysColor)).WithAlpha(0.95f);
 	const ColorRGBA Idle(0.0f, 0.0f, 0.0f, 0.45f);
 
-	const auto DoKey = [&](float x, float y, float w, float h, bool Pressed, const char *pLabel, int Corners = IGraphics::CORNER_ALL) {
+	const auto DoKey = [&](float x, float y, float w, float h, bool Pressed, const char *pLabel, int Corners = IGraphics::CORNER_ALL, float Rounding = 2.5f) {
 		// a pressed key sinks in a little
 		CUIRect Key{Area.x + x, Area.y + y + (Pressed ? 0.6f : 0.0f), w, h};
-		Key.Draw(Pressed ? Active : Idle, Corners, 2.5f);
+		Key.Draw(Pressed ? Active : Idle, Corners, Rounding);
 		if(pLabel[0] == '\0')
 			return;
 		const float FontSize = 6.0f;
@@ -80,10 +81,15 @@ void CHud::RenderKeysOverlay()
 	for(const SKey &Key : s_aKeys)
 		DoKey(Key.m_X, Key.m_Y, Key.m_W, 14.0f, Input()->KeyIsPressed(Key.m_Key), Key.m_pLabel);
 
-	// the mouse to the right of the keyboard
+	// the mouse to the right of the keyboard: classic, round or square
 	const float MouseX = 76.0f;
-	DoKey(MouseX, 0.0f, 14.0f, 18.0f, Input()->KeyIsPressed(KEY_MOUSE_1), "L", IGraphics::CORNER_TL);
-	DoKey(MouseX + 19.0f, 0.0f, 14.0f, 18.0f, Input()->KeyIsPressed(KEY_MOUSE_2), "R", IGraphics::CORNER_TR);
+	const int Style = g_Config.m_ClHudKeysMouse;
+	const bool Round = Style == 1;
+	const bool Square = Style == 2;
+	const int ButtonCorners[2] = {Square ? IGraphics::CORNER_NONE : IGraphics::CORNER_TL, Square ? IGraphics::CORNER_NONE : IGraphics::CORNER_TR};
+	const float ButtonRounding = Round ? 11.0f : 2.5f;
+	DoKey(MouseX, 0.0f, Round ? 16.0f : 14.0f, 18.0f, Input()->KeyIsPressed(KEY_MOUSE_1), "L", ButtonCorners[0], ButtonRounding);
+	DoKey(MouseX + (Round ? 17.0f : 19.0f), 0.0f, Round ? 16.0f : 14.0f, 18.0f, Input()->KeyIsPressed(KEY_MOUSE_2), "R", ButtonCorners[1], ButtonRounding);
 
 	// the wheel flashes for a moment when it is turned
 	const float Now = Client()->LocalTime();
@@ -92,14 +98,16 @@ void CHud::RenderKeysOverlay()
 	if(Input()->KeyPress(KEY_MOUSE_WHEEL_DOWN))
 		m_WheelDownTime = Now;
 	const bool Middle = Input()->KeyIsPressed(KEY_MOUSE_3);
-	DoKey(MouseX + 14.5f, 1.0f, 4.0f, 5.0f, Middle || Now - m_WheelUpTime < 0.15f, "");
-	DoKey(MouseX + 14.5f, 6.5f, 4.0f, 5.0f, Middle, "");
-	DoKey(MouseX + 14.5f, 12.0f, 4.0f, 5.0f, Middle || Now - m_WheelDownTime < 0.15f, "");
+	const int WheelMiddle = Square ? IGraphics::CORNER_NONE : IGraphics::CORNER_ALL;
+	DoKey(MouseX + 14.5f, 1.0f, 4.0f, 5.0f, Middle || Now - m_WheelUpTime < 0.15f, "", Round ? IGraphics::CORNER_T : WheelMiddle, 2.0f);
+	DoKey(MouseX + 14.5f, 6.5f, 4.0f, 5.0f, Middle, "", Round ? IGraphics::CORNER_NONE : WheelMiddle);
+	DoKey(MouseX + 14.5f, 12.0f, 4.0f, 5.0f, Middle || Now - m_WheelDownTime < 0.15f, "", Round ? IGraphics::CORNER_B : WheelMiddle, 2.0f);
 
 	const CUIRect Body{Area.x + MouseX, Area.y + 19.0f, 33.0f, 27.0f};
-	Body.Draw(Idle, IGraphics::CORNER_B, 10.0f);
-	DoKey(MouseX - 3.0f, 20.0f, 2.5f, 8.0f, Input()->KeyIsPressed(KEY_MOUSE_5), "");
-	DoKey(MouseX - 3.0f, 29.0f, 2.5f, 8.0f, Input()->KeyIsPressed(KEY_MOUSE_4), "");
+	Body.Draw(Idle, Square ? IGraphics::CORNER_NONE : IGraphics::CORNER_B, Round ? 16.0f : 10.0f);
+	const int SideCorners = Square ? IGraphics::CORNER_NONE : IGraphics::CORNER_ALL;
+	DoKey(MouseX - 3.0f, 20.0f, 2.5f, 8.0f, Input()->KeyIsPressed(KEY_MOUSE_5), "", SideCorners, 1.2f);
+	DoKey(MouseX - 3.0f, 29.0f, 2.5f, 8.0f, Input()->KeyIsPressed(KEY_MOUSE_4), "", SideCorners, 1.2f);
 
 	// a dot which shows where you aim
 	vec2 Aim = GameClient()->m_Controls.m_aMousePos[g_Config.m_ClDummy];
@@ -107,7 +115,84 @@ void CHud::RenderKeysOverlay()
 	if(Length > 0.0001f)
 		Aim = Aim / Length * 9.0f * std::min(1.0f, Length / 200.0f);
 	const CUIRect Dot{Body.x + Body.w / 2.0f + Aim.x - 2.0f, Body.y + Body.h / 2.0f + Aim.y - 2.0f, 4.0f, 4.0f};
-	Dot.Draw(Active, IGraphics::CORNER_ALL, 2.0f);
+	Dot.Draw(Active, Square ? IGraphics::CORNER_NONE : IGraphics::CORNER_ALL, 2.0f);
+}
+
+// the blocks of the radar drawn with the entities which the user has chosen
+void CHud::RenderRadarTiles(const CUIRect &Area, vec2 CenterTile, int Range)
+{
+	const CCollision *pCollision = Collision();
+	const int Width = pCollision->GetWidth();
+	const int Height = pCollision->GetHeight();
+	const IGraphics::CTextureHandle Texture = GameClient()->m_MapImages.GetEntities(MAP_IMAGE_ENTITY_LAYER_TYPE_ALL_EXCEPT_SWITCH);
+	if(!Texture.IsValid() || Width <= 0 || Height <= 0)
+		return;
+
+	// large ranges only look at every second tile
+	const int Step = Range > 60 ? 2 : 1;
+	const float Cell = Area.w / (2.0f * Range);
+	const float Size = Cell * Step;
+	const int FirstX = (int)std::floor(CenterTile.x) - Range, LastX = (int)std::floor(CenterTile.x) + Range;
+	const int FirstY = (int)std::floor(CenterTile.y) - Range, LastY = (int)std::floor(CenterTile.y) + Range;
+	const bool Arrays = Graphics()->HasTextureArraysSupport();
+
+	Graphics()->TextureSet(Texture);
+	if(Arrays)
+		Graphics()->QuadsTex3DBegin();
+	else
+		Graphics()->QuadsBegin();
+	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 0.95f);
+
+	// draws one tile and cuts off what is outside of the radar
+	const auto Draw = [&](int Tile, float PosX, float PosY) {
+		if(Tile <= 0 || Tile > 255)
+			return;
+		const float x0 = std::max(PosX, Area.x), x1 = std::min(PosX + Size, Area.x + Area.w);
+		const float y0 = std::max(PosY, Area.y), y1 = std::min(PosY + Size, Area.y + Area.h);
+		if(x1 <= x0 || y1 <= y0)
+			return;
+		float u0 = (x0 - PosX) / Size, u1 = (x1 - PosX) / Size;
+		float v0 = (y0 - PosY) / Size, v1 = (y1 - PosY) / Size;
+		const IGraphics::CQuadItem Item(x0, y0, x1 - x0, y1 - y0);
+		if(Arrays)
+		{
+			Graphics()->QuadsSetSubsetFree(u0, v0, u1, v0, u0, v1, u1, v1, Tile);
+			Graphics()->QuadsTex3DDrawTL(&Item, 1);
+		}
+		else
+		{
+			// the tile in the 16x16 atlas, a bit smaller so that the neighbours do not bleed in
+			const float Inset = 0.03f;
+			const float Tx = (float)(Tile % 16), Ty = (float)(Tile / 16);
+			u0 = (Tx + Inset + u0 * (1.0f - 2.0f * Inset)) / 16.0f;
+			u1 = (Tx + Inset + u1 * (1.0f - 2.0f * Inset)) / 16.0f;
+			v0 = (Ty + Inset + v0 * (1.0f - 2.0f * Inset)) / 16.0f;
+			v1 = (Ty + Inset + v1 * (1.0f - 2.0f * Inset)) / 16.0f;
+			Graphics()->QuadsSetSubset(u0, v0, u1, v1);
+			Graphics()->QuadsDrawTL(&Item, 1);
+		}
+	};
+
+	for(int y = FirstY; y <= LastY; y += Step)
+	{
+		const int TileY = std::clamp(y, 0, Height - 1);
+		const float PosY = Area.y + Area.h / 2.0f + (y - CenterTile.y) * Cell;
+		for(int x = FirstX; x <= LastX; x += Step)
+		{
+			const int Index = TileY * Width + std::clamp(x, 0, Width - 1);
+			const float PosX = Area.x + Area.w / 2.0f + (x - CenterTile.x) * Cell;
+			Draw(pCollision->GetTileIndex(Index), PosX, PosY);
+			Draw(pCollision->GetFrontTileIndex(Index), PosX, PosY);
+			if(pCollision->TeleLayer())
+				Draw(pCollision->TeleLayer()[Index].m_Type, PosX, PosY);
+		}
+	}
+
+	if(Arrays)
+		Graphics()->QuadsTex3DEnd();
+	else
+		Graphics()->QuadsEnd();
+	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 void CHud::RenderRadar()
@@ -121,9 +206,11 @@ void CHud::RenderRadar()
 	const int Range = g_Config.m_ClHudRadarRange;
 	const float Cell = Area.w / (2.0f * Range);
 
-	Area.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.45f), IGraphics::CORNER_ALL, 4.0f);
+	Area.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.55f), IGraphics::CORNER_ALL, 4.0f);
 
-	if(g_Config.m_ClHudRadarMap)
+	if(g_Config.m_ClHudRadarMap && g_Config.m_ClHudRadarTextures)
+		RenderRadarTiles(Area, Center / 32.0f, Range);
+	else if(g_Config.m_ClHudRadarMap)
 	{
 		const CCollision *pCollision = Collision();
 		const int Width = pCollision->GetWidth();

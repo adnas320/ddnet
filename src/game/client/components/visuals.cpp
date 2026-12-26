@@ -1,5 +1,8 @@
 #include "visuals.h"
 
+#include "fx_painter.h"
+#include "fx_shapes.h"
+
 #include <base/math.h>
 
 #include <engine/client.h>
@@ -67,9 +70,7 @@ void CVisuals::OnReset()
 	m_vPixelTees.clear();
 	m_vMeteors.clear();
 	m_vEchoes.clear();
-	m_vCursorTrail.clear();
 	m_HavePrevTee = false;
-	m_HavePrevMouse = false;
 	m_AutoSkinTimer = 0.0f;
 	m_vBalloons.clear();
 	m_JumpedInitialized = false;
@@ -292,129 +293,20 @@ void CVisuals::RenderGrenadeGlow(vec2 Pos, const vec2 *pTail, int NumTail, float
 void CVisuals::RenderCape(vec2 Position, vec2 BodyPos, float TeeSize, float Alpha, vec2 LookDir, vec2 Vel, bool InAir)
 {
 	const int Type = g_Config.m_ClVisualsCape;
-	if(Type == 0)
+	if(Type == FxShapes::CAPE_OFF)
 		return;
-	const float Time = Client()->LocalTime();
 	const float DeltaTime = std::min(Client()->RenderFrameTime(), 0.05f);
 
-	// the cape trails behind the movement and flutters up when falling
-	const float TargetSway = std::clamp(-Vel.x * 3.0f, -0.55f * TeeSize, 0.55f * TeeSize);
-	m_CapeSway += (TargetSway - m_CapeSway) * std::min(1.0f, DeltaTime * 7.0f);
-	const float TargetLift = InAir ? std::clamp(Vel.y * 0.035f, -0.2f, 0.35f) : 0.0f;
-	m_CapeLift += (TargetLift - m_CapeLift) * std::min(1.0f, DeltaTime * 6.0f);
+	// the cape streams out behind the movement and flies up when falling
+	const float TargetSway = std::clamp(-Vel.x / 11.0f, -1.0f, 1.0f);
+	m_CapeSway += (TargetSway - m_CapeSway) * std::min(1.0f, DeltaTime * 6.0f);
+	const float TargetLift = InAir ? std::clamp(Vel.y / 16.0f, 0.0f, 1.0f) : 0.0f;
+	m_CapeLift += (TargetLift - m_CapeLift) * std::min(1.0f, DeltaTime * 5.0f);
 
-	const bool Dark = Type == 3;
-	const float TopY = BodyPos.y - 0.1f * TeeSize;
-	const float FloorY = Position.y + 15.0f - (Dark ? 0.07f * TeeSize : 0.0f);
-	const float Height = (FloorY - TopY) * (1.0f - m_CapeLift);
-	const float CenterX = BodyPos.x - LookDir.x * 0.04f * TeeSize;
-	const float TopHalf = 0.27f * TeeSize;
-	const float HemHalf = 0.5f * TeeSize;
-	constexpr int SLICES = 24;
-	constexpr int HEM_SLICES = 2;
-
-	const auto Mix = [](const ColorRGBA &A, const ColorRGBA &B, float T) {
-		return ColorRGBA(A.r + (B.r - A.r) * T, A.g + (B.g - A.g) * T, A.b + (B.b - A.b) * T, 1.0f);
-	};
-	const auto Brighten = [](ColorRGBA Color, float Amount) {
-		return ColorRGBA(std::clamp(Color.r + Amount, 0.0f, 1.0f), std::clamp(Color.g + Amount, 0.0f, 1.0f), std::clamp(Color.b + Amount, 0.0f, 1.0f), Color.a);
-	};
-	// color of the cloth at a place: T is 0 at the shoulders and 1 at the hem, Side is -1, 0 or 1 across
-	const auto Cloth = [&](float T, float Side) {
-		ColorRGBA Color;
-		if(Type == 1)
-			Color = Mix(ColorRGBA(0.82f, 0.09f, 0.18f, 1.0f), ColorRGBA(0.42f, 0.02f, 0.11f, 1.0f), T);
-		else if(Type == 2)
-			Color = color_cast<ColorRGBA>(ColorHSLA(std::fmod(Time * 0.3f + T * 0.55f + Side * 0.08f + 1.0f, 1.0f), 1.0f, 0.55f));
-		else
-			Color = Mix(ColorRGBA(0.17f, 0.17f, 0.22f, 1.0f), ColorRGBA(0.05f, 0.05f, 0.08f, 1.0f), T);
-		// folds: the middle catches more light than the sides
-		Color = Brighten(Color, Side == 0.0f ? 0.07f : -0.05f);
-		Color.a = Alpha;
-		return Color;
-	};
-	ColorRGBA Trim;
-	if(Type == 1)
-		Trim = ColorRGBA(1.0f, 0.82f, 0.25f, Alpha);
-	else if(Type == 2)
-		Trim = ColorRGBA(1.0f, 1.0f, 1.0f, Alpha);
-	else
-		Trim = ColorRGBA(0.45f, 0.42f, 0.6f, Alpha);
-
-	struct SPoint
-	{
-		float m_Left, m_Mid, m_Right, m_Y;
-	};
-	SPoint aPoints[SLICES + 1];
-	for(int i = 0; i <= SLICES; i++)
-	{
-		const float T = (float)i / SLICES;
-		const float Half = TopHalf + (HemHalf - TopHalf) * std::pow(T, 0.8f) + std::fabs(m_CapeSway) * 0.25f * T;
-		const float Wave = m_CapeSway * std::pow(T, 1.6f) + std::sin(Time * 3.2f + T * 5.0f) * 0.035f * TeeSize * T * (1.0f + std::fabs(m_CapeSway) / TeeSize * 2.0f);
-		const float X = CenterX + Wave;
-		aPoints[i] = {X - Half, X, X + Half, TopY + Height * T};
-	}
-
-	Graphics()->TextureClear();
-	Graphics()->QuadsBegin();
-	const auto DrawQuad = [&](vec2 TL, vec2 TR, vec2 BL, vec2 BR, ColorRGBA CTL, ColorRGBA CTR, ColorRGBA CBL, ColorRGBA CBR) {
-		Graphics()->SetColor4(CTL, CTR, CBL, CBR);
-		const IGraphics::CFreeformItem Item(TL, TR, BL, BR);
-		Graphics()->QuadsDrawFreeform(&Item, 1);
-	};
-	const float EdgeWidth = 0.05f * TeeSize;
-	for(int i = 0; i < SLICES; i++)
-	{
-		const float T0 = (float)i / SLICES;
-		const float T1 = (float)(i + 1) / SLICES;
-		const SPoint &A = aPoints[i];
-		const SPoint &B = aPoints[i + 1];
-		const bool Hem = !Dark && i >= SLICES - HEM_SLICES;
-		const ColorRGBA L0 = Hem ? Trim : Cloth(T0, -1.0f), M0 = Hem ? Trim : Cloth(T0, 0.0f), R0 = Hem ? Trim : Cloth(T0, 1.0f);
-		const ColorRGBA L1 = Hem ? Trim : Cloth(T1, -1.0f), M1 = Hem ? Trim : Cloth(T1, 0.0f), R1 = Hem ? Trim : Cloth(T1, 1.0f);
-		DrawQuad(vec2(A.m_Left, A.m_Y), vec2(A.m_Mid, A.m_Y), vec2(B.m_Left, B.m_Y), vec2(B.m_Mid, B.m_Y), L0, M0, L1, M1);
-		DrawQuad(vec2(A.m_Mid, A.m_Y), vec2(A.m_Right, A.m_Y), vec2(B.m_Mid, B.m_Y), vec2(B.m_Right, B.m_Y), M0, R0, M1, R1);
-		// trim along both edges
-		DrawQuad(vec2(A.m_Left, A.m_Y), vec2(A.m_Left + EdgeWidth, A.m_Y), vec2(B.m_Left, B.m_Y), vec2(B.m_Left + EdgeWidth, B.m_Y), Trim, Trim, Trim, Trim);
-		DrawQuad(vec2(A.m_Right - EdgeWidth, A.m_Y), vec2(A.m_Right, A.m_Y), vec2(B.m_Right - EdgeWidth, B.m_Y), vec2(B.m_Right, B.m_Y), Trim, Trim, Trim, Trim);
-	}
-	if(Dark)
-	{
-		// ragged hem with pointed ends
-		const SPoint &End = aPoints[SLICES];
-		constexpr int TEETH = 5;
-		const float ToothWidth = (End.m_Right - End.m_Left) / TEETH;
-		const ColorRGBA Hem = Cloth(1.0f, 0.0f);
-		for(int Tooth = 0; Tooth < TEETH; Tooth++)
-		{
-			const vec2 BaseLeft(End.m_Left + Tooth * ToothWidth, End.m_Y);
-			const vec2 BaseRight(End.m_Left + (Tooth + 1) * ToothWidth, End.m_Y);
-			const vec2 Tip((BaseLeft.x + BaseRight.x) / 2.0f + std::sin(Time * 4.0f + Tooth) * 0.02f * TeeSize, End.m_Y + 0.12f * TeeSize);
-			DrawQuad(BaseLeft, BaseRight, Tip, Tip, Hem, Hem, Hem, Hem);
-		}
-	}
-
-	// collar at the neck
-	const SPoint &Neck = aPoints[0];
-	if(Type == 1)
-	{
-		// ermine: white fur with black tails
-		const float CollarY = TopY + 0.03f * TeeSize;
-		const float CollarHalf = (Neck.m_Right - Neck.m_Left) / 2.0f + 0.07f * TeeSize;
-		const ColorRGBA Fur(0.98f, 0.97f, 0.95f, Alpha);
-		DrawQuad(vec2(Neck.m_Mid - CollarHalf, CollarY - 0.07f * TeeSize), vec2(Neck.m_Mid + CollarHalf, CollarY - 0.07f * TeeSize), vec2(Neck.m_Mid - CollarHalf, CollarY + 0.07f * TeeSize), vec2(Neck.m_Mid + CollarHalf, CollarY + 0.07f * TeeSize), Fur, Fur, Fur, Fur);
-		Graphics()->SetColor(Fur);
-		Graphics()->DrawCircle(Neck.m_Mid - CollarHalf, CollarY, 0.07f * TeeSize, 12);
-		Graphics()->DrawCircle(Neck.m_Mid + CollarHalf, CollarY, 0.07f * TeeSize, 12);
-		Graphics()->SetColor(0.08f, 0.08f, 0.1f, Alpha);
-		for(int Spot = -2; Spot <= 2; Spot++)
-			Graphics()->DrawCircle(Neck.m_Mid + Spot * CollarHalf * 0.4f, CollarY + (Spot % 2 == 0 ? 0.0f : 0.02f) * TeeSize, 0.022f * TeeSize, 8);
-	}
-	// clasp
-	Graphics()->SetColor(Type == 1 ? ColorRGBA(1.0f, 0.82f, 0.25f, Alpha) : ColorRGBA(0.9f, 0.9f, 1.0f, Alpha));
-	Graphics()->DrawCircle(Neck.m_Mid, TopY + 0.13f * TeeSize, 0.045f * TeeSize, 12);
-	Graphics()->QuadsEnd();
-	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+	const FxShapes::SCape Cape{Type, BodyPos, Position.y + 15.0f, TeeSize, LookDir.x, m_CapeSway, m_CapeLift, (float)std::fmod(Client()->LocalTime(), 10000.0), Alpha};
+	CFxPainter Painter(Graphics(), m_GlowTexture, m_StarTexture);
+	FxShapes::Cape(Painter, Cape);
+	Painter.Finish();
 }
 
 void CVisuals::RenderBehindTee(vec2 BodyPos, float TeeSize, float Alpha, ColorRGBA TeeColor)
@@ -508,7 +400,7 @@ void CVisuals::RenderTeeAccessories(vec2 Position, vec2 BodyPos, float TeeSize, 
 	m_SmoothSpeed += (length(Vel) - m_SmoothSpeed) * std::min(1.0f, DeltaTime * 8.0f);
 
 	// dark cape: a mask over the eyes (the cape itself is drawn behind the tee)
-	if(g_Config.m_ClVisualsCape == 3)
+	if(g_Config.m_ClVisualsCape == FxShapes::CAPE_DARK)
 	{
 		const float EyeSeparation = (0.075f - 0.010f * std::fabs(LookDir.x)) * TeeSize;
 		const vec2 EyeCenter = BodyPos + vec2(LookDir.x * 0.125f, -0.05f + LookDir.y * 0.10f) * TeeSize;
@@ -1058,9 +950,7 @@ void CVisuals::OnRender()
 		m_vPixelTees.clear();
 		m_vMeteors.clear();
 		m_vEchoes.clear();
-		m_vCursorTrail.clear();
 		m_HavePrevTee = false;
-		m_HavePrevMouse = false;
 		return;
 	}
 
@@ -1072,8 +962,7 @@ void CVisuals::OnRender()
 	const bool Fireflies = g_Config.m_ClVisualsFireflies;
 	const bool Petals = g_Config.m_ClVisualsPetals;
 	const bool Bubbles = g_Config.m_ClVisualsBubbles;
-	const bool SpeedFx = g_Config.m_ClVisualsCursorTrail || !m_vCursorTrail.empty();
-	if(!SpeedFx && !Snow && !Fireflies && !Petals && !Bubbles && m_vPixelTees.empty() && m_vBurstFlakes.empty() && m_vFlashes.empty() && m_vRings.empty() && m_vGlows.empty() && m_vSouls.empty())
+	if(!Snow && !Fireflies && !Petals && !Bubbles && m_vPixelTees.empty() && m_vBurstFlakes.empty() && m_vFlashes.empty() && m_vRings.empty() && m_vGlows.empty() && m_vSouls.empty())
 		return;
 
 	// The game world is still mapped to the screen here, so everything below is drawn in world coordinates.
@@ -1438,8 +1327,6 @@ void CVisuals::OnRender()
 		Graphics()->BlendNormal();
 		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 	}
-
-	RenderSpeedAndCursor(View, DeltaTime, Time);
 }
 
 void CVisuals::SpawnBurst(vec2 Pos, vec2 Dir, float Spread, int Num, float MinSpeed, float MaxSpeed)
@@ -1629,136 +1516,4 @@ void CVisuals::OnKill(int Killer, int Victim)
 		Soul.m_Color = Color;
 		m_vSouls.push_back(Soul);
 	}
-}
-
-// ---------------------------------------------------------------- cursor trail
-
-void CVisuals::RenderSpeedAndCursor(const CScreenRect &View, float DeltaTime, double Time)
-{
-	const bool Fresh = Time - m_TeePosTime < 0.25;
-	const float ViewH = View.Size().y;
-	const vec2 CamCenter = GameClient()->m_Camera.m_Center;
-
-	// ---- cursor trail: a white stroke that ends exactly at the crosshair. The points are kept relative
-	// to the screen center, so moving the camera does not bend the stroke.
-	if(g_Config.m_ClVisualsCursorTrail && Fresh)
-	{
-		const vec2 Mouse = GameClient()->m_Controls.m_aMousePos[g_Config.m_ClDummy];
-		const vec2 Target = GameClient()->m_Controls.m_aTargetPos[g_Config.m_ClDummy];
-		if(m_HavePrevMouse && DeltaTime > 0.0f)
-		{
-			const float ScreenSpeed = length(Mouse - m_PrevMouse) / DeltaTime / ViewH; // screens per second
-			const float Wanted = std::clamp((ScreenSpeed - 0.5f) / 2.0f, 0.0f, 1.0f);
-			m_TrailPower += (Wanted - m_TrailPower) * std::min(1.0f, DeltaTime * (Wanted > m_TrailPower ? 14.0f : 5.0f));
-			const vec2 Rel = Target - CamCenter;
-			const bool Moved = m_vCursorTrail.empty() || distance(m_vCursorTrail.back().m_Pos, Rel) > ViewH * 0.004f;
-			if(m_TrailPower > 0.04f && Moved)
-				m_vCursorTrail.push_back({Rel, (float)Time, m_TrailPower});
-		}
-		m_PrevMouse = Mouse;
-		m_HavePrevMouse = true;
-	}
-	else
-	{
-		m_HavePrevMouse = false;
-		m_TrailPower = 0.0f;
-	}
-
-	const float Fade = 0.35f;
-	size_t Dead = 0;
-	while(Dead < m_vCursorTrail.size() && Time - m_vCursorTrail[Dead].m_Time > Fade)
-		Dead++;
-	if(Dead)
-		m_vCursorTrail.erase(m_vCursorTrail.begin(), m_vCursorTrail.begin() + Dead);
-	if(m_vCursorTrail.size() > 200)
-		m_vCursorTrail.erase(m_vCursorTrail.begin(), m_vCursorTrail.begin() + (m_vCursorTrail.size() - 200));
-
-	if(m_vCursorTrail.size() >= 3)
-	{
-		struct CNode
-		{
-			vec2 m_Pos;
-			float m_Age; // 0 new .. 1 old
-			float m_Power;
-			bool m_Break;
-		};
-		std::vector<CNode> vNodes;
-		for(size_t i = 0; i < m_vCursorTrail.size(); i++)
-		{
-			const CTrailPoint &P = m_vCursorTrail[i];
-			const bool Gap = i > 0 && P.m_Time - m_vCursorTrail[i - 1].m_Time > 0.08f;
-			vNodes.push_back({P.m_Pos, std::clamp((float)(Time - P.m_Time) / Fade, 0.0f, 1.0f), P.m_Power, Gap});
-		}
-		// corner cutting makes the polyline a smooth curve; the last point stays where it is
-		for(int Pass = 0; Pass < 3; Pass++)
-		{
-			std::vector<CNode> vNext;
-			vNext.reserve(vNodes.size() * 2);
-			vNext.push_back(vNodes.front());
-			for(size_t i = 0; i + 1 < vNodes.size(); i++)
-			{
-				const CNode &A = vNodes[i], &B = vNodes[i + 1];
-				if(B.m_Break)
-				{
-					vNext.push_back(A);
-					vNext.push_back(B);
-					continue;
-				}
-				CNode Q = A, R = B;
-				Q.m_Pos = A.m_Pos * 0.75f + B.m_Pos * 0.25f;
-				R.m_Pos = A.m_Pos * 0.25f + B.m_Pos * 0.75f;
-				Q.m_Age = A.m_Age * 0.75f + B.m_Age * 0.25f;
-				R.m_Age = A.m_Age * 0.25f + B.m_Age * 0.75f;
-				Q.m_Power = A.m_Power * 0.75f + B.m_Power * 0.25f;
-				R.m_Power = A.m_Power * 0.25f + B.m_Power * 0.75f;
-				Q.m_Break = false;
-				R.m_Break = false;
-				if(i > 0 && vNext.size() > 1)
-					vNext.push_back(Q);
-				else if(i == 0)
-					vNext.push_back(Q);
-				vNext.push_back(R);
-			}
-			vNext.push_back(vNodes.back());
-			vNodes.swap(vNext);
-		}
-
-		// drop-shaped width: zero at the old end, widest at the cursor, round cap
-		const size_t Count = vNodes.size();
-		std::vector<float> vWidth(Count);
-		for(size_t i = 0; i < Count; i++)
-		{
-			const float Life = 1.0f - vNodes[i].m_Age;
-			const float Along = (float)i / (float)(Count - 1);
-			vWidth[i] = ViewH * (0.0008f + 0.0040f * vNodes[i].m_Power) * std::pow(Life, 1.2f) * std::pow(Along, 0.55f);
-		}
-		vWidth[Count - 1] = ViewH * (0.0008f + 0.0040f * vNodes[Count - 1].m_Power);
-
-		Graphics()->TextureClear();
-		Graphics()->BlendNormal();
-		Graphics()->QuadsBegin();
-		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 0.95f);
-		for(size_t i = 0; i < Count; i++)
-		{
-			const vec2 P = CamCenter + vNodes[i].m_Pos;
-			// round joint: no gaps and no corners anywhere along the stroke
-			if(vWidth[i] > 0.05f)
-				Graphics()->DrawCircle(P.x, P.y, vWidth[i], 14);
-			if(i + 1 < Count && !vNodes[i + 1].m_Break)
-			{
-				const vec2 Q = CamCenter + vNodes[i + 1].m_Pos;
-				vec2 D = Q - P;
-				const float Len = length(D);
-				if(Len < 0.001f)
-					continue;
-				D = D / Len;
-				const vec2 N(-D.y, D.x);
-				const vec2 NA = N * vWidth[i], NB = N * vWidth[i + 1];
-				const IGraphics::CFreeformItem Seg(P.x - NA.x, P.y - NA.y, Q.x - NB.x, Q.y - NB.y, P.x + NA.x, P.y + NA.y, Q.x + NB.x, Q.y + NB.y);
-				Graphics()->QuadsDrawFreeform(&Seg, 1);
-			}
-		}
-		Graphics()->QuadsEnd();
-	}
-	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 }

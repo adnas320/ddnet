@@ -345,12 +345,30 @@ void CGameClient::ResetSelfCam()
 	m_SelfCamOffset = vec2(0.0f, 0.0f);
 	m_SelfCamZooming = false;
 	m_SelfCamGroup = vec2(0.0f, 0.0f);
-	m_SelfCamHasFollow = false;
+	m_SelfCamPan = vec2(0.0f, 0.0f);
+	m_SelfCamPanVel = vec2(0.0f, 0.0f);
+	m_SelfCamVel = vec2(0.0f, 0.0f);
+	m_SelfCamZoomValue = 1.0f;
+	m_SelfCamZoomVel = 0.0f;
+	m_SelfCamLastPos = vec2(0.0f, 0.0f);
+}
+
+// critically damped spring: starts and stops softly, never overshoots and does not depend on the frame rate
+static float SelfCamDamp(float Current, float Target, float &Velocity, float SmoothTime, float DeltaTime)
+{
+	const float Omega = 2.0f / SmoothTime;
+	const float x = Omega * DeltaTime;
+	const float Decay = 1.0f / (1.0f + x + 0.48f * x * x + 0.235f * x * x * x);
+	const float Change = Current - Target;
+	const float Temp = (Velocity + Omega * Change) * DeltaTime;
+	Velocity = (Velocity - Omega * Temp) * Decay;
+	return Target + (Change + Temp) * Decay;
 }
 
 void CGameClient::UpdateSelfCam()
 {
-	const float Blend = 1.0f - std::exp(-std::min(Client()->RenderFrameTime(), 0.1f) * g_Config.m_ClSelfCamSpeed);
+	const float Time = std::min(Client()->RenderFrameTime(), 0.1f);
+	const float Blend = 1.0f - std::exp(-Time * g_Config.m_ClSelfCamSpeed);
 	const int LocalId = m_Snap.m_LocalClientId;
 	if(!g_Config.m_ClSelfCam || m_Snap.m_SpecInfo.m_Active || !m_Snap.m_pLocalCharacter || LocalId < 0)
 	{
@@ -360,7 +378,9 @@ void CGameClient::UpdateSelfCam()
 		else
 			m_SelfCamOffset += (vec2(0.0f, 0.0f) - m_SelfCamOffset) * Blend;
 		m_SelfCamGroup = vec2(0.0f, 0.0f);
-		m_SelfCamHasFollow = false;
+		m_SelfCamPan = m_SelfCamOffset;
+		m_SelfCamPanVel = vec2(0.0f, 0.0f);
+		m_SelfCamVel = vec2(0.0f, 0.0f);
 		m_SelfCamZooming = false;
 		return;
 	}
@@ -396,51 +416,61 @@ void CGameClient::UpdateSelfCam()
 	float Width, Height;
 	Graphics()->CalcScreenParams(Graphics()->ScreenAspect(), 1.0f, &Width, &Height);
 
-	// the own movement: speed in units per tick, smoothed so that bumps do not shake the view
-	const float Time = std::min(Client()->RenderFrameTime(), 0.1f);
-	const vec2 Vel = m_PredictedChar.m_Vel;
-	const float Speed = length(Vel);
-	m_SelfCamSpeed += (Speed - m_SelfCamSpeed) * (1.0f - std::exp(-Time * (Speed > m_SelfCamSpeed ? 3.0f : 1.0f)));
-	m_SelfCamLook += (Vel - m_SelfCamLook) * (1.0f - std::exp(-Time * 2.5f));
-
-	// the camera trails behind softly, teleports and respawns are followed at once
-	if(!m_SelfCamHasFollow || distance(m_SelfCamFollow, m_LocalCharacterPos) > 700.0f)
+	// the own movement, smoothed so that bumps, jumps and hook pulls do not shake the view
+	if(distance(m_SelfCamLastPos, m_LocalCharacterPos) > 600.0f)
 	{
-		m_SelfCamFollow = m_LocalCharacterPos;
-		m_SelfCamLook = vec2(0.0f, 0.0f);
-		m_SelfCamHasFollow = true;
+		// teleport or respawn
+		m_SelfCamVel = vec2(0.0f, 0.0f);
+		m_SelfCamPan = vec2(0.0f, 0.0f);
+		m_SelfCamPanVel = vec2(0.0f, 0.0f);
 	}
-	const float FollowRate = mix(40.0f, 3.0f, g_Config.m_ClSelfCamSmooth / 100.0f);
-	m_SelfCamFollow += (m_LocalCharacterPos - m_SelfCamFollow) * (1.0f - std::exp(-Time * FollowRate));
-	vec2 Own = m_SelfCamLook * (g_Config.m_ClSelfCamLook * 0.14f);
-	if(g_Config.m_ClSelfCamSmooth > 0)
-		Own += m_SelfCamFollow - m_LocalCharacterPos;
+	else
+		m_SelfCamVel += (m_PredictedChar.m_Vel - m_SelfCamVel) * (1.0f - std::exp(-Time * 4.0f));
+	m_SelfCamLastPos = m_LocalCharacterPos;
 
-	float Zoom = m_Camera.m_UserZoomTarget;
+	// slow movement and normal jumps do not move the camera at all
+	const auto Deadzone = [](float Value, float Zone) {
+		return Value > Zone ? Value - Zone : (Value < -Zone ? Value + Zone : 0.0f);
+	};
+	const float Look = g_Config.m_ClSelfCamLook * 0.36f;
+	vec2 PanTarget = vec2(Deadzone(m_SelfCamVel.x, 4.0f) * Look, Deadzone(m_SelfCamVel.y, 14.0f) * Look * 0.6f);
+
+	float Zoom = m_Camera.m_Zoom;
+	const float SmoothTime = mix(0.2f, 1.0f, g_Config.m_ClSelfCamSmooth / 100.0f);
 	if(g_Config.m_ClSelfCamZoom && m_Camera.ZoomAllowed())
 	{
+		if(!m_SelfCamZooming)
+		{
+			m_SelfCamZoomValue = m_Camera.m_Zoom;
+			m_SelfCamZoomVel = 0.0f;
+		}
 		const float Margin = 360.0f;
 		const float Needed = std::max((MaxPos.x - MinPos.x + Margin) / Width, (MaxPos.y - MinPos.y + Margin) / Height);
-		// zooms out while moving fast
-		const float Fast = std::clamp((m_SelfCamSpeed - 12.0f) / 25.0f, 0.0f, 1.0f);
+		// zooms out a bit while moving fast
+		const float Fast = std::clamp((length(m_SelfCamVel) - 6.0f) / 18.0f, 0.0f, 1.0f);
 		const float SpeedZoom = m_Camera.m_UserZoomTarget * (1.0f + g_Config.m_ClSelfCamSpeedZoom / 100.0f * Fast);
-		// steps, so the zoom does not tremble and the server is not told about every unit
-		Zoom = std::max({Zoom, std::ceil(Needed * 4.0f) / 4.0f, std::round(SpeedZoom * 10.0f) / 10.0f});
+		const float Target = std::max({m_Camera.m_UserZoomTarget, Needed, SpeedZoom});
+		m_SelfCamZoomValue = SelfCamDamp(m_SelfCamZoomValue, Target, m_SelfCamZoomVel, SmoothTime + 0.2f, Time);
 		m_SelfCamZooming = true;
-		const float Current = m_Camera.m_Zooming ? m_Camera.m_ZoomSmoothingTarget : m_Camera.m_Zoom;
-		if(absolute(Current - Zoom) > 0.01f)
-			m_Camera.SetZoom(Zoom, 600, false);
+		// set directly: restarting the zoom animation of the camera every frame would stutter
+		m_Camera.m_Zoom = m_SelfCamZoomValue;
+		m_Camera.m_Zooming = false;
+		Zoom = m_SelfCamZoomValue;
 	}
 	else
 		m_SelfCamZooming = false;
 
-	const float ViewZoom = m_Camera.m_Zoom;
+	PanTarget.x = std::clamp(PanTarget.x, -0.25f * Width * Zoom, 0.25f * Width * Zoom);
+	PanTarget.y = std::clamp(PanTarget.y, -0.22f * Height * Zoom, 0.22f * Height * Zoom);
+	m_SelfCamPan.x = SelfCamDamp(m_SelfCamPan.x, PanTarget.x, m_SelfCamPanVel.x, SmoothTime, Time);
+	m_SelfCamPan.y = SelfCamDamp(m_SelfCamPan.y, PanTarget.y, m_SelfCamPanVel.y, SmoothTime, Time);
+
 	const vec2 Group = (MinPos + MaxPos) / 2.0f - m_LocalCharacterPos;
 	m_SelfCamGroup += (Group - m_SelfCamGroup) * Blend;
 
 	// the own tee always stays on the screen
-	vec2 Offset = m_SelfCamGroup + Own;
-	Offset.x = std::clamp(Offset.x, -0.38f * Width * ViewZoom, 0.38f * Width * ViewZoom);
-	Offset.y = std::clamp(Offset.y, -0.38f * Height * ViewZoom, 0.38f * Height * ViewZoom);
+	vec2 Offset = m_SelfCamGroup + m_SelfCamPan;
+	Offset.x = std::clamp(Offset.x, -0.38f * Width * Zoom, 0.38f * Width * Zoom);
+	Offset.y = std::clamp(Offset.y, -0.38f * Height * Zoom, 0.38f * Height * Zoom);
 	m_SelfCamOffset = Offset;
 }
