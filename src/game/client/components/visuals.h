@@ -11,14 +11,14 @@
 
 #include <vector>
 
-// Cosmetic client side effects: winter hat, aura, trails, pets and more on the own tee,
+// Cosmetic client side effects: winter hat, capes, trails and more on the own tee,
 // fields of snow, petals, bubbles, fireflies and cosmic stars in the game world,
 // cosmic weapon and hook effects, kill effects, an aurora and the weapon prediction.
 class CVisuals : public CComponent
 {
 	enum
 	{
-		NUM_FLAKES = 60, // per tile of the snow field
+		NUM_FLAKES = 120, // per tile of the snow field, half of them at the normal amount
 		NUM_PETALS = 22, // per tile of the petal field
 		NUM_BUBBLES = 16, // per tile of the bubble field
 		NUM_FIREFLIES = 14, // per tile of the firefly field
@@ -216,6 +216,7 @@ class CVisuals : public CComponent
 	float m_AutoSkinTimer = 0.0f;
 	float m_CapeSway = 0.0f; // -1 to 1
 	float m_CapeLift = 0.0f;
+	float m_CapePhase = 0.0f;
 	float m_CircleAngle = 0.0f;
 
 	// state of the hat animation, all springs are integrated in small fixed steps
@@ -263,33 +264,9 @@ class CVisuals : public CComponent
 	float m_SfxSpeed = 0.0f; // px/s
 	float m_SfxPower = 0.0f;
 
-	// state of the pet that follows the own tee
-	bool m_PetInitialized = false;
-	vec2 m_PetPos = vec2(0.0f, 0.0f);
-	vec2 m_PetVel = vec2(0.0f, 0.0f);
-	float m_PetFacing = 1.0f;
-	vec2 m_PetSpeedShown = vec2(0.0f, 0.0f);
-	float m_PetFacingShown = 1.0f; // facing while rolling over
-	float m_PetRoll = 1.0f; // 0..1 progress of the roll when the owner turns around
-	float m_PetSleep = 0.0f; // 0 awake, 1 asleep
-	float m_PetWalk = 0.0f;
-	float m_PetCelebrate = 0.0f; // seconds left of the party after finishing
-	float m_PetWake = 0.0f; // stretch after waking up
-	bool m_PetSpawnBalloons = false;
-	float m_AfkTimer = 0.0f;
-	vec2 m_AfkLastPos = vec2(0.0f, 0.0f);
-	vec2 m_AfkLastLook = vec2(0.0f, 0.0f);
-	int m_AfkLastInput = 0;
-
-	struct CBalloon
-	{
-		vec2 m_Pos;
-		vec2 m_Vel;
-		float m_Life;
-		float m_Phase;
-		ColorRGBA m_Color;
-	};
-	std::vector<CBalloon> m_vBalloons;
+	int m_LastOwnId = -1;
+	void CheckOwnTee();
+	void RenderFrost();
 
 	void InitFlakes();
 	void SpawnBurst(vec2 Pos, vec2 Dir, float Spread, int Num, float MinSpeed, float MaxSpeed);
@@ -323,8 +300,7 @@ public:
 	IGraphics::CTextureHandle GlowTexture() const { return m_GlowTexture; }
 	IGraphics::CTextureHandle StarTexture() const { return m_StarTexture; }
 
-	// the winter night instead of the background of the map and the fireworks in the sky, in world coordinates
-	void RenderWinterBackground(vec2 Center, float Zoom);
+	// the fireworks in the sky, in world coordinates
 	void RenderSkySalute(vec2 Center, float Zoom);
 
 	// The next functions are only called for the own tee.

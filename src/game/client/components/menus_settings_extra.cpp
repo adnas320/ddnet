@@ -513,8 +513,7 @@ void CMenus::RenderVisualsFx(EVisualsFxCard Which, CUIRect &Column)
 		static const char *const s_apNames[2] = {"Снег осыпается следом", "Салют в небе"};
 		static const int s_aBits[2] = {3, 4};
 		static int s_aIds[2];
-		Card = BeginCard(Column, "Новогодние эффекты", 4);
-		DoToggle(Card, g_Config.m_ClVisualsWinterBg, "Зимний фон вместо неба");
+		Card = BeginCard(Column, "Новогодние эффекты", 3);
 		DoBits(Card, g_Config.m_ClFxXmas, s_apNames, s_aBits, s_aIds, 2);
 		CUIRect Row = NextRow(Card, true);
 		Ui()->DoScrollbarOption(&g_Config.m_ClFxXmasAmount, &g_Config.m_ClFxXmasAmount, &Row, "Много снега", 30, 200, &CUi::ms_LinearScrollbarScale, 0u, "%");

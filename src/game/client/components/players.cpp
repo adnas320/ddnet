@@ -565,6 +565,16 @@ void CPlayers::RenderHook(
 	Graphics()->QuadsSetRotation(0);
 	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 
+	// the pattern along your own hook
+	if(g_Config.m_ClFxHook && ClientId >= 0 && ClientId == GameClient()->m_Snap.m_LocalClientId && !GameClient()->m_Snap.m_SpecInfo.m_Active && d > 40.0f)
+	{
+		const float Time = (float)std::fmod(Client()->LocalTime(), 10000.0);
+		const CFx::SShot Settings{true, g_Config.m_ClFxHookStyle, g_Config.m_ClFxHookPower, g_Config.m_ClFxHookColorMode == 0 ? 1 : 2, g_Config.m_ClFxHookColor};
+		ColorRGBA Outer(1.0f, 1.0f, 1.0f, 1.0f), Inner = Outer;
+		CFx::ShotColors(Settings, Time, Outer, Inner);
+		GameClient()->m_Fx.DrawLaserFx(Pos - Dir * 20.0f, HookPos, Alpha, Time, Settings.m_Style, Settings.m_Power / 100.0f * 0.7f, Outer, Inner, 11);
+	}
+
 	RenderHand(&RenderInfo, Position, normalize(HookPos - Pos), -pi / 2, vec2(20, 0), Alpha);
 }
 

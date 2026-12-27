@@ -1,6 +1,7 @@
 #include "menus.h"
 #include "fx_painter.h"
 #include "fx_shapes.h"
+#include "holiday_shapes.h"
 #include "visuals.h"
 #include "winter_scene.h"
 
@@ -38,7 +39,7 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	s_Scroll.Begin(&MainView, &ScrollParams);
 
 	// разделы в рамках друг под другом, в каждом три колонки карточек; самое полезное сверху
-	constexpr int NUM_GROUPS = 5;
+	constexpr int NUM_GROUPS = 6;
 	// the height of a frame is only known after its cards, the one of the last frame is drawn
 	static float s_aGroupHeight[NUM_GROUPS] = {};
 	constexpr float GROUP_PADDING = 10.0f;
@@ -154,6 +155,19 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	DoToggle(Card, g_Config.m_ClHudFrozen, "Показывать замороженных");
 	DoToggle(Card, g_Config.m_ClHudFrozenTeam, "Только своя команда");
 	DoToggle(Card, g_Config.m_ClHudFrozenSelf, "Показывать и себя", true);
+
+	Card = BeginCard(Middle, "Последний не во фризе", 4);
+	DoToggle(Card, g_Config.m_ClHudLastAlive, "Писать сверху по центру");
+	{
+		static CLineInput s_LastInput(g_Config.m_ClHudLastAliveText, sizeof(g_Config.m_ClHudLastAliveText));
+		s_LastInput.SetEmptyText("Ваш текст");
+		CUIRect Row = NextRow(Card, false);
+		Ui()->DoEditBox(&s_LastInput, &Row, 12.0f);
+		static CButtonContainer s_LastReset;
+		DoColor(Card, s_LastReset, g_Config.m_ClHudLastAliveColor, 11337603u, "Цвет текста");
+		Row = NextRow(Card, true);
+		Ui()->DoScrollbarOption(&g_Config.m_ClHudLastAliveSize, &g_Config.m_ClHudLastAliveSize, &Row, "Размер", 50, 250, &CUi::ms_LinearScrollbarScale, 0u, "%");
+	}
 
 	Card = BeginCard(Middle, "Стрелки на напарников", 2);
 	DoToggle(Card, g_Config.m_ClHudArrows, "Показывать за краем экрана");
@@ -285,6 +299,36 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 
 	RenderVisualsFx(VISUALS_FX_HAMMER, Right);
 
+	Card = BeginCard(Right, "Эффект хука", 9);
+	DoToggle(Card, g_Config.m_ClFxHook, "Узор на вашем хуке");
+	{
+		static const char *const s_apStyles[FxShapes::NUM_LASER_STYLES] = {"Свечение", "Искры", "Спираль", "Молния", "Снег"};
+		static CButtonContainer s_StyleButton, s_ModeButton, s_ColorReset;
+		char aText[64];
+		str_format(aText, sizeof(aText), "Узор: %s", s_apStyles[std::clamp(g_Config.m_ClFxHookStyle, 0, FxShapes::NUM_LASER_STYLES - 1)]);
+		CUIRect Row = NextRow(Card, false);
+		if(DoButton_Menu(&s_StyleButton, aText, 0, &Row))
+			g_Config.m_ClFxHookStyle = (g_Config.m_ClFxHookStyle + 1) % FxShapes::NUM_LASER_STYLES;
+		Row = NextRow(Card, false);
+		if(DoButton_Menu(&s_ModeButton, g_Config.m_ClFxHookColorMode ? "Цвет: радуга" : "Цвет: свой", 0, &Row))
+			g_Config.m_ClFxHookColorMode ^= 1;
+		DoColor(Card, s_ColorReset, g_Config.m_ClFxHookColor, 9240486u, "Свой цвет");
+		Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClFxHookPower, &g_Config.m_ClFxHookPower, &Row, "Мощность узора", 30, 200, &CUi::ms_LinearScrollbarScale, 0u, "%");
+
+		CUIRect Preview;
+		Card.HSplitTop(4.0f * ROW_HEIGHT + 3.0f * ROW_SPACING, &Preview, &Card);
+		Preview.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.55f), IGraphics::CORNER_ALL, 8.0f);
+		const float Time = (float)std::fmod(Client()->LocalTime(), 10000.0);
+		const vec2 From(Preview.x + 18.0f, Preview.y + Preview.h * 0.7f), To(Preview.x + Preview.w - 18.0f, Preview.y + Preview.h * 0.3f);
+		Ui()->ClipEnable(&Preview);
+		const CFx::SShot Settings{true, g_Config.m_ClFxHookStyle, g_Config.m_ClFxHookPower, g_Config.m_ClFxHookColorMode == 0 ? 1 : 2, g_Config.m_ClFxHookColor};
+		ColorRGBA Outer(1.0f, 1.0f, 1.0f, 1.0f), Inner = Outer;
+		CFx::ShotColors(Settings, Time, Outer, Inner);
+		GameClient()->m_Fx.DrawLaserFx(From, To, 1.0f, Time, Settings.m_Style, Settings.m_Power / 100.0f * 0.7f, Outer, Inner, 11);
+		Ui()->ClipDisable();
+	}
+
 	Card = BeginCard(Right, "Эффект убийства", 2);
 	{
 		static CButtonContainer s_KillButton;
@@ -303,8 +347,6 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	BeginGroup(2, "Ваш тии");
 	RenderVisualsFx(VISUALS_FX_BACK, Left);
 
-	RenderVisualsFx(VISUALS_FX_XMAS, Middle);
-
 	Card = BeginCard(Right, "Эффекты тишки", 4);
 	DoToggle(Card, g_Config.m_ClVisualsTrail, "Радужный след");
 	DoToggle(Card, g_Config.m_ClVisualsJumpRings, "Кольца при прыжке");
@@ -322,7 +364,7 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	}
 
 	{
-		static const char *const s_apCapes[FxShapes::NUM_CAPES] = {"Без плаща", "Королевский", "RGB", "Тёмный", "Ночь", "Комета", "Неон", "Пламя", "Ледяной", "Новогодний", "Пицца", "404", "Бумага"};
+		static const char *const s_apCapes[FxShapes::NUM_CAPES] = {"Без плаща", "Королевский", "RGB", "Тёмный", "Ночь", "Комета", "Неон", "Пламя", "Ледяной", "Новогодний", "Пицца", "404", "Бумага", "Паутина", "Силач"};
 		static bool s_CapeOpen = false;
 		static CButtonContainer s_CapeButton;
 		static CButtonContainer s_aCapeTiles[FxShapes::NUM_CAPES];
@@ -331,14 +373,14 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		constexpr float TILE_HEIGHT = 62.0f;
 		// the grid takes as much height as this many rows of the card
 		const int GridRows = (int)std::ceil((TILE_ROWS * TILE_HEIGHT + ROW_SPACING) / (ROW_HEIGHT + ROW_SPACING));
-		Card = BeginCard(Right, "Плащ", s_CapeOpen ? 1 + GridRows : 6);
+		Card = BeginCard(Right, "Плащ", s_CapeOpen ? 2 + GridRows : 7);
 		const float Time = (float)std::fmod(Client()->LocalTime(), 10000.0);
 		// the cape of a tee which runs to the right, the tee is only a black circle
 		const auto DrawCape = [&](const CUIRect &Area, int Type, float TeeSize) {
 			const vec2 Body(Area.x + Area.w * 0.68f, Area.y + Area.h * 0.45f);
 			Ui()->ClipEnable(&Area);
 			CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
-			FxShapes::Cape(Painter, FxShapes::SCape{Type, Body, Body.y + TeeSize * 0.34f, TeeSize, 1.0f, -0.85f, 0.0f, Time, 1.0f});
+			FxShapes::Cape(Painter, FxShapes::SCape{Type, Body, Body.y + TeeSize * 0.34f, TeeSize, 1.0f, -0.85f, 0.0f, Time, 1.0f, Time * 4.0f});
 			Painter.Disc(Body, TeeSize * 0.4f, ColorRGBA(0.02f, 0.02f, 0.02f, 1.0f));
 			Painter.Finish();
 			Ui()->ClipDisable();
@@ -350,6 +392,7 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		CUIRect Button = NextRow(Card, false);
 		if(DoButton_Menu(&s_CapeButton, aText, s_CapeOpen, &Button))
 			s_CapeOpen = !s_CapeOpen;
+		DoToggle(Card, g_Config.m_ClVisualsMask, "Маска с ушами (и без плаща)");
 
 		if(s_CapeOpen)
 		{
@@ -378,6 +421,17 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 			Preview.Draw(ColorRGBA(0.5f, 0.65f, 0.85f, 0.55f), IGraphics::CORNER_ALL, 8.0f);
 			if(Current != FxShapes::CAPE_OFF)
 				DrawCape(Preview, Current, 64.0f);
+			if(g_Config.m_ClVisualsMask)
+			{
+				Ui()->ClipEnable(&Preview);
+				CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
+				const vec2 Body(Preview.x + Preview.w * 0.68f, Preview.y + Preview.h * 0.45f);
+				if(Current == FxShapes::CAPE_OFF)
+					Painter.Disc(Body, 64.0f * 0.4f, ColorRGBA(0.02f, 0.02f, 0.02f, 1.0f));
+				FxShapes::Mask(Painter, Body, 64.0f, vec2(1.0f, 0.0f), 1.0f);
+				Painter.Finish();
+				Ui()->ClipDisable();
+			}
 		}
 	}
 
@@ -386,7 +440,7 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	EndGroup(2);
 
 	// ---- Ник, скин и наряд
-	BeginGroup(3, "Ник, скин и наряд");
+	BeginGroup(3, "Ник и скин");
 	Card = BeginCard(Left, "Переливающийся ник (везде)", 7);
 	DoToggle(Card, g_Config.m_ClVisualsNameShimmer, "Переливающийся ник");
 	{
@@ -474,7 +528,11 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		Ui()->DoLabel(&Row, "Сервер принимает смену не чаще раза в 5 сек", 10.0f, TEXTALIGN_ML);
 	}
 
-	Card = BeginCard(Right, "Новогодний наряд", 10);
+	EndGroup(3);
+
+	// ---- Новый год
+	BeginGroup(4, "Новый год");
+	Card = BeginCard(Left, "Новогодний наряд", 10);
 	DoToggle(Card, g_Config.m_ClVisualsWinterHat, "Шапка на вашей тишке");
 	{
 		static const char *const s_apHats[WinterScene::NUM_HATS] = {"Санта", "Колпак эльфа", "Оленьи рога", "Шапка с помпоном", "Наушники"};
@@ -510,16 +568,84 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		Ui()->ClipDisable();
 	}
 
-	EndGroup(3);
+	RenderVisualsFx(VISUALS_FX_XMAS, Left);
+
+	Card = BeginCard(Middle, "Снег", 7);
+	DoToggle(Card, g_Config.m_ClVisualsSnow, "Падающий снег");
+	DoToggle(Card, g_Config.m_ClVisualsSnowLanding, "Снег при приземлении");
+	{
+		const auto DoSlider = [&](int &Value, const char *pText, int Min, int Max, bool Last = false) {
+			CUIRect Row = NextRow(Card, Last);
+			Ui()->DoScrollbarOption(&Value, &Value, &Row, pText, Min, Max, &CUi::ms_LinearScrollbarScale, 0u, "%");
+		};
+		DoSlider(g_Config.m_ClSnowAmount, "Количество", 30, 200);
+		DoSlider(g_Config.m_ClSnowSize, "Размер", 50, 200);
+		DoSlider(g_Config.m_ClSnowSpeed, "Скорость", 30, 250);
+		DoSlider(g_Config.m_ClSnowWind, "Ветер", -300, 300);
+		DoSlider(g_Config.m_ClSnowFrost, "Иней по краям", 0, 100, true);
+	}
+
+	Card = BeginCard(Middle, "Ёлки и декор на карте", 10);
+	DoToggle(Card, g_Config.m_ClDecor, "Расставлять на полу карты");
+	{
+		static const char *const s_apNames[HolidayShapes::NUM_DECOR] = {"Ёлки", "Снеговики", "Подарки", "Колобок", "Хук", "Котики", "Собачки", "Какашки", "Туалеты", "Грибы"};
+		static int s_aIds[HolidayShapes::NUM_DECOR];
+		for(int Line = 0; Line < HolidayShapes::NUM_DECOR / 2; Line++)
+		{
+			CUIRect Row = NextRow(Card, false), A, B;
+			Row.VSplitMid(&A, &B, 4.0f);
+			for(int k = 0; k < 2; k++)
+			{
+				const int i = Line * 2 + k;
+				const bool On = (g_Config.m_ClDecorMask >> i) & 1;
+				if(DoButton_CheckBox(&s_aIds[i], s_apNames[i], On, k == 0 ? &A : &B))
+					g_Config.m_ClDecorMask ^= 1 << i;
+			}
+		}
+	}
+	DoToggle(Card, g_Config.m_ClDecorGifts, "Подарки под ёлкой");
+	DoToggle(Card, g_Config.m_ClDecorSnow, "Сугроб под предметом");
+	{
+		CUIRect Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClDecorGap, &g_Config.m_ClDecorGap, &Row, "Расстояние", 8, 60, &CUi::ms_LinearScrollbarScale, 0u, " тайлов");
+		Row = NextRow(Card, true);
+		Ui()->DoLabel(&Row, "Только на ровном полу 3 тайла без помех", 11.0f, TEXTALIGN_ML);
+	}
+
+	Card = BeginCard(Right, "Питомец", 8);
+	{
+		static const char *const s_apPets[HolidayShapes::NUM_PETS] = {"Нет", "Олень", "Дед Мороз", "Кошка", "Собачка", "Пингвин"};
+		static CButtonContainer s_PetButton;
+		const int Pet = std::clamp(g_Config.m_ClPet, 0, (int)HolidayShapes::NUM_PETS - 1);
+		char aText[64];
+		str_format(aText, sizeof(aText), "Питомец: %s", s_apPets[Pet]);
+		CUIRect Row = NextRow(Card, false);
+		if(DoButton_Menu(&s_PetButton, aText, 0, &Row))
+			g_Config.m_ClPet = (Pet + 1) % HolidayShapes::NUM_PETS;
+		Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClPetSize, &g_Config.m_ClPetSize, &Row, "Размер", 60, 160, &CUi::ms_LinearScrollbarScale, 0u, "%");
+		CUIRect Preview;
+		Card.HSplitTop(6.0f * ROW_HEIGHT + 5.0f * ROW_SPACING, &Preview, &Card);
+		Preview.Draw(ColorRGBA(0.5f, 0.65f, 0.85f, 0.55f), IGraphics::CORNER_ALL, 8.0f);
+		if(Pet != HolidayShapes::PET_OFF)
+		{
+			const float Time = (float)std::fmod(Client()->LocalTime(), 10000.0);
+			Ui()->ClipEnable(&Preview);
+			CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
+			HolidayShapes::Pet(Painter, Pet, vec2(Preview.x + Preview.w / 2.0f, Preview.y + Preview.h - 14.0f), 1.5f * g_Config.m_ClPetSize / 100.0f, 1.0f, Time, Time * 6.0f);
+			Painter.Finish();
+			Ui()->ClipDisable();
+		}
+	}
+
+	EndGroup(4);
 
 	// ---- Мир и экран
-	BeginGroup(4, "Мир и экран");
-	Card = BeginCard(Left, "Мир", 5);
+	BeginGroup(5, "Мир и экран");
+	Card = BeginCard(Left, "Мир", 3);
 	DoToggle(Card, g_Config.m_ClVisualsFireflies, "Светлячки");
 	DoToggle(Card, g_Config.m_ClVisualsPetals, "Лепестки сакуры");
-	DoToggle(Card, g_Config.m_ClVisualsBubbles, "Мыльные пузыри");
-	DoToggle(Card, g_Config.m_ClVisualsSnow, "Падающий снег");
-	DoToggle(Card, g_Config.m_ClVisualsSnowLanding, "Снег при приземлении", true);
+	DoToggle(Card, g_Config.m_ClVisualsBubbles, "Мыльные пузыри", true);
 
 	Card = BeginCard(Left, "Атмосфера", 3);
 	DoToggle(Card, g_Config.m_ClFxEmbers, "Угольки снизу");
@@ -554,7 +680,7 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		Ui()->DoLabel(&Row, "Своя клавиша: bind <клавиша> ruler", 11.0f, TEXTALIGN_ML);
 	}
 
-	EndGroup(4);
+	EndGroup(5);
 
 	s_Scroll.AddRect(CUIRect{MainView.x, MainView.y, MainView.w, Page.y - MainView.y});
 	s_Scroll.End();

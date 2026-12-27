@@ -24,6 +24,8 @@ class CTranslator : public CComponent
 		std::string m_Name; // empty: no name prefix
 		std::string m_Result; // empty when ready: translation failed
 		std::string m_Target;
+		std::string m_Query; // what the services get: the text with slang written out
+		std::string m_Source = "auto";
 		int m_Team = 0;
 		bool m_Say = false; // send the translation to the chat instead of showing it
 		bool m_Ready = false; // m_Result is final, no requests needed

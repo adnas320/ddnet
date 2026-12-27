@@ -190,6 +190,12 @@ enum
 
 void CFx::AddHistory(vec2 Pos, float Now)
 {
+	// after a swap with the dummy the tail does not stretch from one tee to the other
+	if(m_HistoryOwner != GameClient()->m_Snap.m_LocalClientId)
+	{
+		m_HistoryOwner = GameClient()->m_Snap.m_LocalClientId;
+		m_HistorySize = 0;
+	}
 	if(m_HistorySize > 0)
 	{
 		const float Since = Now - m_aHistoryTime[m_HistoryHead];
@@ -246,6 +252,12 @@ void CFx::RenderBack(vec2 P, float Now)
 		aIds[i] = m_aHistoryId[Index];
 	}
 
+	// the wings beat slowly while standing and faster while falling, the speed is smoothed
+	const float DeltaTime = std::min(Client()->RenderFrameTime(), 0.05f);
+	const float Falling = std::clamp(Vel.y / 14.0f, 0.0f, 1.0f);
+	m_WingFall += (Falling - m_WingFall) * std::min(1.0f, DeltaTime * 4.0f);
+	m_WingPhase = std::fmod(m_WingPhase + DeltaTime * (2.2f + 9.0f * m_WingFall), 2.0f * pi);
+
 	ColorRGBA Color, Color2;
 	BackColors(Now, Color, Color2);
 	CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
@@ -260,7 +272,7 @@ void CFx::RenderBack(vec2 P, float Now)
 		FxShapes::Comet(Painter, aPoints, Num, Now, Color, Color2, Size);
 	}
 	if(Back & (1 << BACK_WINGS))
-		FxShapes::Wings(Painter, P, Now, Color, Size, Vel);
+		FxShapes::Wings(Painter, P, Now, m_WingPhase, Color, Size);
 	if(Back & (1 << BACK_RIBBONS))
 		FxShapes::Ribbons(Painter, P, Now, Color, Color2, Size, false);
 	if(Xmas & (1 << XMAS_TRAIL))

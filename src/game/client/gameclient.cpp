@@ -139,6 +139,7 @@ void CGameClient::OnConsoleInit()
 					      &m_MapLayersBackground, // first to render
 					      &m_Particles.m_RenderTrail,
 					      &m_Particles.m_RenderTrailExtra,
+					      &m_Holiday, // decorations and the pet, behind the items and the tees
 					      &m_Items,
 					      &m_Fx, // effects are drawn behind the tees
 					      &m_Ghost,

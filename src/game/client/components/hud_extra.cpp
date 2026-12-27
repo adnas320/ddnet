@@ -48,10 +48,11 @@ int CHud::ViewedClientId() const
 	return SpectatorId >= 0 && SpectatorId < MAX_CLIENTS ? SpectatorId : GameClient()->m_Snap.m_LocalClientId;
 }
 
-void CHud::RenderSmallTee(int ClientId, vec2 Pos, float Size, float Alpha)
+void CHud::RenderSmallTee(int ClientId, vec2 Pos, float Size, float Alpha, bool OwnSkin)
 {
 	const CGameClient::CClientData &Data = GameClient()->m_aClients[ClientId];
-	const bool Frozen = IsFrozen(Data);
+	// a frozen tee looks like in the game: a ninja which has its eyes closed
+	const bool Frozen = !OwnSkin && IsFrozen(Data);
 	CTeeRenderInfo Info = Data.m_RenderInfo;
 	// like in the game a frozen tee becomes a ninja, unless that is switched off
 	const auto &pNinja = GameClient()->m_Players.NinjaTeeRenderInfo();
@@ -69,27 +70,6 @@ void CHud::RenderSmallTee(int ClientId, vec2 Pos, float Size, float Alpha)
 	}
 	Info.m_Size = Size;
 	RenderTools()->RenderTee(CAnimState::GetIdle(), &Info, Frozen ? EMOTE_BLINK : EMOTE_NORMAL, vec2(1.0f, 0.0f), Pos, Alpha);
-	if(!Frozen)
-		return;
-
-	// a block of ice around it
-	const float Half = Size * 0.47f;
-	const CUIRect Ice{Pos.x - Half, Pos.y - Half, Half * 2.0f, Half * 2.0f};
-	Ice.Draw(ColorRGBA(0.55f, 0.8f, 1.0f, 0.3f * Alpha), IGraphics::CORNER_ALL, Size * 0.18f);
-	const CUIRect Shine{Ice.x + Size * 0.12f, Ice.y + Size * 0.1f, Size * 0.3f, Size * 0.09f};
-	Shine.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.75f * Alpha), IGraphics::CORNER_ALL, Size * 0.045f);
-	Graphics()->TextureClear();
-	Graphics()->QuadsBegin();
-	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 0.9f * Alpha);
-	// three icicles below
-	for(int i = -1; i <= 1; i++)
-	{
-		const float X = Pos.x + i * Size * 0.25f, Long = Size * (i == 0 ? 0.24f : 0.15f);
-		const IGraphics::CFreeformItem Icicle(X - Size * 0.07f, Pos.y + Half - 0.5f, X + Size * 0.07f, Pos.y + Half - 0.5f, X, Pos.y + Half + Long, X, Pos.y + Half + Long);
-		Graphics()->QuadsDrawFreeform(&Icicle, 1);
-	}
-	Graphics()->QuadsEnd();
-	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 void CHud::RenderKeysOverlay()
@@ -492,7 +472,7 @@ void CHud::RenderFrozenTees()
 		Back.Draw(FRAME_COLOR, IGraphics::CORNER_ALL, 4.0f);
 		Back.Margin(1.0f, &Inner);
 		Inner.Draw(PANEL_COLOR.WithAlpha(0.85f), IGraphics::CORNER_ALL, 3.0f);
-		RenderSmallTee(ClientId, vec2(Back.x + Back.w / 2.0f, Back.y + 9.0f), std::min(16.0f, Slot - 4.0f), 1.0f);
+		RenderSmallTee(ClientId, vec2(Back.x + Back.w / 2.0f, Back.y + 9.0f), std::min(16.0f, Slot - 4.0f), 1.0f, true);
 
 		// the name is cut to the width of its box
 		const float FontSize = 4.0f;
@@ -567,4 +547,33 @@ void CHud::RenderTeamArrows()
 		str_format(aDistance, sizeof(aDistance), "%d", round_to_int(distance(Pos, ViewedPos) / 32.0f));
 		TextRender()->Text(Border.x - TextRender()->TextWidth(4.5f, aDistance) / 2.0f, Border.y + 10.0f, 4.5f, aDistance);
 	}
+}
+
+// the own text in the middle of the screen when everyone else of your team is frozen
+void CHud::RenderLastAlive()
+{
+	const int ViewedId = ViewedClientId();
+	if(ViewedId < 0 || g_Config.m_ClHudLastAliveText[0] == '\0' || !GameClient()->m_Snap.m_aCharacters[ViewedId].m_Active || IsFrozen(GameClient()->m_aClients[ViewedId]))
+		return;
+	const bool TeamPlay = GameClient()->IsTeamPlay();
+	const auto TeamOf = [&](int ClientId) { return TeamPlay ? GameClient()->m_aClients[ClientId].m_Team : GameClient()->m_Teams.Team(ClientId); };
+	const int Team = TeamOf(ViewedId);
+	int Mates = 0;
+	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+	{
+		if(ClientId == ViewedId || !GameClient()->m_Snap.m_apPlayerInfos[ClientId] || GameClient()->m_aClients[ClientId].m_Team == TEAM_SPECTATORS || TeamOf(ClientId) != Team)
+			continue;
+		// someone who is not seen is not known to be frozen
+		if(!GameClient()->m_Snap.m_aCharacters[ClientId].m_Active || !IsFrozen(GameClient()->m_aClients[ClientId]))
+			return;
+		Mates++;
+	}
+	if(Mates == 0)
+		return;
+	const float FontSize = 10.0f * g_Config.m_ClHudLastAliveSize / 100.0f;
+	const float Pulse = 0.85f + 0.15f * std::sin((float)std::fmod(Client()->LocalTime(), 1000.0f) * 5.0f);
+	const float Width = TextRender()->TextWidth(FontSize, g_Config.m_ClHudLastAliveText);
+	TextRender()->TextColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClHudLastAliveColor)).WithAlpha(Pulse));
+	TextRender()->Text((m_Width - Width) / 2.0f, 34.0f, FontSize, g_Config.m_ClHudLastAliveText);
+	TextRender()->TextColor(TextRender()->DefaultTextColor());
 }

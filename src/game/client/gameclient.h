@@ -74,6 +74,7 @@
 #include "components/ddstats_panel.h"
 #include "components/paint.h"
 #include "components/fx.h"
+#include "components/holiday.h"
 #include "components/visuals.h"
 #include "components/voting.h"
 
@@ -185,6 +186,7 @@ public:
 	CDamageInd m_DamageInd;
 	CVisuals m_Visuals;
 	CFx m_Fx;
+	CHoliday m_Holiday;
 	CBindWheel m_BindWheel;
 	CTranslator m_Translator;
 	CDdStats m_DdStats;

@@ -1476,7 +1476,7 @@ bool CRenderLayerQuads::DoRender(const CRenderLayerParams &Params)
 	// this option only deactivates quads in the background
 	if(Params.m_RenderType == ERenderType::RENDERTYPE_BACKGROUND || Params.m_RenderType == ERenderType::RENDERTYPE_BACKGROUND_FORCE)
 	{
-		if(!g_Config.m_ClShowQuads || Params.m_SkipQuads)
+		if(!g_Config.m_ClShowQuads)
 			return false;
 	}
 

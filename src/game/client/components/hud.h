@@ -130,7 +130,8 @@ private:
 	void RenderDDRaceEffects();
 	// hud_extra.cpp
 	int ViewedClientId() const;
-	void RenderSmallTee(int ClientId, vec2 Pos, float Size, float Alpha);
+	void RenderSmallTee(int ClientId, vec2 Pos, float Size, float Alpha, bool OwnSkin = false);
+	void RenderLastAlive();
 	void RenderKeysOverlay();
 	void RenderRadar();
 	void RenderRadarItems(const CUIRect &Area, vec2 CenterTile, int Range);

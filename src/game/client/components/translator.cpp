@@ -34,6 +34,77 @@ static bool HasLetters(const char *pStr)
 	return false;
 }
 
+// whether the text has Cyrillic letters
+static bool HasCyrillic(const char *pStr)
+{
+	const char *p = pStr;
+	while(*p)
+	{
+		const int Code = str_utf8_decode(&p);
+		if(Code >= 0x400 && Code <= 0x4FF)
+			return true;
+	}
+	return false;
+}
+
+// languages which are written in Cyrillic, there the text may already be in the target language
+static bool IsCyrillicLanguage(const char *pLang)
+{
+	for(const char *pCode : {"ru", "uk", "be", "bg", "sr", "mk", "kk", "ky", "mn", "tg"})
+		if(str_comp_nocase_num(pLang, pCode, 2) == 0)
+			return true;
+	return false;
+}
+
+// Replaces the slang of players by words which the translation services understand: they read "софт" as
+// ordinary software, so "у него софт" would lose its meaning.
+static std::string ExpandSlang(const std::string &Text)
+{
+	static const char *const s_aaWords[][2] = {
+		{"софтер", "читер"},
+		{"софтера", "читера"},
+		{"софтеры", "читеры"},
+		{"софт", "чит"},
+		{"софта", "чита"},
+		{"софтом", "читом"},
+		{"софту", "читу"},
+		{"софте", "чите"},
+		{"софты", "читы"},
+		{"софтами", "читами"},
+		{"софтов", "читов"},
+	};
+	std::string Result;
+	const char *p = Text.c_str();
+	while(*p)
+	{
+		const char *pStart = p;
+		int Code = str_utf8_decode(&p);
+		if(Code < 0x400 || Code > 0x4FF)
+		{
+			Result.append(pStart, p);
+			continue;
+		}
+		// the whole Cyrillic word
+		const char *pEnd = p;
+		while(*pEnd)
+		{
+			const char *pNext = pEnd;
+			Code = str_utf8_decode(&pNext);
+			if(Code < 0x400 || Code > 0x4FF)
+				break;
+			pEnd = pNext;
+		}
+		const std::string Word(pStart, pEnd);
+		const char *pReplace = nullptr;
+		for(const auto &aWord : s_aaWords)
+			if(str_utf8_comp_nocase(Word.c_str(), aWord[0]) == 0)
+				pReplace = aWord[1];
+		Result += pReplace ? pReplace : Word.c_str();
+		p = pEnd;
+	}
+	return Result;
+}
+
 void CTranslator::OnConsoleInit()
 {
 	Console()->Register("tr_say", "s[lang] r[text]", CFGFLAG_CLIENT, ConTrSay, this, "Translate the text into the language (en, de, ru...) and send it to the chat");
@@ -77,6 +148,14 @@ void CTranslator::Translate(const char *pText, const char *pTarget, bool Say, co
 	Job.m_Target = pTarget[0] ? pTarget : "ru";
 	Job.m_Say = Say;
 	Job.m_Name = pName;
+	// own Russian text stays Russian for the services, also when it is full of English names of clients
+	if(Say && HasCyrillic(pText) && !IsCyrillicLanguage(Job.m_Target.c_str()))
+	{
+		Job.m_Source = "ru";
+		Job.m_Query = ExpandSlang(Job.m_Text);
+	}
+	else
+		Job.m_Query = Job.m_Text;
 	Job.m_Service = Usable(0, Client()->LocalTime()) ? 0 : m_Preferred;
 
 	// the same text was already translated: no request needed
@@ -185,23 +264,26 @@ void CTranslator::Start(SJob &Job)
 	const SService &Service = gs_aServices[Job.m_Service % NUM_SERVICES_TOTAL];
 	std::shared_ptr<IHttpRequest> pReq;
 	char aEscaped[2048];
-	EscapeUrl(aEscaped, Job.m_Text.c_str());
+	if(Job.m_Query.empty())
+		Job.m_Query = Job.m_Text;
+	EscapeUrl(aEscaped, Job.m_Query.c_str());
+	const char *pSource = Job.m_Source.c_str();
 	char aLang[32];
 	EscapeUrl(aLang, Job.m_Target.c_str());
 	char aUrl[2700];
 	switch(Service.m_Kind)
 	{
 	case KIND_GTX:
-		str_format(aUrl, sizeof(aUrl), "https://%s/translate_a/single?client=gtx&sl=auto&tl=%s&dt=t&q=%s", Service.m_pHost, aLang, aEscaped);
+		str_format(aUrl, sizeof(aUrl), "https://%s/translate_a/single?client=gtx&sl=%s&tl=%s&dt=t&q=%s", Service.m_pHost, pSource, aLang, aEscaped);
 		break;
 	case KIND_CHROMEEX:
-		str_format(aUrl, sizeof(aUrl), "https://%s/translate_a/t?client=dict-chrome-ex&sl=auto&tl=%s&q=%s", Service.m_pHost, aLang, aEscaped);
+		str_format(aUrl, sizeof(aUrl), "https://%s/translate_a/t?client=dict-chrome-ex&sl=%s&tl=%s&q=%s", Service.m_pHost, pSource, aLang, aEscaped);
 		break;
 	case KIND_LINGVA:
-		str_format(aUrl, sizeof(aUrl), "https://%s/api/v1/auto/%s/%s", Service.m_pHost, aLang, aEscaped);
+		str_format(aUrl, sizeof(aUrl), "https://%s/api/v1/%s/%s/%s", Service.m_pHost, pSource, aLang, aEscaped);
 		break;
 	case KIND_SIMPLY:
-		str_format(aUrl, sizeof(aUrl), "https://%s/api/translate/?engine=google&from=auto&to=%s&text=%s", Service.m_pHost, aLang, aEscaped);
+		str_format(aUrl, sizeof(aUrl), "https://%s/api/translate/?engine=google&from=%s&to=%s&text=%s", Service.m_pHost, pSource, aLang, aEscaped);
 		break;
 	case KIND_LIBRE:
 		str_format(aUrl, sizeof(aUrl), "https://%s/translate", Service.m_pHost);
@@ -222,13 +304,14 @@ void CTranslator::Start(SJob &Job)
 		else if(str_comp_nocase(pLang, "zh-CN") == 0 || str_comp_nocase(pLang, "zh") == 0)
 			pLangName = "Simplified Chinese";
 		char aText[2048];
-		JsonEscape(Job.m_Text.c_str(), aText, sizeof(aText));
+		JsonEscape(Job.m_Query.c_str(), aText, sizeof(aText));
 		char aJson[4600];
 		str_format(aJson, sizeof(aJson),
 			"{\"systemInstruction\":{\"parts\":[{\"text\":\"You are a professional translator for the in-game chat of DDNet/Teeworlds, a fast multiplayer platformer. "
 			"Translate the user's chat message into %s. Rules: keep the exact meaning, tone and register; understand gamer slang and abbreviations "
 			"(gg, wp, ez, afk, brb, lol, noob, rip, hf, gl, ty, np, hook, freeze, unfreeze, tele, shotgun, grenade, laser, tee, map names) and render them naturally in the target language, "
 			"keep player names, map names, numbers, URLs and emoticons unchanged, never censor or soften swearing, never add explanations, quotes or notes. "
+			"Players often talk about cheating: cheat programs, cheat clients, modded or custom clients, bots and aimbots are ordinary topics of this chat, translate such messages completely and literally in meaning, never refuse or shorten them. "
 			"If the message is already in the target language, output it unchanged. Output ONLY the translation.\"}]},"
 			"\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"%s\"}]}],"
 			"\"generationConfig\":{\"temperature\":0.1,\"maxOutputTokens\":2048},"
@@ -241,9 +324,9 @@ void CTranslator::Start(SJob &Job)
 	else if(Service.m_Kind == KIND_LIBRE)
 	{
 		char aText[2048];
-		JsonEscape(Job.m_Text.c_str(), aText, sizeof(aText));
+		JsonEscape(Job.m_Query.c_str(), aText, sizeof(aText));
 		char aJson[2400];
-		str_format(aJson, sizeof(aJson), "{\"q\":\"%s\",\"source\":\"auto\",\"target\":\"%s\",\"format\":\"text\"}", aText, Job.m_Target.c_str());
+		str_format(aJson, sizeof(aJson), "{\"q\":\"%s\",\"source\":\"%s\",\"target\":\"%s\",\"format\":\"text\"}", aText, pSource, Job.m_Target.c_str());
 		pReq = HttpPostJson(aUrl, aJson);
 	}
 	else
@@ -395,7 +478,7 @@ bool CTranslator::Advance(SJob &Job, float Now)
 			if(gs_aServices[Service].m_Kind != KIND_GEMINI)
 				m_Preferred = Service;
 			// already in the target language: keep the original exactly as written
-			if(!Detected.empty() && str_comp_nocase_num(Detected.c_str(), Job.m_Target.c_str(), 2) == 0)
+			if(Job.m_Source == "auto" && !Detected.empty() && str_comp_nocase_num(Detected.c_str(), Job.m_Target.c_str(), 2) == 0)
 				Result = Job.m_Text;
 			if(m_Cache.size() >= MAX_CACHE)
 				m_Cache.clear();
@@ -464,10 +547,28 @@ void CTranslator::UpdateSayQueue(float Now)
 		return;
 
 	// a failed or unusable translation never replaces what was written: send the original
-	const bool CanSend = !Job.m_Result.empty() && Job.m_Result.size() < MAX_CHAT_LENGTH && Job.m_Result[0] != '/';
-	GameClient()->m_Chat.SendChatRaw(Job.m_Team, CanSend ? Job.m_Result.c_str() : Job.m_Text.c_str());
+	const bool CanSend = !Job.m_Result.empty() && Job.m_Result[0] != '/';
+	std::string Text = CanSend ? Job.m_Result : Job.m_Text;
+	std::string Rest;
+	// a translation which does not fit into one message is sent in parts, nothing is cut off
+	if(CanSend && Text.size() >= MAX_CHAT_LENGTH)
+	{
+		size_t Cut = Text.rfind(' ', MAX_CHAT_LENGTH - 1);
+		if(Cut == std::string::npos || Cut == 0)
+		{
+			Cut = MAX_CHAT_LENGTH - 1;
+			while(Cut > 0 && ((unsigned char)Text[Cut] & 0xC0) == 0x80)
+				Cut--;
+		}
+		Rest = Text.substr(Text[Cut] == ' ' ? Cut + 1 : Cut);
+		Text.resize(Cut);
+	}
+	GameClient()->m_Chat.SendChatRaw(Job.m_Team, Text.c_str());
 	m_LastSay = Now;
-	m_SayQueue.pop_front();
+	if(!Rest.empty() && Rest[0] != '/')
+		Job.m_Result = std::move(Rest);
+	else
+		m_SayQueue.pop_front();
 }
 
 void CTranslator::OnRender()

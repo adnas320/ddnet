@@ -59,6 +59,7 @@ namespace
 		char m_aStatus[IO_MAX_PATH_LENGTH + 64] = "";
 		CLineInputBuffered<32> m_Name;
 		bool m_Init = false;
+		int m_Stretch = 0;
 	};
 
 } // namespace
@@ -185,8 +186,8 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 		if(SrcW <= 0 || SrcH <= 0 || DstW <= 0 || DstH <= 0)
 			return;
 		const float Scale = std::min((float)DstW / SrcW, (float)DstH / SrcH);
-		const int W = std::clamp((int)(SrcW * Scale + 0.5f), 1, DstW);
-		const int H = std::clamp((int)(SrcH * Scale + 0.5f), 1, DstH);
+		const int W = S.m_Stretch ? DstW : std::clamp((int)(SrcW * Scale + 0.5f), 1, DstW);
+		const int H = S.m_Stretch ? DstH : std::clamp((int)(SrcH * Scale + 0.5f), 1, DstH);
 
 		std::vector<uint8_t> vSource((size_t)SrcW * SrcH * 4);
 		for(int y = 0; y < SrcH; y++)
@@ -256,7 +257,14 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 		Storage()->GetCompletePath(IStorage::TYPE_SAVE, "assets/game", aFull, sizeof(aFull));
 		Client()->ViewFile(aFull);
 	}
-	MainView.HSplitTop(8.0f, nullptr, &MainView);
+	MainView.HSplitTop(4.0f, nullptr, &MainView);
+	{
+		CUIRect Row;
+		MainView.HSplitTop(20.0f, &Row, &MainView);
+		if(DoButton_CheckBox(&S.m_Stretch, "Растягивать часть на всё место, когда переносишь в другой слот", S.m_Stretch, &Row))
+			S.m_Stretch ^= 1;
+	}
+	MainView.HSplitTop(4.0f, nullptr, &MainView);
 
 	// ---- two panels ----
 	CUIRect Bottom;

@@ -51,7 +51,10 @@ class CFx : public CComponent
 	int m_HistoryHead = 0;
 	int m_HistorySize = 0;
 	int m_HistoryNextId = 0;
+	int m_HistoryOwner = -1;
 
+	float m_WingPhase = 0.0f;
+	float m_WingFall = 0.0f;
 	void AddHistory(vec2 Pos, float Now);
 	// the colors of the effects behind the tee
 	void BackColors(float Now, ColorRGBA &Color, ColorRGBA &Color2) const;

@@ -125,6 +125,7 @@ void CItems::RenderProjectile(const CProjectileData *pCurrent, int ItemId, const
 				aTail[NumTail++] = CalcPos(pCurrent->m_StartPos, pCurrent->m_StartVel, Curvature, Speed, TailTime);
 			}
 			GameClient()->m_Visuals.RenderGrenadeGlow(Pos, aTail, NumTail, Alpha, ItemId);
+			RememberGlow(ItemId, Pos, aTail, NumTail, Alpha);
 		}
 	}
 	else
@@ -694,6 +695,7 @@ void CItems::OnRender()
 	}
 
 	RenderFlags();
+	RenderGoneGlows();
 
 	Graphics()->QuadsSetRotation(0);
 	Graphics()->SetColor(1.f, 1.f, 1.f, 1.f);
@@ -763,6 +765,59 @@ void CItems::OnInit()
 	m_DoorHeadOffset = Graphics()->QuadContainerAddQuads(m_ItemsQuadContainerIndex, &Brick, 1);
 
 	Graphics()->QuadContainerUpload(m_ItemsQuadContainerIndex);
+}
+
+// the light of a grenade is kept, so it can fade away instead of vanishing when the grenade explodes
+void CItems::RememberGlow(int ItemId, vec2 Pos, const vec2 *pTail, int NumTail, float Alpha)
+{
+	CGlowMemory *pSlot = nullptr;
+	for(CGlowMemory &Glow : m_aGlowMemory)
+	{
+		if(Glow.m_Used && Glow.m_Id == ItemId && distance(Glow.m_Pos, Pos) < 200.0f)
+		{
+			pSlot = &Glow;
+			break;
+		}
+		if(!Glow.m_Used && !pSlot)
+			pSlot = &Glow;
+	}
+	if(!pSlot)
+		return;
+	pSlot->m_Used = true;
+	pSlot->m_Seen = true;
+	pSlot->m_Id = ItemId;
+	pSlot->m_Pos = Pos;
+	pSlot->m_Alpha = Alpha;
+	pSlot->m_Gone = 0.0f;
+	pSlot->m_NumTail = std::min(NumTail, (int)CVisuals::MAX_GLOW_TAIL);
+	for(int i = 0; i < pSlot->m_NumTail; i++)
+		pSlot->m_aTail[i] = pTail[i];
+}
+
+void CItems::RenderGoneGlows()
+{
+	constexpr float FADE_TIME = 0.35f;
+	const float DeltaTime = std::min(Client()->RenderFrameTime(), 0.05f) * GameClient()->GetAnimationPlaybackSpeed();
+	for(CGlowMemory &Glow : m_aGlowMemory)
+	{
+		if(!Glow.m_Used)
+			continue;
+		if(Glow.m_Seen)
+		{
+			// still flying, it was drawn with the grenade
+			Glow.m_Seen = false;
+			continue;
+		}
+		Glow.m_Gone += DeltaTime;
+		if(Glow.m_Gone >= FADE_TIME || !g_Config.m_ClVisualsGrenadeGlow)
+		{
+			Glow.m_Used = false;
+			continue;
+		}
+		// the light grows a little and gets weaker, the tail runs into the place of the explosion
+		const float Left = 1.0f - Glow.m_Gone / FADE_TIME;
+		GameClient()->m_Visuals.RenderGrenadeGlow(Glow.m_Pos, Glow.m_aTail, (int)(Glow.m_NumTail * Left), Glow.m_Alpha * Left * Left, Glow.m_Id, 1.0f + 0.5f * (1.0f - Left));
+	}
 }
 
 void CItems::ReconstructSmokeTrail(const CProjectileData *pCurrent, int DestroyTick)

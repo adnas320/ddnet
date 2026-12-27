@@ -2703,6 +2703,9 @@ if(CLIENT)
     components/freezebars.h
     components/ghost.cpp
     components/ghost.h
+    components/holiday.cpp
+    components/holiday.h
+    components/holiday_shapes.h
     components/hud.cpp
     components/hud.h
     components/hud_extra.cpp

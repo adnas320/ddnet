@@ -71,9 +71,9 @@ namespace FxShapes
 
 	// wings of light, they beat faster while jumping or falling
 	template<typename TPainter>
-	void Wings(TPainter &P, vec2 C, float Time, ColorRGBA Col, float Size, vec2 Vel)
+	void Wings(TPainter &P, vec2 C, float Time, float Phase, ColorRGBA Col, float Size)
 	{
-		const float Beat = std::sin(Time * (3.0f + std::min(4.0f, std::fabs(Vel.y) * 0.25f)));
+		const float Beat = std::sin(Phase);
 		const ColorRGBA Light = MixColor(Col, ColorRGBA(1, 1, 1, 1), 0.65f);
 		for(int Side = -1; Side <= 1; Side += 2)
 		{
@@ -599,6 +599,8 @@ namespace FxShapes
 		CAPE_PIZZA,
 		CAPE_404,
 		CAPE_PAPER,
+		CAPE_WEB,
+		CAPE_BRUTE,
 		NUM_CAPES,
 	};
 
@@ -613,7 +615,35 @@ namespace FxShapes
 		float m_Lift; // 0 hangs, 1 flies up while falling
 		float m_Time;
 		float m_Alpha;
+		float m_Phase; // of the wave, the caller advances it, so a change of speed does not make the cloth jump
 	};
+
+	// a funny hero mask with pointed ears over the eyes of the tee
+	template<typename TPainter>
+	void Mask(TPainter &P, vec2 Body, float TeeSize, vec2 Look, float A)
+	{
+		const float S = TeeSize / 64.0f;
+		const vec2 C = Body + vec2(Look.x * 5.0f, -5.0f + Look.y * 3.0f) * S;
+		const ColorRGBA Dark = Rgb(34, 32, 52, A), Edge = Rgb(120, 100, 190, A);
+		for(int Side = -1; Side <= 1; Side += 2)
+		{
+			const vec2 EarBase = Body + vec2(Side * 15.0f, -15.0f) * S;
+			const vec2 EarTip = Body + vec2(Side * 21.0f, -34.0f) * S;
+			P.Quad(EarBase + vec2(-7.0f, 0.0f) * S, EarBase + vec2(7.0f, 2.0f) * S, EarTip, EarTip, Dark, Dark, Edge, Edge);
+		}
+		// the band with rounded ends
+		const vec2 Left = C + vec2(-12.0f, 0.0f) * S, Right = C + vec2(12.0f, 0.0f) * S;
+		P.Disc(Left, 9.5f * S, Dark);
+		P.Disc(Right, 9.5f * S, Dark);
+		P.Quad(Left + vec2(0.0f, -9.0f) * S, Right + vec2(0.0f, -9.0f) * S, Left + vec2(0.0f, 7.0f) * S, Right + vec2(0.0f, 7.0f) * S, Dark, Dark, Dark, Dark);
+		// slits to look through
+		const ColorRGBA White = Rgb(244, 244, 255, A);
+		for(int Side = -1; Side <= 1; Side += 2)
+		{
+			const vec2 Eye = C + vec2(Side * 9.0f, 0.0f) * S;
+			P.Quad(Eye + vec2(Side * 6.0f, -4.0f) * S, Eye + vec2(Side * -5.0f, -1.0f) * S, Eye + vec2(Side * 4.0f, 2.5f) * S, Eye + vec2(Side * -3.0f, 3.0f) * S, White, White, White, White);
+		}
+	}
 
 	template<typename TPainter>
 	void Cape(TPainter &P, const SCape &Cape)
@@ -646,7 +676,7 @@ namespace FxShapes
 		{
 			const float T = (float)i / SLICES;
 			// one slow and soft wave which grows towards the hem
-			const float Wave = std::sin(Time * (2.0f + 2.2f * Fly) - T * 4.2f) * (0.025f + 0.085f * Fly) * T;
+			const float Wave = std::sin(Cape.m_Phase - T * 4.2f) * (0.025f + 0.085f * Fly) * T;
 			const float Theta = Angle * (0.6f + 0.4f * T) + Wave;
 			const vec2 Forward(std::sin(Theta), std::cos(Theta));
 			const float Half = TopHalf + (HemHalf - TopHalf) * std::pow(T, 0.8f);
@@ -655,7 +685,7 @@ namespace FxShapes
 			Point += Forward * (Length / SLICES);
 		}
 		const vec2 HemDir = normalize(vec2(std::sin(Angle), std::cos(Angle)));
-		const bool Teeth = Type == CAPE_DARK || Type == CAPE_FLAME || Type == CAPE_ICE;
+		const bool Teeth = Type == CAPE_DARK || Type == CAPE_FLAME || Type == CAPE_ICE || Type == CAPE_BRUTE;
 		// the point of the cloth at height T (0 shoulders, 1 hem) and U (-1 one edge, 1 the other one)
 		const auto At = [&](float T, float U) {
 			const float Scaled = std::clamp(T, 0.0f, 1.0f) * SLICES;
@@ -668,7 +698,8 @@ namespace FxShapes
 			if(!Teeth)
 				Pos += HemDir * (std::cos(U * pi * 4.0f) * 0.085f + std::cos(U * 5.0f + 1.0f) * 0.035f) * Size * (0.45f + 0.55f * Fly) * T * T * T * T;
 			// on the floor the cloth lies in folds instead of being cut off straight
-			const float Floor = Cape.m_FloorY + std::sin(Pos.x * 0.21f) * 0.05f * Size + std::sin(Pos.x * 0.43f) * 0.025f * Size + Fly * 0.6f * Size;
+			// the folds belong to the cloth and not to the place in the world, else the corners shake while moving
+			const float Floor = Cape.m_FloorY + std::sin(U * 4.3f) * 0.04f * Size + std::sin(U * 9.0f + 1.3f) * 0.02f * Size + Fly * 0.6f * Size;
 			Pos.y = std::min(Pos.y, Floor);
 			return Pos;
 		};
@@ -688,6 +719,8 @@ namespace FxShapes
 			case CAPE_XMAS: Color = MixColor(Rgb(196, 22, 34), Rgb(122, 6, 20), T); break;
 			case CAPE_PIZZA: Color = MixColor(Rgb(255, 205, 70), Rgb(244, 168, 40), T); break;
 			case CAPE_404: Color = Rgb(16, 16, 20); break;
+			case CAPE_WEB: Color = std::fabs(U) < 0.56f ? MixColor(Rgb(214, 30, 44), Rgb(140, 10, 28), T) : MixColor(Rgb(36, 70, 190), Rgb(18, 36, 110), T); break;
+			case CAPE_BRUTE: Color = T < 0.62f + 0.06f * std::sin(U * 14.0f) ? MixColor(Rgb(96, 196, 62), Rgb(48, 128, 36), T) : MixColor(Rgb(112, 52, 150), Rgb(66, 28, 96), T); break;
 			default: Color = MixColor(Rgb(250, 250, 252), Rgb(215, 218, 228), T); break;
 			}
 			// folds: they run down the cloth and move with it
@@ -724,6 +757,8 @@ namespace FxShapes
 		case CAPE_PIZZA: Trim = Rgb(190, 118, 48); break;
 		case CAPE_404: Trim = Rgb(70, 70, 82); break;
 		case CAPE_PAPER: Trim = Rgb(196, 200, 214); break;
+		case CAPE_WEB: Trim = Rgb(30, 30, 42); break;
+		case CAPE_BRUTE: Trim = Rgb(40, 92, 30); break;
 		default: Trim = Rgb(255, 255, 255); break;
 		}
 		Trim.a = A;
@@ -740,7 +775,7 @@ namespace FxShapes
 		}
 
 		// the hem
-		if(Type == CAPE_DARK || Type == CAPE_FLAME || Type == CAPE_ICE)
+		if(Teeth)
 		{
 			constexpr int TEETH = 6;
 			for(int i = 0; i < TEETH; i++)
@@ -749,13 +784,13 @@ namespace FxShapes
 				float Long = 0.13f;
 				if(Type == CAPE_FLAME)
 					Long = 0.12f + 0.14f * std::fabs(std::sin(Time * 6.0f + i * 1.9f));
-				else if(Type == CAPE_ICE)
+				else if(Type == CAPE_ICE || Type == CAPE_BRUTE)
 					Long = 0.09f + 0.14f * Hash(i, 5);
 				const vec2 Left = At(1.0f, U0), Right = At(1.0f, U1);
 				const vec2 Tip = (Left + Right) / 2.0f + HemDir * Long * Size + vec2(Type == CAPE_FLAME ? std::sin(Time * 8.0f + i) * 0.04f * Size : 0.0f, 0.0f);
 				const ColorRGBA Base = Cloth(1.0f, (U0 + U1) / 2.0f);
-				const ColorRGBA End = Type == CAPE_DARK ? Base : Type == CAPE_FLAME ? Solid(Rgb(255, 235, 120), 0.5f * A) :
-												      Solid(Rgb(255, 255, 255), A);
+				const ColorRGBA End = Type == CAPE_DARK || Type == CAPE_BRUTE ? Base : Type == CAPE_FLAME ? Solid(Rgb(255, 235, 120), 0.5f * A) :
+															    Solid(Rgb(255, 255, 255), A);
 				P.Quad(Left, Right, Tip, Tip, Base, Base, End, End);
 				Line(P, Left, Tip, 1.4f, 1.0f, Outline, Outline);
 				Line(P, Right, Tip, 1.4f, 1.0f, Outline, Outline);
@@ -869,6 +904,39 @@ namespace FxShapes
 						}
 					}
 				}
+			}
+		}
+		else if(Type == CAPE_WEB)
+		{
+			// a web: threads from the neck and sagging rings between them
+			const ColorRGBA Thread = Solid(Rgb(20, 20, 30), 0.85f * A);
+			static const float s_aSpokes[7] = {-0.9f, -0.6f, -0.3f, 0.0f, 0.3f, 0.6f, 0.9f};
+			for(float Spoke : s_aSpokes)
+			{
+				for(int i = 0; i < 6; i++)
+					Line(P, At(0.1f + 0.145f * i, Spoke * (0.3f + 0.7f * i / 6.0f)), At(0.1f + 0.145f * (i + 1), Spoke * (0.3f + 0.7f * (i + 1) / 6.0f)), 1.3f, 1.3f, Thread, Thread);
+			}
+			for(int Ring = 1; Ring <= 5; Ring++)
+			{
+				const float T = 0.1f + 0.16f * Ring;
+				const float Spread = 0.3f + 0.7f * (T - 0.1f) / 0.87f;
+				for(int i = 0; i < 6; i++)
+				{
+					const vec2 A0 = At(T, s_aSpokes[i] * Spread), A1 = At(T, s_aSpokes[i + 1] * Spread);
+					const vec2 Sag = At(T - 0.035f, (s_aSpokes[i] + s_aSpokes[i + 1]) * 0.5f * Spread);
+					Line(P, A0, Sag, 1.2f, 1.2f, Thread, Thread);
+					Line(P, Sag, A1, 1.2f, 1.2f, Thread, Thread);
+				}
+			}
+		}
+		else if(Type == CAPE_BRUTE)
+		{
+			// scratches in the cloth
+			const ColorRGBA Scratch = Solid(Rgb(28, 66, 20), 0.9f * A);
+			for(int i = 0; i < 3; i++)
+			{
+				const float U = -0.35f + 0.22f * i;
+				Line(P, At(0.24f, U), At(0.52f, U + 0.34f), 0.8f, 3.2f, Scratch, Scratch);
 			}
 		}
 		else if(Type == CAPE_PAPER)

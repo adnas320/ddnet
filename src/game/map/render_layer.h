@@ -58,8 +58,6 @@ public:
 	bool m_DebugRenderQuadClips;
 	bool m_DebugRenderClusterClips;
 	bool m_DebugRenderTileClips;
-	// the quads of the background are not drawn when the client shows its own background instead
-	bool m_SkipQuads = false;
 };
 
 class CRenderLayer : public CRenderComponent

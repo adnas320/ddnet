@@ -8,6 +8,7 @@
 #include <generated/protocol.h>
 
 #include <game/client/component.h>
+#include <game/client/components/visuals.h>
 
 class CProjectileData;
 class CLaserData;
@@ -22,6 +23,23 @@ class CItems : public CComponent
 	void RenderLaser(const CLaserData *pCurrent, bool IsPredicted = false);
 
 	int m_ItemsQuadContainerIndex;
+
+	// light of the grenades which were drawn lately, it fades after the grenade is gone
+	struct CGlowMemory
+	{
+		bool m_Used = false;
+		bool m_Seen = false;
+		int m_Id = 0;
+		float m_Gone = 0.0f;
+		float m_Alpha = 1.0f;
+		vec2 m_Pos = vec2(0.0f, 0.0f);
+		vec2 m_aTail[CVisuals::MAX_GLOW_TAIL];
+		int m_NumTail = 0;
+	};
+	static constexpr int MAX_GLOW_MEMORY = 48;
+	CGlowMemory m_aGlowMemory[MAX_GLOW_MEMORY];
+	void RememberGlow(int ItemId, vec2 Pos, const vec2 *pTail, int NumTail, float Alpha);
+	void RenderGoneGlows();
 
 public:
 	int Sizeof() const override { return sizeof(*this); }

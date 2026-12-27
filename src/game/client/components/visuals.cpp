@@ -72,8 +72,8 @@ void CVisuals::OnReset()
 	m_vMeteors.clear();
 	m_vEchoes.clear();
 	m_HavePrevTee = false;
+	m_LastOwnId = -1;
 	m_AutoSkinTimer = 0.0f;
-	m_vBalloons.clear();
 	m_JumpedInitialized = false;
 	m_FlakesInitialized = false;
 	m_HatInitialized = false;
@@ -305,17 +305,6 @@ void CVisuals::DrawBackgroundLayer(vec2 Center, float Zoom, float Parallax, TDra
 	Painter.Finish();
 }
 
-void CVisuals::RenderWinterBackground(vec2 Center, float Zoom)
-{
-	const CScreenRect Previous = Graphics()->GetScreen();
-	const float Time = (float)std::fmod(Client()->LocalTime(), 10000.0);
-	DrawBackgroundLayer(Center, Zoom, 0.0f, [&](CFxPainter &P, vec2 TopLeft, vec2 BottomRight) { WinterScene::Sky(P, TopLeft, BottomRight); });
-	DrawBackgroundLayer(Center, Zoom, 0.12f, [&](CFxPainter &P, vec2 TopLeft, vec2 BottomRight) { WinterScene::Stars(P, TopLeft, BottomRight, Time); });
-	DrawBackgroundLayer(Center, Zoom, 0.55f, [&](CFxPainter &P, vec2 TopLeft, vec2 BottomRight) { WinterScene::Islands(P, TopLeft, BottomRight, Time); });
-	DrawBackgroundLayer(Center, Zoom, 0.75f, [&](CFxPainter &P, vec2 TopLeft, vec2 BottomRight) { WinterScene::Snow(P, TopLeft, BottomRight, Time); });
-	Graphics()->MapScreen(Previous);
-}
-
 void CVisuals::RenderSkySalute(vec2 Center, float Zoom)
 {
 	const CScreenRect Previous = Graphics()->GetScreen();
@@ -325,8 +314,27 @@ void CVisuals::RenderSkySalute(vec2 Center, float Zoom)
 	Graphics()->MapScreen(Previous);
 }
 
+void CVisuals::CheckOwnTee()
+{
+	const int LocalId = GameClient()->m_Snap.m_LocalClientId;
+	if(LocalId == m_LastOwnId)
+		return;
+	// you swapped with the dummy: what hangs on the old tee does not fly over to the new one
+	m_LastOwnId = LocalId;
+	m_vEchoes.clear();
+	m_vSparkles.clear();
+	if(LocalId >= 0)
+		m_LastEchoPos = GameClient()->m_aClients[LocalId].m_RenderPos;
+	m_CapeSway = m_CapeLift = m_ScarfSway = 0.0f;
+	m_HatInitialized = false;
+	m_JumpedInitialized = false;
+	m_WasInAir = false;
+	m_FallSpeed = 0.0f;
+}
+
 void CVisuals::RenderCape(vec2 Position, float TeeSize, float Alpha, vec2 LookDir, vec2 Vel, bool InAir)
 {
+	CheckOwnTee();
 	const int Type = g_Config.m_ClVisualsCape;
 	if(Type == FxShapes::CAPE_OFF)
 		return;
@@ -338,8 +346,11 @@ void CVisuals::RenderCape(vec2 Position, float TeeSize, float Alpha, vec2 LookDi
 	const float TargetLift = InAir ? std::clamp(Vel.y / 16.0f, 0.0f, 1.0f) : 0.0f;
 	m_CapeLift += (TargetLift - m_CapeLift) * std::min(1.0f, DeltaTime * 3.0f);
 
+	const float Fly = std::max(std::fabs(m_CapeSway), m_CapeLift);
+	m_CapePhase = std::fmod(m_CapePhase + DeltaTime * (1.8f + 2.6f * Fly), 2.0f * pi);
+
 	// anchored to the position and not to the body, the walking animation would shake it
-	const FxShapes::SCape Cape{Type, Position + vec2(0.0f, -4.0f), Position.y + 15.0f, TeeSize, LookDir.x, m_CapeSway, m_CapeLift, (float)std::fmod(Client()->LocalTime(), 10000.0), Alpha};
+	const FxShapes::SCape Cape{Type, Position + vec2(0.0f, -4.0f), Position.y + 15.0f, TeeSize, LookDir.x, m_CapeSway, m_CapeLift, (float)std::fmod(Client()->LocalTime(), 10000.0), Alpha, m_CapePhase};
 	CFxPainter Painter(Graphics(), m_GlowTexture, m_StarTexture);
 	FxShapes::Cape(Painter, Cape);
 	Painter.Finish();
@@ -347,6 +358,7 @@ void CVisuals::RenderCape(vec2 Position, float TeeSize, float Alpha, vec2 LookDi
 
 void CVisuals::RenderBehindTee()
 {
+	CheckOwnTee();
 	const float DeltaTime = std::min(Client()->RenderFrameTime(), 0.05f);
 
 	// echoes get older (they are drawn by the player renderer before the tee)
@@ -426,30 +438,11 @@ void CVisuals::RenderTeeAccessories(vec2 Position, vec2 BodyPos, float TeeSize, 
 	m_TeePosTime = Time;
 	m_SmoothSpeed += (length(Vel) - m_SmoothSpeed) * std::min(1.0f, DeltaTime * 8.0f);
 
-	// dark cape: a mask over the eyes (the cape itself is drawn behind the tee)
-	if(g_Config.m_ClVisualsCape == FxShapes::CAPE_DARK)
+	if(g_Config.m_ClVisualsMask)
 	{
-		const float EyeSeparation = (0.075f - 0.010f * std::fabs(LookDir.x)) * TeeSize;
-		const vec2 EyeCenter = BodyPos + vec2(LookDir.x * 0.125f, -0.05f + LookDir.y * 0.10f) * TeeSize;
-		const float Radius = 0.15f * TeeSize;
-		Graphics()->TextureClear();
-		Graphics()->QuadsBegin();
-		Graphics()->SetColor(0.07f, 0.07f, 0.1f, Alpha);
-		Graphics()->DrawCircle(EyeCenter.x - EyeSeparation * 1.5f, EyeCenter.y, Radius, 16);
-		Graphics()->DrawCircle(EyeCenter.x + EyeSeparation * 1.5f, EyeCenter.y, Radius, 16);
-		const ColorRGBA Mask(0.07f, 0.07f, 0.1f, Alpha);
-		const IGraphics::CFreeformItem Band(
-			vec2(EyeCenter.x - EyeSeparation * 1.5f, EyeCenter.y - Radius * 0.85f), vec2(EyeCenter.x + EyeSeparation * 1.5f, EyeCenter.y - Radius * 0.85f),
-			vec2(EyeCenter.x - EyeSeparation * 1.5f, EyeCenter.y + Radius * 0.85f), vec2(EyeCenter.x + EyeSeparation * 1.5f, EyeCenter.y + Radius * 0.85f));
-		Graphics()->SetColor(Mask);
-		Graphics()->QuadsDrawFreeform(&Band, 1);
-		// narrow light slits to look through
-		Graphics()->SetColor(0.95f, 0.95f, 1.0f, Alpha);
-		const vec2 Slit = vec2(LookDir.x, LookDir.y) * 0.02f * TeeSize;
-		Graphics()->DrawCircle(EyeCenter.x - EyeSeparation + Slit.x, EyeCenter.y + Slit.y, 0.045f * TeeSize, 10);
-		Graphics()->DrawCircle(EyeCenter.x + EyeSeparation + Slit.x, EyeCenter.y + Slit.y, 0.045f * TeeSize, 10);
-		Graphics()->QuadsEnd();
-		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+		CFxPainter Painter(Graphics(), m_GlowTexture, m_StarTexture);
+		FxShapes::Mask(Painter, BodyPos, TeeSize, LookDir, Alpha);
+		Painter.Finish();
 	}
 
 	// landing: snow flies up from the ground
@@ -1024,6 +1017,7 @@ void CVisuals::OnRender()
 	UpdateAutoSkin(std::min(Client()->RenderFrameTime(), 0.1f));
 	RenderSpeedFx(std::min(Client()->RenderFrameTime(), 0.1f), Client()->LocalTime());
 	RenderRuler();
+	RenderFrost();
 
 	const bool Snow = g_Config.m_ClVisualsSnow;
 	const bool Fireflies = g_Config.m_ClVisualsFireflies;
@@ -1049,11 +1043,15 @@ void CVisuals::OnRender()
 		// The size grows when zooming out so the flakes stay visible; positions only depend on time,
 		// so zooming does not move them.
 		const float SizeScale = std::clamp(View.Size().y / 700.0f, 1.0f, 4.0f);
-		const float Margin = 24.0f * SizeScale;
-		for(const CFlake &Flake : m_aFlakes)
+		const float Margin = 24.0f * SizeScale + 40.0f;
+		const int NumFlakes = std::clamp(NUM_FLAKES / 2 * g_Config.m_ClSnowAmount / 100, 1, (int)NUM_FLAKES);
+		const double Fall = Time * g_Config.m_ClSnowSpeed / 100.0;
+		const double Wind = g_Config.m_ClSnowWind / 100.0;
+		for(int FlakeIndex = 0; FlakeIndex < NumFlakes; FlakeIndex++)
 		{
-			const double X = Flake.m_Base.x + Flake.m_DriftSpeed * Time + std::sin(Flake.m_SwayPhase + Flake.m_SwayFrequency * Time) * 8.0;
-			const double Y = Flake.m_Base.y + Flake.m_FallSpeed * Time;
+			const CFlake &Flake = m_aFlakes[FlakeIndex];
+			const double X = Flake.m_Base.x + Flake.m_DriftSpeed * Wind * Time + std::sin(Flake.m_SwayPhase + Flake.m_SwayFrequency * Time) * 8.0;
+			const double Y = Flake.m_Base.y + Flake.m_FallSpeed * Fall;
 			const float PosX = (float)std::fmod(std::fmod(X, SNOW_TILE_WIDTH) + SNOW_TILE_WIDTH, (double)SNOW_TILE_WIDTH);
 			const float PosY = (float)std::fmod(std::fmod(Y, SNOW_TILE_HEIGHT) + SNOW_TILE_HEIGHT, (double)SNOW_TILE_HEIGHT);
 			const float Angle = Flake.m_Angle + (float)std::fmod(Flake.m_Spin * Time, 2.0 * pi);
@@ -1065,11 +1063,22 @@ void CVisuals::OnRender()
 			if((MaxTileX - MinTileX + 1) * (MaxTileY - MinTileY + 1) > 400)
 				continue;
 
-			Graphics()->SetColor(1.0f, 1.0f, 1.0f, Flake.m_Alpha);
 			for(int TileY = MinTileY; TileY <= MaxTileY; TileY++)
 			{
 				for(int TileX = MinTileX; TileX <= MaxTileX; TileX++)
-					DrawFlake(vec2(PosX + TileX * SNOW_TILE_WIDTH, PosY + TileY * SNOW_TILE_HEIGHT), Flake.m_Size * SizeScale, Angle, Flake.m_Type);
+				{
+					// Every part of the map has its own weather: thicker or thinner snow, bigger or smaller
+					// flakes and gusts. It changes smoothly with the place, so no flake jumps at a border.
+					const vec2 Pos(PosX + TileX * SNOW_TILE_WIDTH, PosY + TileY * SNOW_TILE_HEIGHT);
+					const float Thick = std::sin(Pos.x / 610.0f + 1.7f * std::sin(Pos.y / 830.0f)) * std::sin(Pos.y / 470.0f + FlakeIndex % 3);
+					const float Alpha = Flake.m_Alpha * std::clamp(0.8f + Thick * 0.8f, 0.0f, 1.3f);
+					if(Alpha <= 0.02f)
+						continue;
+					const float Big = 1.0f + 0.4f * std::sin(Pos.x / 930.0f - Pos.y / 720.0f);
+					const vec2 Gust(std::sin(Pos.y / 260.0f + (float)std::fmod(Time * 0.35, 2.0 * pi)) * 26.0f * std::sin(Pos.x / 1270.0f), 0.0f);
+					Graphics()->SetColor(1.0f, 1.0f, 1.0f, std::min(Alpha, 0.9f));
+					DrawFlake(Pos + Gust, Flake.m_Size * SizeScale * Big * g_Config.m_ClSnowSize / 100.0f, Angle, Flake.m_Type);
+				}
 			}
 		}
 	}
@@ -1394,6 +1403,34 @@ void CVisuals::OnRender()
 		Graphics()->BlendNormal();
 		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 	}
+}
+
+void CVisuals::RenderFrost()
+{
+	if(g_Config.m_ClSnowFrost <= 0)
+		return;
+	const CScreenRect Previous = Graphics()->GetScreen();
+	const float Width = 300.0f * Graphics()->ScreenAspect(), Height = 300.0f;
+	Graphics()->MapScreen(CScreenRect(vec2(0.0f, 0.0f), vec2(Width, Height)));
+	CFxPainter Painter(Graphics(), m_GlowTexture, m_StarTexture);
+	const float Strength = g_Config.m_ClSnowFrost / 100.0f;
+	const float Depth = 10.0f + 26.0f * Strength;
+	const ColorRGBA Edge(0.82f, 0.92f, 1.0f, 0.55f * Strength), None(0.82f, 0.92f, 1.0f, 0.0f);
+	Painter.Quad(vec2(0, 0), vec2(Width, 0), vec2(0, Depth), vec2(Width, Depth), Edge, Edge, None, None);
+	Painter.Quad(vec2(0, Height - Depth), vec2(Width, Height - Depth), vec2(0, Height), vec2(Width, Height), None, None, Edge, Edge);
+	Painter.Quad(vec2(0, 0), vec2(Depth, 0), vec2(0, Height), vec2(Depth, Height), Edge, None, Edge, None);
+	Painter.Quad(vec2(Width - Depth, 0), vec2(Width, 0), vec2(Width - Depth, Height), vec2(Width, Height), None, Edge, None, Edge);
+	// ice flowers along the edges, always at the same places
+	for(int i = 0; i < 26; i++)
+	{
+		const float Along = FxShapes::Hash(i, 41), Inward = FxShapes::Hash(i, 43) * Depth * 0.8f;
+		const vec2 Pos = i % 4 == 0 ? vec2(Along * Width, Inward) : i % 4 == 1 ? vec2(Along * Width, Height - Inward) :
+								    i % 4 == 2         ? vec2(Inward, Along * Height) :
+											 vec2(Width - Inward, Along * Height);
+		FxShapes::Flake(Painter, Pos, 3.0f + 8.0f * FxShapes::Hash(i, 47) * (0.4f + Strength), i * 0.9f, ColorRGBA(1.0f, 1.0f, 1.0f, 0.55f * Strength));
+	}
+	Painter.Finish();
+	Graphics()->MapScreen(Previous);
 }
 
 void CVisuals::SpawnBurst(vec2 Pos, vec2 Dir, float Spread, int Num, float MinSpeed, float MaxSpeed)
