@@ -133,6 +133,7 @@ private:
 	void RenderSmallTee(int ClientId, vec2 Pos, float Size, float Alpha);
 	void RenderKeysOverlay();
 	void RenderRadar();
+	void RenderRadarItems(const CUIRect &Area, vec2 CenterTile, int Range);
 	void RenderRadarTiles(const CUIRect &Area, vec2 CenterTile, int Range);
 	void RenderFrozenTees();
 	void RenderTeamArrows();

@@ -67,7 +67,7 @@ CUIRect CHudLayout::DefaultRect(int Element, float Width)
 		const float Size = 54.0f * g_Config.m_ClHudRadarSize / 100.0f;
 		return {5.0f, 134.0f, Size, Size};
 	}
-	case CHudLayout::FROZEN: return {Width / 2.0f - 90.0f, 58.0f, 180.0f, 24.0f};
+	case CHudLayout::FROZEN: return {Width - 236.0f, 4.0f, 180.0f, 24.0f};
 	default: return {Width / 2.0f - 90.0f, 38.0f, 180.0f, 17.0f};
 	}
 }

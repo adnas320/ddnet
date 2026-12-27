@@ -39,45 +39,6 @@ ColorRGBA Hue(float H, float Alpha = 1.0f)
 	return C;
 }
 
-// small drawing helpers that work on an open quad batch
-void DrawDisc(IGraphics *pG, vec2 C, float R, ColorRGBA Col)
-{
-	pG->SetColor(Col.r, Col.g, Col.b, Col.a);
-	pG->DrawCircle(C.x, C.y, std::max(0.5f, R), 14);
-}
-
-void DrawLine(IGraphics *pG, vec2 A, vec2 B, float Width, ColorRGBA Col)
-{
-	const vec2 D = B - A;
-	const float Len = length(D);
-	if(Len < 0.001f)
-		return;
-	const vec2 N = vec2(-D.y, D.x) / Len * Width * 0.5f;
-	pG->SetColor(Col.r, Col.g, Col.b, Col.a);
-	const IGraphics::CFreeformItem Item(A.x - N.x, A.y - N.y, A.x + N.x, A.y + N.y, B.x - N.x, B.y - N.y, B.x + N.x, B.y + N.y);
-	pG->QuadsDrawFreeform(&Item, 1);
-}
-
-void DrawRing(IGraphics *pG, vec2 C, float R, float Thick, float A0, float A1, ColorRGBA Col)
-{
-	const int Segs = std::max(2, (int)(std::fabs(A1 - A0) / (2.0f * pi) * 48.0f));
-	pG->SetColor(Col.r, Col.g, Col.b, Col.a);
-	for(int i = 0; i < Segs; i++)
-	{
-		const float a0 = A0 + (A1 - A0) * i / Segs, a1 = A0 + (A1 - A0) * (i + 1) / Segs;
-		const IGraphics::CFreeformItem Item(C.x + std::cos(a0) * (R - Thick), C.y + std::sin(a0) * (R - Thick), C.x + std::cos(a0) * (R + Thick), C.y + std::sin(a0) * (R + Thick),
-			C.x + std::cos(a1) * (R - Thick), C.y + std::sin(a1) * (R - Thick), C.x + std::cos(a1) * (R + Thick), C.y + std::sin(a1) * (R + Thick));
-		pG->QuadsDrawFreeform(&Item, 1);
-	}
-}
-
-void DrawTriangle(IGraphics *pG, vec2 A, vec2 B, vec2 C, ColorRGBA Col)
-{
-	pG->SetColor(Col.r, Col.g, Col.b, Col.a);
-	const IGraphics::CFreeformItem Item(A.x, A.y, B.x, B.y, C.x, C.y, C.x, C.y);
-	pG->QuadsDrawFreeform(&Item, 1);
-}
-
 // brightens very dark skin colors, so the effect can still be seen
 ColorRGBA Visible(ColorRGBA Col)
 {
@@ -112,17 +73,53 @@ void CFx::OnHammerHit(vec2 Pos)
 		m_vHits.push_back({Pos, (float)std::fmod(Client()->LocalTime(), 10000.0)});
 }
 
+CFx::SShot CFx::Shot(int Weapon)
+{
+	if(Weapon == SHOT_SHOTGUN)
+		return {g_Config.m_ClFxShotgun != 0, g_Config.m_ClFxShotgunStyle, g_Config.m_ClFxShotgunPower, g_Config.m_ClFxShotgunColorMode, g_Config.m_ClFxShotgunColor};
+	if(Weapon == SHOT_GUN)
+		return {g_Config.m_ClFxGun != 0, g_Config.m_ClFxGunStyle, g_Config.m_ClFxGunPower, g_Config.m_ClFxGunColorMode, g_Config.m_ClFxGunColor};
+	return {g_Config.m_ClFxLaser != 0, g_Config.m_ClFxLaserStyle, g_Config.m_ClFxLaserPower, g_Config.m_ClFxLaserColorMode, g_Config.m_ClFxLaserColor};
+}
+
+// replaces the colors of the game by the own color or the rainbow if that is chosen
+void CFx::ShotColors(const SShot &Shot, float Time, ColorRGBA &Outer, ColorRGBA &Inner)
+{
+	if(Shot.m_ColorMode == 1)
+	{
+		Outer = color_cast<ColorRGBA>(ColorHSLA(Shot.m_Color));
+		Inner = Outer;
+	}
+	else if(Shot.m_ColorMode == 2)
+	{
+		Outer = Hue(Time * 0.35f);
+		Inner = Hue(Time * 0.35f + 0.15f);
+	}
+	Outer = Visible(Outer);
+	Inner = Visible(Inner);
+}
+
 void CFx::OnLaser(vec2 From, vec2 To, float Fade, int Type, ColorRGBA Outer, ColorRGBA Inner)
 {
-	const bool Enabled = Type == LASERTYPE_SHOTGUN ? g_Config.m_ClFxShotgun != 0 : g_Config.m_ClFxLaser != 0;
-	if(!Enabled || m_vLasers.size() >= 64)
+	const SShot Settings = Shot(Type == LASERTYPE_SHOTGUN ? SHOT_SHOTGUN : SHOT_LASER);
+	if(!Settings.m_Enabled || m_vLasers.size() >= 64)
 		return;
-	if(g_Config.m_ClFxLaserColorMode == 1)
-	{
-		Outer = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxLaserColor));
-		Inner = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxLaserColor));
-	}
-	m_vLasers.push_back({From, To, Fade, (int)(From.x * 3.0f + From.y * 7.0f), Visible(Outer), Visible(Inner)});
+	ShotColors(Settings, (float)std::fmod(Client()->LocalTime(), 10000.0), Outer, Inner);
+	m_vLasers.push_back({From, To, Fade, (int)(From.x * 3.0f + From.y * 7.0f), Outer, Inner, Settings.m_Style, Settings.m_Power});
+}
+
+void CFx::DrawBulletFx(vec2 From, vec2 To, int Weapon, float Alpha, int Seed)
+{
+	const SShot Settings = Shot(Weapon);
+	if(!Settings.m_Enabled)
+		return;
+	const float Time = (float)std::fmod(Client()->LocalTime(), 10000.0);
+	// without an own color the trail is warm like the fire of a shot
+	ColorRGBA Color(1.0f, 0.72f, 0.3f, 1.0f), Inner(1.0f, 0.9f, 0.6f, 1.0f);
+	ShotColors(Settings, Time, Color, Inner);
+	CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
+	FxShapes::BulletTrail(Painter, From, To, Time, std::clamp(Settings.m_Style, 0, FxShapes::NUM_LASER_STYLES - 1), std::clamp(Settings.m_Power / 100.0f, 0.2f, 2.0f), Color, Seed, Alpha);
+	Painter.Finish();
 }
 
 // ---------------------------------------------------------------- hammer combo
@@ -130,73 +127,41 @@ void CFx::OnLaser(vec2 From, vec2 To, float Fade, int Type, ColorRGBA Outer, Col
 void CFx::DrawCombo(vec2 Pos, int Count, float SinceHit, float Remaining, float SinceMilestone, int Style, float Power, ColorRGBA Col)
 {
 	const float P = std::clamp(Power, 0.2f, 2.0f);
-	const float Pop = 1.0f + 0.55f * std::exp(-SinceHit * 11.0f); // every hit makes the number jump
+	const float Pop = 1.0f + 0.5f * std::exp(-SinceHit * 11.0f); // every hit makes the number jump
 	const float Alpha = std::clamp(Remaining * 4.0f, 0.0f, 1.0f);
-	const float Size = 22.0f * P * Pop;
+	const float Size = 21.0f * P * Pop;
+	const ColorRGBA Tone = FxShapes::ComboColor(Visible(Col), Count);
 	char aText[16];
 	str_format(aText, sizeof(aText), "x%d", Count);
 	const bool Milestone = SinceMilestone >= 0.0f && SinceMilestone < 1.3f;
 
 	// shapes first, the text comes afterwards
-	Graphics()->TextureClear();
-	Graphics()->BlendAdditive();
-	Graphics()->QuadsBegin();
-	if(Style == 1)
-	{
-		// a badge with a ring that runs out in one second: that is the time left for the next hit
-		const float R = 17.0f * P * (0.9f + 0.1f * Pop);
-		Graphics()->BlendNormal();
-		DrawDisc(Graphics(), Pos, R, ColorRGBA(0.05f, 0.05f, 0.08f, 0.65f * Alpha));
-		DrawRing(Graphics(), Pos, R, 1.6f * P, -pi / 2.0f, -pi / 2.0f + 2.0f * pi * std::clamp(Remaining, 0.0f, 1.0f), ColorRGBA(Col.r, Col.g, Col.b, Alpha));
-	}
-	else if(Style == 2)
-	{
-		// sparks fly off with every hit
-		const float Out = 1.0f - std::exp(-SinceHit * 7.0f);
-		for(int i = 0; i < 12; i++)
-		{
-			const float A = 2.0f * pi * i / 12.0f + Count * 0.7f;
-			const vec2 D(std::cos(A), std::sin(A));
-			const float R0 = 14.0f * P + 28.0f * P * Out * (0.7f + 0.3f * Hash(i, Count));
-			DrawLine(Graphics(), Pos + D * R0, Pos + D * (R0 + 7.0f * P * (1.0f - Out)), 2.0f * P, ColorRGBA(Col.r, Col.g, Col.b, (1.0f - Out) * 0.9f * Alpha));
-		}
-	}
-	else if(Style == 3)
-	{
-		// neon: a soft glow and a bar below that shows the time left
-		for(int i = 3; i >= 1; i--)
-			DrawDisc(Graphics(), Pos, (9.0f + 8.0f * i) * P * Pop, ColorRGBA(Col.r, Col.g, Col.b, 0.07f * Alpha));
-		DrawLine(Graphics(), Pos + vec2(-24.0f * P, 19.0f * P), Pos + vec2(-24.0f * P + 48.0f * P * std::clamp(Remaining, 0.0f, 1.0f), 19.0f * P), 3.0f * P, ColorRGBA(Col.r, Col.g, Col.b, 0.9f * Alpha));
-	}
-	if(Milestone)
-	{
-		// 100 hits: three rings fly out
-		for(int i = 0; i < 3; i++)
-		{
-			const float T = std::clamp((SinceMilestone - i * 0.12f) / 0.9f, 0.0f, 1.0f);
-			if(T <= 0.0f || T >= 1.0f)
-				continue;
-			DrawRing(Graphics(), Pos, 14.0f + 70.0f * T, 3.0f * (1.0f - T) + 0.5f, 0.0f, 2.0f * pi, ColorRGBA(1.0f, 0.9f, 0.4f, 0.8f * (1.0f - T)));
-		}
-	}
-	Graphics()->QuadsEnd();
-	Graphics()->BlendNormal();
+	CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
+	FxShapes::Combo(Painter, Pos, Count, SinceHit, Remaining, SinceMilestone, Style, P, Tone, Alpha);
+	Painter.Finish();
 
-	// the number
+	// the number, with a violet outline and the word above it
 	const float W = TextRender()->TextWidth(Size, aText);
-	const ColorRGBA Text = Style == 3 ? ColorRGBA(std::min(1.0f, Col.r + 0.4f), std::min(1.0f, Col.g + 0.4f), std::min(1.0f, Col.b + 0.4f), 1.0f) : Col;
-	TextRender()->TextColor(0.0f, 0.0f, 0.0f, 0.6f * Alpha);
-	TextRender()->Text(Pos.x - W / 2.0f + 1.5f, Pos.y - Size * 0.55f + 1.5f, Size, aText);
+	const ColorRGBA Text = FxShapes::MixColor(Tone, ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), 0.55f);
+	TextRender()->TextOutlineColor(0.12f, 0.04f, 0.22f, 0.9f * Alpha);
 	TextRender()->TextColor(Text.r, Text.g, Text.b, Alpha);
-	TextRender()->Text(Pos.x - W / 2.0f, Pos.y - Size * 0.55f, Size, aText);
+	TextRender()->Text(Pos.x - W / 2.0f, Pos.y - Size * 0.58f, Size, aText);
+	if(Count > 1)
+	{
+		const float Small = 7.0f * P;
+		const float SmallW = TextRender()->TextWidth(Small, "КОМБО");
+		TextRender()->TextColor(Tone.r, Tone.g, Tone.b, Alpha);
+		TextRender()->Text(Pos.x - SmallW / 2.0f, Pos.y - 25.0f * P - Small * 0.5f, Small, "КОМБО");
+	}
 	if(Milestone)
 	{
 		const float S2 = 30.0f * P * (1.0f + 0.4f * std::exp(-SinceMilestone * 6.0f));
 		const float W2 = TextRender()->TextWidth(S2, "100!");
-		TextRender()->TextColor(1.0f, 0.9f, 0.4f, std::clamp(1.3f - SinceMilestone, 0.0f, 1.0f));
-		TextRender()->Text(Pos.x - W2 / 2.0f, Pos.y - 46.0f * P - S2 * 0.5f, S2, "100!");
+		TextRender()->TextColor(1.0f, 0.88f, 0.4f, std::clamp(1.3f - SinceMilestone, 0.0f, 1.0f));
+		TextRender()->Text(Pos.x - W2 / 2.0f, Pos.y - 50.0f * P - S2 * 0.5f, S2, "100!");
 	}
 	TextRender()->TextColor(TextRender()->DefaultTextColor());
+	TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
 }
 
 // ---------------------------------------------------------------- laser and shotgun
@@ -215,17 +180,12 @@ enum
 	BACK_WINGS = 0,
 	BACK_COMET,
 	BACK_PORTAL,
-	BACK_STARDUST,
-	BACK_RIBBONS,
+	BACK_RIBBONS = 4,
 };
 
 enum
 {
-	XMAS_VORTEX = 0,
-	XMAS_GARLAND,
-	XMAS_FROST,
-	XMAS_TRAIL,
-	XMAS_SALUTE,
+	XMAS_TRAIL = 3,
 };
 
 void CFx::AddHistory(vec2 Pos, float Now)
@@ -301,40 +261,22 @@ void CFx::RenderBack(vec2 P, float Now)
 	}
 	if(Back & (1 << BACK_WINGS))
 		FxShapes::Wings(Painter, P, Now, Color, Size, Vel);
-	if(Back & (1 << BACK_STARDUST))
-		FxShapes::Stardust(Painter, P, Now, Color, Color2, Size, Vel);
 	if(Back & (1 << BACK_RIBBONS))
 		FxShapes::Ribbons(Painter, P, Now, Color, Color2, Size, false);
-	if(Xmas & (1 << XMAS_FROST))
-		FxShapes::FrostAura(Painter, P, Now, Amount);
 	if(Xmas & (1 << XMAS_TRAIL))
 		FxShapes::SnowTrail(Painter, aPoints, aAges, aIds, m_HistorySize, Amount);
-	if(Xmas & (1 << XMAS_SALUTE))
-		FxShapes::Salute(Painter, P, Now);
-	if(Xmas & (1 << XMAS_VORTEX))
-		FxShapes::SnowVortex(Painter, P, Now, Amount, false);
 	Painter.Finish();
 }
 
-void CFx::RenderFront(vec2 P, vec2 Vel)
+void CFx::RenderFront(vec2 P)
 {
-	const bool Ribbons = (g_Config.m_ClFxBack & (1 << BACK_RIBBONS)) != 0;
-	const bool Vortex = (g_Config.m_ClFxXmas & (1 << XMAS_VORTEX)) != 0;
-	const bool Garland = (g_Config.m_ClFxXmas & (1 << XMAS_GARLAND)) != 0;
-	if(!Ribbons && !Vortex && !Garland)
+	if((g_Config.m_ClFxBack & (1 << BACK_RIBBONS)) == 0)
 		return;
 	const float Now = (float)std::fmod(Client()->LocalTime(), 10000.0);
 	CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
-	if(Ribbons)
-	{
-		ColorRGBA Color, Color2;
-		BackColors(Now, Color, Color2);
-		FxShapes::Ribbons(Painter, P, Now, Color, Color2, g_Config.m_ClFxBackSize / 100.0f, true);
-	}
-	if(Vortex)
-		FxShapes::SnowVortex(Painter, P, Now, g_Config.m_ClFxXmasAmount / 100.0f, true);
-	if(Garland)
-		FxShapes::Garland(Painter, P, Now, std::clamp(-Vel.x * 0.5f, -10.0f, 10.0f));
+	ColorRGBA Color, Color2;
+	BackColors(Now, Color, Color2);
+	FxShapes::Ribbons(Painter, P, Now, Color, Color2, g_Config.m_ClFxBackSize / 100.0f, true);
 	Painter.Finish();
 }
 
@@ -550,7 +492,7 @@ void CFx::RenderEffects()
 
 	// ---- laser and shotgun effects attached to the real beams ----
 	for(const CLaserSeg &S : m_vLasers)
-		DrawLaserFx(S.m_From, S.m_To, S.m_Fade, Now, std::clamp(g_Config.m_ClFxLaserStyle, 0, FxShapes::NUM_LASER_STYLES - 1), g_Config.m_ClFxLaserPower / 100.0f, S.m_Outer, S.m_Inner, S.m_Seed);
+		DrawLaserFx(S.m_From, S.m_To, S.m_Fade, Now, std::clamp(S.m_Style, 0, FxShapes::NUM_LASER_STYLES - 1), S.m_Power / 100.0f, S.m_Outer, S.m_Inner, S.m_Seed);
 	m_vLasers.clear();
 
 	// ---- combo numbers under the tee that was hit ----

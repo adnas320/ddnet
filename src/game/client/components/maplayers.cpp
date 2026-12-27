@@ -64,5 +64,15 @@ void CMapLayers::OnRender()
 	m_Params.m_DebugRenderClusterClips = g_Config.m_DbgRenderClusterClips;
 	m_Params.m_DebugRenderTileClips = g_Config.m_DbgRenderTileClips;
 
+	// the background of the game can be replaced by the winter night, the fireworks are in front of the sky
+	const bool GameBackground = m_Type == RENDERTYPE_BACKGROUND && m_OnlineOnly;
+	const bool Winter = GameBackground && g_Config.m_ClVisualsWinterBg;
+	m_Params.m_SkipQuads = Winter;
+	if(Winter)
+		GameClient()->m_Visuals.RenderWinterBackground(m_Params.m_Center, m_Params.m_Zoom);
+
 	m_MapRenderer.Render(m_Params);
+
+	if(GameBackground && (g_Config.m_ClFxXmas & (1 << 4)) != 0)
+		GameClient()->m_Visuals.RenderSkySalute(m_Params.m_Center, m_Params.m_Zoom);
 }

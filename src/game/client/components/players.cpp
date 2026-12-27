@@ -887,9 +887,9 @@ void CPlayers::RenderPlayer(
 	vec2 BodyPos = Position + vec2(State.GetBody()->m_X, State.GetBody()->m_Y) * TeeAnimScale;
 	if(Local)
 	{
-		// the aura is only shown on your own tee and has to be behind it
-		GameClient()->m_Visuals.RenderCape(Position, BodyPos, TeeBaseSize, Alpha, Direction, Vel, InAir);
-		GameClient()->m_Visuals.RenderBehindTee(BodyPos, TeeBaseSize, Alpha, RenderInfo.m_ColorBody);
+		// the cape and the trail are behind the tee
+		GameClient()->m_Visuals.RenderCape(Position, TeeBaseSize, Alpha, Direction, Vel, InAir);
+		GameClient()->m_Visuals.RenderBehindTee();
 		// faded copies of the tee that are left behind when moving fast
 		if(g_Config.m_ClVisualsEcho)
 		{
@@ -909,7 +909,7 @@ void CPlayers::RenderPlayer(
 	{
 		// hat and effects are only shown on your own tee
 		GameClient()->m_Visuals.RenderTeeAccessories(Position, BodyPos, TeeBaseSize, Alpha, Direction, Vel, InAir, Player.m_Jumped, RenderInfo.m_ColorBody);
-		GameClient()->m_Fx.RenderFront(BodyPos, Vel);
+		GameClient()->m_Fx.RenderFront(BodyPos);
 	}
 	if(RenderInfo.m_TeeRenderFlags & TEE_EFFECT_FROZEN)
 	{

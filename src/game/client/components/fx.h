@@ -33,6 +33,8 @@ class CFx : public CComponent
 		int m_Seed;
 		ColorRGBA m_Outer;
 		ColorRGBA m_Inner;
+		int m_Style;
+		int m_Power;
 	};
 	std::vector<CCombo> m_vCombos;
 	std::vector<CHit> m_vHits;
@@ -56,6 +58,26 @@ class CFx : public CComponent
 	void RenderBack(vec2 P, float Now);
 
 public:
+	enum
+	{
+		SHOT_GUN = 0,
+		SHOT_SHOTGUN,
+		SHOT_LASER,
+	};
+	// the settings of the effect of one weapon
+	struct SShot
+	{
+		bool m_Enabled;
+		int m_Style;
+		int m_Power;
+		int m_ColorMode;
+		unsigned int m_Color;
+	};
+	static SShot Shot(int Weapon);
+	static void ShotColors(const SShot &Shot, float Time, ColorRGBA &Outer, ColorRGBA &Inner);
+	// the pattern behind a bullet of the pistol or the shotgun, called by the items component
+	void DrawBulletFx(vec2 From, vec2 To, int Weapon, float Alpha, int Seed);
+
 	int Sizeof() const override { return sizeof(*this); }
 	void OnReset() override;
 	// called by the players component: after the hooks were drawn and before the tees, so the effects cover the hook but not the tee
@@ -66,7 +88,7 @@ public:
 	// a laser beam that is drawn right now (called by the items component every frame)
 	void OnLaser(vec2 From, vec2 To, float Fade, int Type, ColorRGBA Outer, ColorRGBA Inner);
 	// the parts of the effects which are in front of the own tee, called after it was drawn
-	void RenderFront(vec2 P, vec2 Vel);
+	void RenderFront(vec2 P);
 
 	// also used by the settings page for the previews
 	void DrawCombo(vec2 Pos, int Count, float SinceHit, float Remaining, float SinceMilestone, int Style, float Power, ColorRGBA Col);

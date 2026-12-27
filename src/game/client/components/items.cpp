@@ -130,6 +130,11 @@ void CItems::RenderProjectile(const CProjectileData *pCurrent, int ItemId, const
 	else
 	{
 		GameClient()->m_Effects.BulletTrail(Pos, Alpha, 0.0f);
+		if(CurWeapon == WEAPON_GUN || CurWeapon == WEAPON_SHOTGUN)
+		{
+			const vec2 From = CalcPos(pCurrent->m_StartPos, pCurrent->m_StartVel, Curvature, Speed, std::max(Ct - 0.075f, 0.0f));
+			GameClient()->m_Fx.DrawBulletFx(From, Pos, CurWeapon == WEAPON_GUN ? CFx::SHOT_GUN : CFx::SHOT_SHOTGUN, Alpha, ItemId);
+		}
 
 		if(length(Vel) > 0.00001f)
 			Rotation = angle(Vel);
@@ -414,9 +419,13 @@ void CItems::RenderLaser(vec2 From, vec2 Pos, ColorRGBA OuterColor, ColorRGBA In
 		Graphics()->TextureClear();
 		Graphics()->QuadsBegin();
 
+		// the beams of the laser and the shotgun can be made wider or thinner
+		const float Width = Type == LASERTYPE_RIFLE ? g_Config.m_ClFxLaserWidth / 100.0f : Type == LASERTYPE_SHOTGUN ? g_Config.m_ClFxShotgunWidth / 100.0f :
+															       1.0f;
+
 		// do outline
 		Graphics()->SetColor(OuterColor);
-		vec2 Out = vec2(Dir.y, -Dir.x) * (7.0f * Ia);
+		vec2 Out = vec2(Dir.y, -Dir.x) * (7.0f * Ia * Width);
 
 		IGraphics::CFreeformItem Freeform(
 			From - Out, From + Out,
@@ -424,7 +433,7 @@ void CItems::RenderLaser(vec2 From, vec2 Pos, ColorRGBA OuterColor, ColorRGBA In
 		Graphics()->QuadsDrawFreeform(&Freeform, 1);
 
 		// do inner
-		Out = vec2(Dir.y, -Dir.x) * (5.0f * Ia);
+		Out = vec2(Dir.y, -Dir.x) * (5.0f * Ia * Width);
 		vec2 ExtraOutlinePos = Dir;
 		vec2 ExtraOutlineFrom = Type == LASERTYPE_DOOR ? vec2(0, 0) : Dir;
 		Graphics()->SetColor(InnerColor); // center

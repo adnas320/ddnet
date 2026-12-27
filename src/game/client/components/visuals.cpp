@@ -2,6 +2,7 @@
 
 #include "fx_painter.h"
 #include "fx_shapes.h"
+#include "winter_scene.h"
 
 #include <base/math.h>
 
@@ -290,7 +291,41 @@ void CVisuals::RenderGrenadeGlow(vec2 Pos, const vec2 *pTail, int NumTail, float
 	Graphics()->BlendNormal();
 }
 
-void CVisuals::RenderCape(vec2 Position, vec2 BodyPos, float TeeSize, float Alpha, vec2 LookDir, vec2 Vel, bool InAir)
+// calls Draw with the part of the world which is seen by a layer with this parallax, 0 stays with the screen
+template<typename TDraw>
+void CVisuals::DrawBackgroundLayer(vec2 Center, float Zoom, float Parallax, TDraw Draw)
+{
+	float Width, Height;
+	Graphics()->CalcScreenParams(Graphics()->ScreenAspect(), 1.0f + (Zoom - 1.0f) * Parallax, &Width, &Height);
+	const vec2 Size(Width, Height);
+	const vec2 TopLeft = Center * Parallax - Size / 2.0f;
+	Graphics()->MapScreen(CScreenRect(TopLeft, TopLeft + Size));
+	CFxPainter Painter(Graphics(), m_GlowTexture, m_StarTexture);
+	Draw(Painter, TopLeft, TopLeft + Size);
+	Painter.Finish();
+}
+
+void CVisuals::RenderWinterBackground(vec2 Center, float Zoom)
+{
+	const CScreenRect Previous = Graphics()->GetScreen();
+	const float Time = (float)std::fmod(Client()->LocalTime(), 10000.0);
+	DrawBackgroundLayer(Center, Zoom, 0.0f, [&](CFxPainter &P, vec2 TopLeft, vec2 BottomRight) { WinterScene::Sky(P, TopLeft, BottomRight); });
+	DrawBackgroundLayer(Center, Zoom, 0.12f, [&](CFxPainter &P, vec2 TopLeft, vec2 BottomRight) { WinterScene::Stars(P, TopLeft, BottomRight, Time); });
+	DrawBackgroundLayer(Center, Zoom, 0.55f, [&](CFxPainter &P, vec2 TopLeft, vec2 BottomRight) { WinterScene::Islands(P, TopLeft, BottomRight, Time); });
+	DrawBackgroundLayer(Center, Zoom, 0.75f, [&](CFxPainter &P, vec2 TopLeft, vec2 BottomRight) { WinterScene::Snow(P, TopLeft, BottomRight, Time); });
+	Graphics()->MapScreen(Previous);
+}
+
+void CVisuals::RenderSkySalute(vec2 Center, float Zoom)
+{
+	const CScreenRect Previous = Graphics()->GetScreen();
+	const float Time = (float)std::fmod(Client()->LocalTime(), 10000.0);
+	const float Amount = g_Config.m_ClFxXmasAmount / 100.0f;
+	DrawBackgroundLayer(Center, Zoom, 0.35f, [&](CFxPainter &P, vec2 TopLeft, vec2 BottomRight) { FxShapes::SkySalute(P, TopLeft, BottomRight, Time, Amount); });
+	Graphics()->MapScreen(Previous);
+}
+
+void CVisuals::RenderCape(vec2 Position, float TeeSize, float Alpha, vec2 LookDir, vec2 Vel, bool InAir)
 {
 	const int Type = g_Config.m_ClVisualsCape;
 	if(Type == FxShapes::CAPE_OFF)
@@ -299,21 +334,20 @@ void CVisuals::RenderCape(vec2 Position, vec2 BodyPos, float TeeSize, float Alph
 
 	// the cape streams out behind the movement and flies up when falling
 	const float TargetSway = std::clamp(-Vel.x / 11.0f, -1.0f, 1.0f);
-	m_CapeSway += (TargetSway - m_CapeSway) * std::min(1.0f, DeltaTime * 6.0f);
+	m_CapeSway += (TargetSway - m_CapeSway) * std::min(1.0f, DeltaTime * 3.5f);
 	const float TargetLift = InAir ? std::clamp(Vel.y / 16.0f, 0.0f, 1.0f) : 0.0f;
-	m_CapeLift += (TargetLift - m_CapeLift) * std::min(1.0f, DeltaTime * 5.0f);
+	m_CapeLift += (TargetLift - m_CapeLift) * std::min(1.0f, DeltaTime * 3.0f);
 
-	const FxShapes::SCape Cape{Type, BodyPos, Position.y + 15.0f, TeeSize, LookDir.x, m_CapeSway, m_CapeLift, (float)std::fmod(Client()->LocalTime(), 10000.0), Alpha};
+	// anchored to the position and not to the body, the walking animation would shake it
+	const FxShapes::SCape Cape{Type, Position + vec2(0.0f, -4.0f), Position.y + 15.0f, TeeSize, LookDir.x, m_CapeSway, m_CapeLift, (float)std::fmod(Client()->LocalTime(), 10000.0), Alpha};
 	CFxPainter Painter(Graphics(), m_GlowTexture, m_StarTexture);
 	FxShapes::Cape(Painter, Cape);
 	Painter.Finish();
 }
 
-void CVisuals::RenderBehindTee(vec2 BodyPos, float TeeSize, float Alpha, ColorRGBA TeeColor)
+void CVisuals::RenderBehindTee()
 {
-	const float Time = Client()->LocalTime();
 	const float DeltaTime = std::min(Client()->RenderFrameTime(), 0.05f);
-	const ColorRGBA Light = Lighten(TeeColor, 0.3f);
 
 	// echoes get older (they are drawn by the player renderer before the tee)
 	if(!g_Config.m_ClVisualsEcho)
@@ -329,13 +363,6 @@ void CVisuals::RenderBehindTee(vec2 BodyPos, float TeeSize, float Alpha, ColorRG
 	m_vEchoes.resize(NumAlive);
 
 	Graphics()->BlendAdditive();
-
-	// soft glow around the tee in the color of its skin that slowly pulses
-	if(g_Config.m_ClVisualsAura)
-	{
-		const float Pulse = 0.85f + 0.15f * std::sin(Time * 2.2f);
-		DrawSprite(m_GlowTexture, BodyPos, 2.8f * TeeSize * Pulse, 2.8f * TeeSize * Pulse, 0.0f, false, ColorRGBA(Light.r, Light.g, Light.b, 0.6f * Alpha));
-	}
 
 	// sparkle trail and dust puffs, drawn behind the tee
 	StepGlows(m_vSparkles, DeltaTime);
@@ -523,6 +550,16 @@ void CVisuals::RenderTeeAccessories(vec2 Position, vec2 BodyPos, float TeeSize, 
 	else
 		m_LastEchoPos = Position;
 
+	if(g_Config.m_ClVisualsScarf)
+	{
+		m_ScarfSway += (std::clamp(-Vel.x / 11.0f, -1.0f, 1.0f) - m_ScarfSway) * std::min(1.0f, DeltaTime * 3.5f);
+		// standing it hangs on the side which the tee is not looking at
+		const float Sway = std::fabs(m_ScarfSway) > 0.05f ? m_ScarfSway : (LookDir.x >= 0.0f ? -0.05f : 0.05f);
+		CFxPainter Painter(Graphics(), m_GlowTexture, m_StarTexture);
+		WinterScene::Scarf(Painter, BodyPos, TeeSize, Sway, (float)std::fmod(Time, 10000.0f), color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClVisualsScarfColor)), Alpha);
+		Painter.Finish();
+	}
+
 	const bool Hat = g_Config.m_ClVisualsWinterHat;
 	if(!Hat)
 		m_HatInitialized = false;
@@ -530,6 +567,18 @@ void CVisuals::RenderTeeAccessories(vec2 Position, vec2 BodyPos, float TeeSize, 
 	if(Hat)
 	{
 		UpdateHat(LookDir, Vel, DeltaTime);
+
+		// the other hats are drawn from shapes, they swing and turn like the santa hat
+		if(g_Config.m_ClVisualsHatType != WinterScene::HAT_SANTA)
+		{
+			const float Size = TeeSize * g_Config.m_ClVisualsWinterHatScale / 100.0f;
+			const vec2 Head = BodyPos + vec2(0.0f, (-0.24f + m_HatBob) * TeeSize + 0.24f * Size);
+			const float Flip = (m_HatFlip < 0.0f ? -1.0f : 1.0f) * std::max(std::abs(m_HatFlip), 0.08f);
+			CFxPainter Painter(Graphics(), m_GlowTexture, m_StarTexture);
+			WinterScene::Hat(Painter, g_Config.m_ClVisualsHatType, Head, Size, Flip, m_HatAngle, (float)std::fmod(Time, 10000.0f), Alpha);
+			Painter.Finish();
+			return;
+		}
 
 		// rotate the hat around its pivot on the head
 		const vec2 Pivot(0.0f, HAT_PIVOT_Y);
@@ -756,95 +805,113 @@ void CVisuals::RenderSpeedFx(float DeltaTime, double Time)
 	const CScreenRect View = Graphics()->GetScreen();
 	const vec2 Size = View.Size();
 	const vec2 Center = (View.m_TopLeft + View.m_BottomRight) * 0.5f;
-	// цвет: синий -> фиолетовый -> оранжевый
-	const ColorRGBA Cold(0.25f, 0.55f, 1.0f, 1.0f), Mid(0.72f, 0.28f, 1.0f, 1.0f), Hot(1.0f, 0.50f, 0.12f, 1.0f);
-	const auto Mix = [](ColorRGBA A, ColorRGBA B, float t) { return ColorRGBA(A.r + (B.r - A.r) * t, A.g + (B.g - A.g) * t, A.b + (B.b - A.b) * t, 1.0f); };
-	const auto Heat = [&](float t) { return t < 0.5f ? Mix(Cold, Mid, t * 2.0f) : Mix(Mid, Hot, (t - 0.5f) * 2.0f); };
+	// the colors of the client: violet, then pink, then gold when very fast
+	const ColorRGBA Calm = FxShapes::Rgb(132, 92, 255), Quick = FxShapes::Rgb(255, 84, 190), Hot = FxShapes::Rgb(255, 196, 70);
+	const auto Heat = [&](float t) { return t < 0.5f ? FxShapes::MixColor(Calm, Quick, t * 2.0f) : FxShapes::MixColor(Quick, Hot, (t - 0.5f) * 2.0f); };
 	const ColorRGBA Tint = Heat(P);
-
-	Graphics()->TextureClear();
-	Graphics()->BlendAdditive();
-	Graphics()->QuadsBegin();
+	const float Unit = Size.y / 600.0f;
+	CFxPainter Painter(Graphics(), m_GlowTexture, m_StarTexture);
 
 	if(Vignette && P > 0.02f)
 	{
-		const float A = 0.6f * P;
-		const float Th = Size.y * (0.10f + 0.20f * P);
-		const ColorRGBA On(Tint.r, Tint.g, Tint.b, A), Off(Tint.r, Tint.g, Tint.b, 0.0f);
-		const float L = View.m_TopLeft.x, T = View.m_TopLeft.y;
-		Graphics()->SetColor4(On, On, Off, Off);
-		IGraphics::CQuadItem Top(L, T, Size.x, Th);
-		Graphics()->QuadsDrawTL(&Top, 1);
-		Graphics()->SetColor4(Off, Off, On, On);
-		IGraphics::CQuadItem Bottom(L, T + Size.y - Th, Size.x, Th);
-		Graphics()->QuadsDrawTL(&Bottom, 1);
-		const float Tw = Th * Size.x / Size.y * 0.6f;
-		Graphics()->SetColor4(On, Off, On, Off);
-		IGraphics::CQuadItem Left(L, T, Tw, Size.y);
-		Graphics()->QuadsDrawTL(&Left, 1);
-		Graphics()->SetColor4(Off, On, Off, On);
-		IGraphics::CQuadItem Right(L + Size.x - Tw, T, Tw, Size.y);
-		Graphics()->QuadsDrawTL(&Right, 1);
+		// soft light from the edges: two layers, so it fades out without a visible border
+		Painter.Additive(true);
+		for(int Layer = 0; Layer < 2; Layer++)
+		{
+			const float Thick = Size.y * (Layer ? 0.08f : 0.2f) * (0.5f + 0.5f * P);
+			const ColorRGBA On = FxShapes::Solid(Tint, (Layer ? 0.3f : 0.24f) * P), Off = FxShapes::Solid(Tint, 0.0f);
+			const vec2 A = View.m_TopLeft, B = View.m_BottomRight;
+			Painter.Quad(A, vec2(B.x, A.y), A + vec2(Thick, Thick), vec2(B.x - Thick, A.y + Thick), On, On, Off, Off);
+			Painter.Quad(vec2(A.x + Thick, B.y - Thick), B - vec2(Thick, Thick), vec2(A.x, B.y), B, Off, Off, On, On);
+			Painter.Quad(A, A + vec2(Thick, Thick), vec2(A.x, B.y), vec2(A.x + Thick, B.y - Thick), On, Off, On, Off);
+			Painter.Quad(vec2(B.x - Thick, A.y + Thick), vec2(B.x, A.y), B - vec2(Thick, Thick), B, Off, On, Off, On);
+		}
+		Painter.Additive(false);
 	}
 
 	if(Lines && P > 0.04f)
 	{
-		const int Count = 40;
-		for(int i = 0; i < Count; i++)
+		// streaks of light which fly past, each one with a bright head
+		Painter.Additive(true);
+		constexpr int COUNT = 34;
+		for(int i = 0; i < COUNT; i++)
 		{
 			const float Seed = std::fmod(i * 0.6180339f, 1.0f);
-			const float Rate = 1.3f + 1.4f * std::fmod(Seed * 7.13f, 1.0f);
+			const float Rate = 1.2f + 1.4f * std::fmod(Seed * 7.13f, 1.0f);
 			const float Phase = (float)std::fmod(Time * Rate + Seed * 5.0f, 1.0);
 			const float Angle = std::fmod(i * 0.381966f, 1.0f) * 2.0f * pi;
-			const vec2 Dir(std::cos(Angle), std::sin(Angle));
-			const float R0 = 0.42f + 0.65f * Phase;
-			const float Len = 0.05f + 0.20f * P;
-			const vec2 Radius = vec2(Dir.x * Size.x, Dir.y * Size.y) * 0.5f;
-			const vec2 A0 = Center + Radius * R0;
-			const vec2 B0 = Center + Radius * (R0 + Len);
-			const vec2 D = B0 - A0;
-			const float DLen = length(D);
-			if(DLen < 1.0f)
-				continue;
-			const vec2 N = vec2(-D.y, D.x) / DLen * (Size.y * 0.0016f * (1.0f + 1.5f * P));
-			const float Alpha = P * 0.55f * std::sin(Phase * pi);
-			Graphics()->SetColor4(ColorRGBA(Tint.r, Tint.g, Tint.b, 0.0f), ColorRGBA(Tint.r, Tint.g, Tint.b, 0.0f), ColorRGBA(1.0f, 1.0f, 1.0f, Alpha), ColorRGBA(1.0f, 1.0f, 1.0f, Alpha));
-			const IGraphics::CFreeformItem Item(A0 + N, A0 - N, B0 + N * 0.2f, B0 - N * 0.2f);
-			Graphics()->QuadsDrawFreeform(&Item, 1);
+			const vec2 Radius = vec2(std::cos(Angle) * Size.x, std::sin(Angle) * Size.y) * 0.5f;
+			const float R0 = 0.5f + 0.6f * Phase;
+			const vec2 Tail = Center + Radius * R0;
+			const vec2 Head = Center + Radius * (R0 + 0.06f + 0.17f * P);
+			const float Fade = P * std::sin(Phase * pi);
+			const ColorRGBA Color = i % 3 == 0 ? Heat(std::min(1.0f, P + 0.3f)) : Tint;
+			FxShapes::Line(Painter, Tail, Head, 0.5f, 7.0f * Unit, FxShapes::Solid(Color, 0.0f), FxShapes::Solid(Color, 0.35f * Fade));
+			FxShapes::Line(Painter, Tail, Head, 0.2f, 1.8f * Unit, FxShapes::Solid(Color, 0.0f), ColorRGBA(1.0f, 1.0f, 1.0f, 0.75f * Fade));
+			Painter.Glow(Head, 18.0f * Unit, FxShapes::Solid(Color, 0.6f * Fade));
+		}
+		Painter.Additive(false);
+	}
+
+	// the meter: a row of slanted pieces in a dark violet panel
+	const float Speed = m_SfxSpeed / 32.0f;
+	const vec2 Panel(Center.x, View.m_BottomRight.y - 44.0f * Unit);
+	if(Meter)
+	{
+		const auto Capsule = [&](float Half, float Height, ColorRGBA Color) {
+			const float R = Height / 2.0f;
+			Painter.Quad(Panel + vec2(-Half, -R), Panel + vec2(Half, -R), Panel + vec2(-Half, R), Panel + vec2(Half, R), Color, Color, Color, Color);
+			for(int Side = -1; Side <= 1; Side += 2)
+			{
+				// half circles at both ends, so nothing is drawn twice
+				constexpr int PARTS = 10;
+				const vec2 C = Panel + vec2(Side * Half, 0.0f);
+				for(int i = 0; i < PARTS; i++)
+				{
+					const float A0 = -pi / 2.0f + pi * i / PARTS, A1 = -pi / 2.0f + pi * (i + 1) / PARTS;
+					Painter.Quad(C, C, C + vec2(std::cos(A0) * Side, std::sin(A0)) * R, C + vec2(std::cos(A1) * Side, std::sin(A1)) * R, Color, Color, Color, Color);
+				}
+			}
+		};
+		Capsule(100.0f * Unit, 17.0f * Unit, FxShapes::Rgb(86, 44, 130, 0.9f));
+		Capsule(100.0f * Unit, 14.0f * Unit, FxShapes::Rgb(20, 9, 34, 0.92f));
+		constexpr int PIECES = 24;
+		const float Fill = std::clamp(m_SfxSpeed / 2400.0f, 0.0f, 1.0f) * PIECES;
+		for(int i = 0; i < PIECES; i++)
+		{
+			const vec2 At = Panel + vec2((-96.0f + i * 8.0f) * Unit, 0.0f);
+			const float Lit = std::clamp(Fill - i, 0.0f, 1.0f);
+			const ColorRGBA Color = FxShapes::MixColor(FxShapes::Rgb(62, 40, 92, 0.75f), Heat((float)i / (PIECES - 1)), Lit);
+			Painter.Quad(At + vec2(2.5f, -4.0f) * Unit, At + vec2(8.5f, -4.0f) * Unit, At + vec2(0.0f, 4.0f) * Unit, At + vec2(6.0f, 4.0f) * Unit, Color, Color, Color, Color);
+		}
+		if(Fill > 0.2f)
+		{
+			Painter.Additive(true);
+			Painter.Glow(Panel + vec2((-96.0f + std::min(Fill, (float)PIECES) * 8.0f) * Unit, 0.0f), 30.0f * Unit, FxShapes::Solid(Heat(Fill / PIECES), 0.8f));
+			Painter.Additive(false);
 		}
 	}
+	Painter.Finish();
 
 	if(Meter)
 	{
-		const float W = Size.x * 0.26f, H = Size.y * 0.012f;
-		const float X = Center.x - W / 2.0f, Y = View.m_BottomRight.y - Size.y * 0.075f;
-		const float Fill = std::clamp(m_SfxSpeed / 2400.0f, 0.0f, 1.0f);
-		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 0.08f);
-		IGraphics::CQuadItem Back(X, Y, W, H);
-		Graphics()->QuadsDrawTL(&Back, 1);
-		const float Pw = std::clamp((m_SfxSpeed - 520.0f) / 1800.0f, 0.0f, 1.0f);
-		const ColorRGBA FillTint = Heat(Pw);
-		Graphics()->SetColor4(Cold.WithAlpha(0.8f), FillTint.WithAlpha(0.9f), Cold.WithAlpha(0.8f), FillTint.WithAlpha(0.9f));
-		IGraphics::CQuadItem Bar(X, Y, W * Fill, H);
-		Graphics()->QuadsDrawTL(&Bar, 1);
-	}
-
-	Graphics()->QuadsEnd();
-	Graphics()->BlendNormal();
-
-	if(Meter)
-	{
-		const float FontSize = Size.y * 0.028f;
-		char aBuf[32];
-		str_format(aBuf, sizeof(aBuf), "%.1f бл/с", m_SfxSpeed / 32.0f);
-		const float TextW = TextRender()->TextWidth(FontSize, aBuf, -1, -1.0f);
-		TextRender()->TextColor(0.9f, 0.85f, 1.0f, 0.9f);
-		TextRender()->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.5f);
-		TextRender()->Text(Center.x - TextW / 2.0f, View.m_BottomRight.y - Size.y * 0.075f - FontSize * 1.25f, FontSize, aBuf, -1.0f);
+		char aBuf[16], aUnit[16];
+		str_format(aBuf, sizeof(aBuf), "%.1f", Speed);
+		str_copy(aUnit, "бл/с");
+		const float FontSize = 17.0f * Unit, Small = 9.0f * Unit;
+		const float TextW = TextRender()->TextWidth(FontSize, aBuf);
+		const float UnitW = TextRender()->TextWidth(Small, aUnit);
+		const float X = Center.x - (TextW + 3.0f * Unit + UnitW) / 2.0f;
+		const float Y = Panel.y - 9.0f * Unit - FontSize * 1.15f;
+		const ColorRGBA Number = FxShapes::MixColor(Heat(std::clamp(m_SfxSpeed / 2400.0f, 0.0f, 1.0f)), ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), 0.6f);
+		TextRender()->TextOutlineColor(0.12f, 0.04f, 0.22f, 0.85f);
+		TextRender()->TextColor(Number.r, Number.g, Number.b, 0.95f);
+		TextRender()->Text(X, Y, FontSize, aBuf);
+		TextRender()->TextColor(0.72f, 0.6f, 0.9f, 0.9f);
+		TextRender()->Text(X + TextW + 3.0f * Unit, Y + FontSize - Small, Small, aUnit);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 		TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
 	}
-	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 // Линейка блоков: клавиша (команда ruler) ставит начало, затем конец, затем сбрасывает. Выделенные блоки подсвечиваются зелёным.

@@ -297,7 +297,11 @@ class CVisuals : public CComponent
 	void SpawnRing(vec2 Pos, float MaxRadius, ColorRGBA Color, bool Flat = true);
 	void SpawnStar(vec2 Pos, vec2 Vel, float Life, float Size, float AlphaScale, ColorRGBA Color, float Gravity = 0.0f);
 	void UpdateAutoSkin(float DeltaTime);
+	// draws one layer of the background, defined and only used in visuals.cpp
+	template<typename TDraw>
+	void DrawBackgroundLayer(vec2 Center, float Zoom, float Parallax, TDraw Draw);
 	int m_AutoSkinIndex = -1;
+	float m_ScarfSway = 0.0f;
 	float m_AutoHue = 0.0f;
 	void DrawFlatCircle(IGraphics::CTextureHandle Texture, vec2 Center, float Radius, float Angle, float Squash, ColorRGBA Color) const;
 	void DrawWavy(IGraphics::CTextureHandle Texture, vec2 Center, float Width, float Height, float Rotation, bool Flip, ColorRGBA Color, float WaveAmp, float WaveSpeed, float Phase) const;
@@ -315,16 +319,19 @@ public:
 	void OnReset() override;
 	void OnRender() override;
 
-	// Only called for the own tee. Position is the tee position, BodyPos the center of the tee body.
-	// Called every frame (also when all effects are off) so that the state stays in sync.
-	// Aura and sparkle trail are drawn behind the tee, so this has to be called before the tee is rendered.
 	// the textures of the soft light and of the sparkle, also used by the other effects
 	IGraphics::CTextureHandle GlowTexture() const { return m_GlowTexture; }
 	IGraphics::CTextureHandle StarTexture() const { return m_StarTexture; }
 
+	// the winter night instead of the background of the map and the fireworks in the sky, in world coordinates
+	void RenderWinterBackground(vec2 Center, float Zoom);
+	void RenderSkySalute(vec2 Center, float Zoom);
+
+	// The next functions are only called for the own tee.
 	// cape behind the tee, it hangs to the floor and streams out when moving
-	void RenderCape(vec2 Position, vec2 BodyPos, float TeeSize, float Alpha, vec2 LookDir, vec2 Vel, bool InAir);
-	void RenderBehindTee(vec2 BodyPos, float TeeSize, float Alpha, ColorRGBA TeeColor);
+	void RenderCape(vec2 Position, float TeeSize, float Alpha, vec2 LookDir, vec2 Vel, bool InAir);
+	// ages the echoes and draws the sparkle trail, called before the tee is rendered
+	void RenderBehindTee();
 	// Hat, pet and effect spawning, drawn on top of the tee. LookDir is the aim direction,
 	// Vel the velocity of the tee in units per tick.
 	void RenderTeeAccessories(vec2 Position, vec2 BodyPos, float TeeSize, float Alpha, vec2 LookDir, vec2 Vel, bool InAir, int Jumped, ColorRGBA TeeColor);

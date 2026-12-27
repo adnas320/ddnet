@@ -2,6 +2,7 @@
 #include "fx_painter.h"
 #include "fx_shapes.h"
 #include "visuals.h"
+#include "winter_scene.h"
 
 #include <base/color.h>
 
@@ -158,18 +159,30 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	DoToggle(Card, g_Config.m_ClHudArrows, "Показывать за краем экрана");
 	DoToggle(Card, g_Config.m_ClHudArrowsTeam, "Только своя команда", true);
 
-	Card = BeginCard(Right, "Радар для кога", 7);
+	Card = BeginCard(Right, "Радар для кога", 12);
 	DoToggle(Card, g_Config.m_ClHudRadar, "Включить радар");
 	DoToggle(Card, g_Config.m_ClHudRadarTeam, "Только своя команда");
 	DoToggle(Card, g_Config.m_ClHudRadarMap, "Показывать карту вокруг");
 	DoToggle(Card, g_Config.m_ClHudRadarTextures, "Блоки как в энтити");
+	DoToggle(Card, g_Config.m_ClHudRadarItems, "Оружие, сердца и щиты");
+	DoToggle(Card, g_Config.m_ClHudRadarNames, "Ники на радаре");
+	{
+		static CButtonContainer s_RadarTees;
+		CUIRect Row = NextRow(Card, false);
+		if(DoButton_Menu(&s_RadarTees, g_Config.m_ClHudRadarTees ? "Игроки: точки" : "Игроки: тишки", 0, &Row))
+			g_Config.m_ClHudRadarTees ^= 1;
+		Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClHudRadarTeeSize, &g_Config.m_ClHudRadarTeeSize, &Row, "Размер игроков", 60, 200, &CUi::ms_LinearScrollbarScale, 0u, "%");
+		Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClHudRadarBack, &g_Config.m_ClHudRadarBack, &Row, "Тёмный фон", 0, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
+	}
 	{
 		CUIRect Row = NextRow(Card, false);
 		Ui()->DoScrollbarOption(&g_Config.m_ClHudRadarRange, &g_Config.m_ClHudRadarRange, &Row, "Дальность", 15, 120, &CUi::ms_LinearScrollbarScale, 0u, " тайлов");
 		Row = NextRow(Card, false);
 		Ui()->DoScrollbarOption(&g_Config.m_ClHudRadarSize, &g_Config.m_ClHudRadarSize, &Row, "Размер", 60, 180, &CUi::ms_LinearScrollbarScale, 0u, "%");
 		Row = NextRow(Card, true);
-		Ui()->DoLabel(&Row, "Видны те, кого присылает сервер", 11.0f, TEXTALIGN_ML);
+		Ui()->DoLabel(&Row, "Только где сервер разрешает зум", 11.0f, TEXTALIGN_ML);
 	}
 	RenderVisualsFx(VISUALS_FX_HUD_EDITOR, Right);
 
@@ -292,8 +305,7 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 
 	RenderVisualsFx(VISUALS_FX_XMAS, Middle);
 
-	Card = BeginCard(Right, "Эффекты тишки", 5);
-	DoToggle(Card, g_Config.m_ClVisualsAura, "Аура цвета скина");
+	Card = BeginCard(Right, "Эффекты тишки", 4);
 	DoToggle(Card, g_Config.m_ClVisualsTrail, "Радужный след");
 	DoToggle(Card, g_Config.m_ClVisualsJumpRings, "Кольца при прыжке");
 	DoToggle(Card, g_Config.m_ClVisualsEcho, "Шлейф из копий тии");
@@ -309,35 +321,63 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsEchoAlpha, &g_Config.m_ClVisualsEchoAlpha, &Row, "Видимость", 10, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
 	}
 
-	Card = BeginCard(Right, "Плащ", 6);
 	{
+		static const char *const s_apCapes[FxShapes::NUM_CAPES] = {"Без плаща", "Королевский", "RGB", "Тёмный", "Ночь", "Комета", "Неон", "Пламя", "Ледяной", "Новогодний", "Пицца", "404", "Бумага"};
+		static bool s_CapeOpen = false;
 		static CButtonContainer s_CapeButton;
-		static const char *const s_apCapes[FxShapes::NUM_CAPES] = {"Выключен", "Королевский", "RGB", "Тёмный с маской", "Звёздная ночь", "Герой-комета", "Неоновый герой", "Пламя", "Ледяной", "Новогодний", "Мем: пицца", "Мем: 404", "Мем: туалетная бумага"};
-		char aText[96];
-		str_format(aText, sizeof(aText), "Плащ: %s", s_apCapes[std::clamp(g_Config.m_ClVisualsCape, 0, FxShapes::NUM_CAPES - 1)]);
-		CUIRect Button = NextRow(Card, false);
-		if(DoButton_Menu(&s_CapeButton, aText, 0, &Button))
-			g_Config.m_ClVisualsCape = (g_Config.m_ClVisualsCape + 1) % FxShapes::NUM_CAPES;
-		static CButtonContainer s_CapeBackButton;
-		Button = NextRow(Card, false);
-		if(DoButton_Menu(&s_CapeBackButton, "Предыдущий плащ", 0, &Button))
-			g_Config.m_ClVisualsCape = (g_Config.m_ClVisualsCape + FxShapes::NUM_CAPES - 1) % FxShapes::NUM_CAPES;
-
-		// the preview: the cape while running to the right, the tee is only a circle
-		CUIRect Preview;
-		Card.HSplitTop(4.0f * ROW_HEIGHT + 3.0f * ROW_SPACING, &Preview, &Card);
-		Preview.Draw(ColorRGBA(0.5f, 0.65f, 0.85f, 0.55f), IGraphics::CORNER_ALL, 8.0f);
-		if(g_Config.m_ClVisualsCape != FxShapes::CAPE_OFF)
-		{
-			const vec2 Body(Preview.x + Preview.w * 0.72f, Preview.y + Preview.h * 0.5f);
-			const float Time = (float)std::fmod(Client()->LocalTime(), 10000.0);
-			Ui()->ClipEnable(&Preview);
+		static CButtonContainer s_aCapeTiles[FxShapes::NUM_CAPES];
+		constexpr int TILE_COLUMNS = 3;
+		constexpr int TILE_ROWS = (FxShapes::NUM_CAPES + TILE_COLUMNS - 1) / TILE_COLUMNS;
+		constexpr float TILE_HEIGHT = 62.0f;
+		// the grid takes as much height as this many rows of the card
+		const int GridRows = (int)std::ceil((TILE_ROWS * TILE_HEIGHT + ROW_SPACING) / (ROW_HEIGHT + ROW_SPACING));
+		Card = BeginCard(Right, "Плащ", s_CapeOpen ? 1 + GridRows : 6);
+		const float Time = (float)std::fmod(Client()->LocalTime(), 10000.0);
+		// the cape of a tee which runs to the right, the tee is only a black circle
+		const auto DrawCape = [&](const CUIRect &Area, int Type, float TeeSize) {
+			const vec2 Body(Area.x + Area.w * 0.68f, Area.y + Area.h * 0.45f);
+			Ui()->ClipEnable(&Area);
 			CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
-			FxShapes::Cape(Painter, FxShapes::SCape{g_Config.m_ClVisualsCape, Body, Body.y + 18.0f, 64.0f, 1.0f, -0.85f, 0.0f, Time, 1.0f});
-			Painter.Disc(Body, 25.0f, ColorRGBA(0.05f, 0.05f, 0.05f, 1.0f));
-			Painter.Disc(Body, 22.0f, ColorRGBA(0.95f, 0.72f, 0.35f, 1.0f));
+			FxShapes::Cape(Painter, FxShapes::SCape{Type, Body, Body.y + TeeSize * 0.34f, TeeSize, 1.0f, -0.85f, 0.0f, Time, 1.0f});
+			Painter.Disc(Body, TeeSize * 0.4f, ColorRGBA(0.02f, 0.02f, 0.02f, 1.0f));
 			Painter.Finish();
 			Ui()->ClipDisable();
+		};
+
+		const int Current = std::clamp(g_Config.m_ClVisualsCape, 0, FxShapes::NUM_CAPES - 1);
+		char aText[96];
+		str_format(aText, sizeof(aText), s_CapeOpen ? "Закрыть список" : "Выбрать плащ: %s", s_apCapes[Current]);
+		CUIRect Button = NextRow(Card, false);
+		if(DoButton_Menu(&s_CapeButton, aText, s_CapeOpen, &Button))
+			s_CapeOpen = !s_CapeOpen;
+
+		if(s_CapeOpen)
+		{
+			const float TileWidth = Card.w / TILE_COLUMNS;
+			for(int i = 0; i < FxShapes::NUM_CAPES; i++)
+			{
+				const CUIRect Tile{Card.x + (i % TILE_COLUMNS) * TileWidth + 2.0f, Card.y + (i / TILE_COLUMNS) * TILE_HEIGHT + 2.0f, TileWidth - 4.0f, TILE_HEIGHT - 4.0f};
+				const bool Hot = Ui()->MouseInside(&Tile);
+				Tile.Draw(i == Current ? ColorRGBA(0.55f, 0.35f, 0.85f, 0.75f) : ColorRGBA(0.5f, 0.65f, 0.85f, Hot ? 0.6f : 0.3f), IGraphics::CORNER_ALL, 6.0f);
+				if(Ui()->DoButtonLogic(&s_aCapeTiles[i], 0, &Tile, BUTTONFLAG_LEFT))
+				{
+					g_Config.m_ClVisualsCape = i;
+					s_CapeOpen = false;
+				}
+				CUIRect Picture = Tile, Name;
+				Picture.HSplitBottom(12.0f, &Picture, &Name);
+				if(i != FxShapes::CAPE_OFF)
+					DrawCape(Picture, i, 30.0f);
+				Ui()->DoLabel(&Name, s_apCapes[i], 9.0f, TEXTALIGN_MC);
+			}
+		}
+		else
+		{
+			CUIRect Preview;
+			Card.HSplitTop(5.0f * ROW_HEIGHT + 4.0f * ROW_SPACING, &Preview, &Card);
+			Preview.Draw(ColorRGBA(0.5f, 0.65f, 0.85f, 0.55f), IGraphics::CORNER_ALL, 8.0f);
+			if(Current != FxShapes::CAPE_OFF)
+				DrawCape(Preview, Current, 64.0f);
 		}
 	}
 
@@ -371,24 +411,103 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsNameSpeed, &g_Config.m_ClVisualsNameSpeed, &Row, "Скорость", 1, 10, &CUi::ms_LinearScrollbarScale, 0u, "");
 	}
 
-	Card = BeginCard(Middle, "Автосмена скина", 2);
+	Card = BeginCard(Middle, "Переливание тишки (видите вы)", 3);
+	DoToggle(Card, g_Config.m_ClRainbowTee, "Тишка переливается");
 	{
-		static CButtonContainer s_AutoSkinButton;
-		const char *apModes[3] = {"Выключена", "Меняет цвета скина", "Меняет весь скин"};
-		char aText[64];
-		str_format(aText, sizeof(aText), "Режим: %s", apModes[std::clamp(g_Config.m_ClVisualsAutoSkin, 0, 2)]);
-		CUIRect Button = NextRow(Card, false);
-		if(DoButton_Menu(&s_AutoSkinButton, aText, 0, &Button))
-			g_Config.m_ClVisualsAutoSkin = (g_Config.m_ClVisualsAutoSkin + 1) % 3;
-		CUIRect Row = NextRow(Card, true);
-		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsAutoSkinInterval, &g_Config.m_ClVisualsAutoSkinInterval, &Row, "Каждые", 5, 120, &CUi::ms_LinearScrollbarScale, 0u, " сек");
+		static CButtonContainer s_RainbowStyle;
+		static const char *const s_apStyles[3] = {"Радуга", "Свои цвета плавно", "Свои цвета резко"};
+		CUIRect Row = NextRow(Card, false);
+		if(DoButton_Menu(&s_RainbowStyle, s_apStyles[std::clamp(g_Config.m_ClRainbowStyle, 0, 2)], 0, &Row))
+			g_Config.m_ClRainbowStyle = (g_Config.m_ClRainbowStyle + 1) % 3;
+		Row = NextRow(Card, true);
+		Ui()->DoScrollbarOption(&g_Config.m_ClRainbowSpeed, &g_Config.m_ClRainbowSpeed, &Row, "Скорость", 1, 10, &CUi::ms_LinearScrollbarScale, 0u, "");
 	}
 
-	Card = BeginCard(Right, "Новогодняя шапка", 2);
+	Card = BeginCard(Middle, "Смена скинов (видят все)", 9);
+	{
+		// the change is on while the skins or the colors on the server are changed
+		bool Skins = g_Config.m_ClVisualsAutoSkin && g_Config.m_ClVisualsAutoSkinList;
+		int Colors = g_Config.m_ClVisualsAutoSkin ? g_Config.m_ClVisualsAutoSkinColors : 0;
+		bool Changed = false;
+		static int s_SkinsId;
+		CUIRect Row = NextRow(Card, false);
+		if(DoButton_CheckBox(&s_SkinsId, "Менять скины по списку", Skins, &Row))
+		{
+			Skins = !Skins;
+			Changed = true;
+		}
+		static CButtonContainer s_ColorsButton;
+		static const char *const s_apColors[3] = {"Цвета на сервере не менять", "Цвета на сервере: радуга", "Цвета на сервере: случайные"};
+		Row = NextRow(Card, false);
+		if(DoButton_Menu(&s_ColorsButton, s_apColors[std::clamp(Colors, 0, 2)], 0, &Row))
+		{
+			Colors = (Colors + 1) % 3;
+			Changed = true;
+		}
+		if(Changed)
+		{
+			g_Config.m_ClVisualsAutoSkinList = Skins;
+			g_Config.m_ClVisualsAutoSkinColors = Colors;
+			g_Config.m_ClVisualsAutoSkin = Skins || Colors != 0;
+		}
+		Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsAutoSkinInterval, &g_Config.m_ClVisualsAutoSkinInterval, &Row, "Каждые", 6, 120, &CUi::ms_LinearScrollbarScale, 0u, " сек");
+
+		static CLineInput s_aInputs[5] = {
+			CLineInput(g_Config.m_ClVisualsAutoSkin1, sizeof(g_Config.m_ClVisualsAutoSkin1)),
+			CLineInput(g_Config.m_ClVisualsAutoSkin2, sizeof(g_Config.m_ClVisualsAutoSkin2)),
+			CLineInput(g_Config.m_ClVisualsAutoSkin3, sizeof(g_Config.m_ClVisualsAutoSkin3)),
+			CLineInput(g_Config.m_ClVisualsAutoSkin4, sizeof(g_Config.m_ClVisualsAutoSkin4)),
+			CLineInput(g_Config.m_ClVisualsAutoSkin5, sizeof(g_Config.m_ClVisualsAutoSkin5))};
+		static CButtonContainer s_aCurrentButtons[5];
+		for(int i = 0; i < 5; i++)
+		{
+			CUIRect Line = NextRow(Card, false), Edit, Current;
+			Line.VSplitRight(80.0f, &Edit, &Current);
+			Edit.VSplitRight(4.0f, &Edit, nullptr);
+			s_aInputs[i].SetEmptyText("Имя скина");
+			Ui()->DoEditBox(&s_aInputs[i], &Edit, 12.0f);
+			if(DoButton_Menu(&s_aCurrentButtons[i], "Мой скин", 0, &Current))
+				s_aInputs[i].Set(g_Config.m_ClPlayerSkin);
+		}
+		Row = NextRow(Card, true);
+		Ui()->DoLabel(&Row, "Сервер принимает смену не чаще раза в 5 сек", 10.0f, TEXTALIGN_ML);
+	}
+
+	Card = BeginCard(Right, "Новогодний наряд", 10);
 	DoToggle(Card, g_Config.m_ClVisualsWinterHat, "Шапка на вашей тишке");
 	{
-		CUIRect Row = NextRow(Card, true);
-		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsWinterHatScale, &g_Config.m_ClVisualsWinterHatScale, &Row, "Размер шапки (большие тии — больше)", 50, 300, &CUi::ms_LinearScrollbarScale, 0u, "%");
+		static const char *const s_apHats[WinterScene::NUM_HATS] = {"Санта", "Колпак эльфа", "Оленьи рога", "Шапка с помпоном", "Наушники"};
+		static CButtonContainer s_HatButton, s_ScarfReset;
+		char aText[64];
+		str_format(aText, sizeof(aText), "Шапка: %s", s_apHats[std::clamp(g_Config.m_ClVisualsHatType, 0, (int)WinterScene::NUM_HATS - 1)]);
+		CUIRect Row = NextRow(Card, false);
+		if(DoButton_Menu(&s_HatButton, aText, 0, &Row))
+			g_Config.m_ClVisualsHatType = (g_Config.m_ClVisualsHatType + 1) % WinterScene::NUM_HATS;
+		Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClVisualsWinterHatScale, &g_Config.m_ClVisualsWinterHatScale, &Row, "Размер шапки", 50, 300, &CUi::ms_LinearScrollbarScale, 0u, "%");
+		DoToggle(Card, g_Config.m_ClVisualsScarf, "Шарф");
+		DoColor(Card, s_ScarfReset, g_Config.m_ClVisualsScarfColor, 65461u, "Цвет шарфа");
+
+		CUIRect Preview;
+		Card.HSplitTop(5.0f * ROW_HEIGHT + 4.0f * ROW_SPACING, &Preview, &Card);
+		Preview.Draw(ColorRGBA(0.5f, 0.65f, 0.85f, 0.55f), IGraphics::CORNER_ALL, 8.0f);
+		const float Time = (float)std::fmod(Client()->LocalTime(), 10000.0);
+		const vec2 Body(Preview.x + Preview.w / 2.0f, Preview.y + Preview.h * 0.58f);
+		Ui()->ClipEnable(&Preview);
+		CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
+		Painter.Disc(Body, 26.0f, ColorRGBA(0.02f, 0.02f, 0.02f, 1.0f));
+		if(g_Config.m_ClVisualsScarf)
+			WinterScene::Scarf(Painter, Body, 64.0f, 0.3f, Time, color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClVisualsScarfColor)), 1.0f);
+		if(g_Config.m_ClVisualsWinterHat && g_Config.m_ClVisualsHatType != WinterScene::HAT_SANTA)
+			WinterScene::Hat(Painter, g_Config.m_ClVisualsHatType, Body, 64.0f, 1.0f, 0.0f, Time, 1.0f);
+		Painter.Finish();
+		if(g_Config.m_ClVisualsWinterHat && g_Config.m_ClVisualsHatType == WinterScene::HAT_SANTA)
+		{
+			Graphics()->TextureClear();
+			Ui()->DoLabel(&Preview, "Шапка Санты видна в игре", 10.0f, TEXTALIGN_BC);
+		}
+		Ui()->ClipDisable();
 	}
 
 	EndGroup(3);
