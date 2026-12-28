@@ -988,6 +988,8 @@ MACRO_CONFIG_INT(ClPaintKey, cl_paint_key, 0, 0, 1023, CFGFLAG_CLIENT | CFGFLAG_
 MACRO_CONFIG_COL(ClPaintColor, cl_paint_color, 14942130, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Drawing color")
 MACRO_CONFIG_INT(ClPaintRainbow, cl_paint_rainbow, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Rainbow drawing")
 MACRO_CONFIG_INT(ClPaintWidth, cl_paint_width, 8, 2, 40, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Width of the drawing")
+MACRO_CONFIG_INT(ClPaintStamp, cl_paint_stamp, 0, 0, 16, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Drawing tool: 0 pencil, 1-16 stamps")
+MACRO_CONFIG_INT(ClPaintStampSize, cl_paint_stamp_size, 100, 30, 300, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Size of the stamps in percent")
 MACRO_CONFIG_INT(ClPaintLifetime, cl_paint_lifetime, 60, 0, 180, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Seconds until a drawing disappears (0 = never)")
 MACRO_CONFIG_INT(ClBindWheelKey, cl_bindwheel_key, 0, 0, 1023, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Key that opens the bind wheel (0 = none)")
 MACRO_CONFIG_INT(ClBindWheelEnabled, cl_bindwheel_enabled, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Enable the bind wheel")

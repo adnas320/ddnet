@@ -2874,6 +2874,7 @@ if(CLIENT)
     editor_trackers.h
     editor_ui.cpp
     editor_ui.h
+    entity_art.cpp
     enums.h
     envelope_editor.cpp
     envelope_editor.h

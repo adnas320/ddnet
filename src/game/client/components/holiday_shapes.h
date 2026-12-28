@@ -325,6 +325,155 @@ namespace HolidayShapes
 			P.Disc(Base + vec2(18.0f, -38.0f), 3.4f, Rgb(250, 248, 244));
 		}
 	}
+	// ---- stamps of the drawing tool: everything from above and a few more ----
+	enum
+	{
+		STAMP_HEART = NUM_DECOR,
+		STAMP_SMILE,
+		STAMP_CROWN,
+		STAMP_FLOWER,
+		STAMP_DUCK,
+		STAMP_FIREWORK,
+		NUM_STAMPS,
+	};
+
+	// draws through another painter, scaled around a point and faded
+	template<typename TPainter>
+	struct CScaledPainter
+	{
+		TPainter &m_P;
+		vec2 m_Origin;
+		float m_Scale;
+		float m_Alpha;
+
+		vec2 Map(vec2 Pos) const { return m_Origin + (Pos - m_Origin) * m_Scale; }
+		ColorRGBA Fade(ColorRGBA Color) const
+		{
+			Color.a *= m_Alpha;
+			return Color;
+		}
+		void Additive(bool Enable) { m_P.Additive(Enable); }
+		void Disc(vec2 Center, float Radius, ColorRGBA Color) { m_P.Disc(Map(Center), Radius * m_Scale, Fade(Color)); }
+		void Glow(vec2 Center, float Size, ColorRGBA Color) { m_P.Glow(Map(Center), Size * m_Scale, Fade(Color)); }
+		void Star(vec2 Center, float Size, float Angle, ColorRGBA Color) { m_P.Star(Map(Center), Size * m_Scale, Angle, Fade(Color)); }
+		void Quad(vec2 A, vec2 B, vec2 C, vec2 D, ColorRGBA CA, ColorRGBA CB, ColorRGBA CC, ColorRGBA CD)
+		{
+			m_P.Quad(Map(A), Map(B), Map(C), Map(D), Fade(CA), Fade(CB), Fade(CC), Fade(CD));
+		}
+	};
+
+	// Center is the middle of the picture, at scale 1 it is about 90 units big
+	template<typename TPainter>
+	void Stamp(TPainter &Target, int Type, vec2 Center, float Scale, float Alpha, float Time, int Seed)
+	{
+		if(Type < 0 || Type >= NUM_STAMPS)
+			return;
+		CScaledPainter<TPainter> P{Target, Center, Scale, Alpha};
+		const vec2 C = Center;
+		if(Type < NUM_DECOR)
+		{
+			// the things stand on a floor, so their bottom is below the middle
+			const float Down = Type == DECOR_TREE ? 60.0f : Type == DECOR_SNOWMAN || Type == DECOR_HOOK ? 48.0f :
+								Type == DECOR_TOILET                                ? 36.0f :
+														      28.0f;
+			Decor(P, Type, C + vec2(0.0f, Down), Time, Seed, false, false);
+		}
+		else if(Type == STAMP_HEART)
+		{
+			const float Beat = 1.0f + 0.07f * std::max(0.0f, std::sin(Time * 5.0f + Seed));
+			const ColorRGBA Red = Rgb(232, 44, 84), Deep = Rgb(178, 20, 66);
+			P.Disc(C + vec2(-16.0f, -10.0f) * Beat, 20.0f * Beat, Red);
+			P.Disc(C + vec2(16.0f, -10.0f) * Beat, 20.0f * Beat, Red);
+			P.Quad(C + vec2(-33.0f, 0.0f) * Beat, C + vec2(33.0f, 0.0f) * Beat, C + vec2(0.0f, 36.0f) * Beat, C + vec2(0.0f, 36.0f) * Beat, Red, Red, Deep, Deep);
+			P.Disc(C + vec2(-21.0f, -17.0f) * Beat, 6.0f, Rgb(255, 160, 180));
+		}
+		else if(Type == STAMP_SMILE)
+		{
+			P.Disc(C, 36.0f, Rgb(190, 130, 20));
+			P.Disc(C, 32.0f, Rgb(255, 214, 60));
+			const bool Wink = std::fmod(Time + Seed, 4.0f) < 0.25f;
+			P.Disc(C + vec2(-12.0f, -9.0f), 5.0f, Rgb(50, 30, 24));
+			if(Wink)
+				Line(P, C + vec2(7.0f, -9.0f), C + vec2(17.0f, -9.0f), 4.0f, 4.0f, Rgb(50, 30, 24), Rgb(50, 30, 24));
+			else
+				P.Disc(C + vec2(12.0f, -9.0f), 5.0f, Rgb(50, 30, 24));
+			for(int i = 0; i < 6; i++)
+			{
+				const float A0 = pi * (0.18f + 0.64f * i / 6.0f), A1 = pi * (0.18f + 0.64f * (i + 1) / 6.0f);
+				Line(P, C + vec2(std::cos(A0), std::sin(A0)) * 20.0f, C + vec2(std::cos(A1), std::sin(A1)) * 20.0f, 4.5f, 4.5f, Rgb(120, 50, 30), Rgb(120, 50, 30));
+			}
+		}
+		else if(Type == STAMP_CROWN)
+		{
+			const ColorRGBA Gold = Rgb(255, 206, 62), Dark = Rgb(206, 140, 24);
+			static const float s_aTips[5] = {-34.0f, -17.0f, 0.0f, 17.0f, 34.0f};
+			for(int i = 0; i < 5; i++)
+			{
+				const vec2 Tip = C + vec2(s_aTips[i], i % 2 == 0 ? -28.0f : -10.0f);
+				Triangle(P, C + vec2(s_aTips[i] - 10.0f, 8.0f), C + vec2(s_aTips[i] + 10.0f, 8.0f), Tip, Gold);
+				if(i % 2 == 0)
+					P.Disc(Tip, 5.0f, Gold);
+			}
+			Rect(P, C.x - 42.0f, C.y + 6.0f, 84.0f, 18.0f, Gold, Dark);
+			P.Disc(C + vec2(0.0f, 15.0f), 6.0f, Rgb(220, 40, 70));
+			P.Disc(C + vec2(-24.0f, 15.0f), 4.5f, Rgb(60, 170, 255));
+			P.Disc(C + vec2(24.0f, 15.0f), 4.5f, Rgb(80, 220, 120));
+			P.Additive(true);
+			P.Star(C + vec2(34.0f, -28.0f), 14.0f, Time * 1.5f, Rgb(255, 245, 190, 0.5f + 0.5f * std::sin(Time * 3.0f + Seed)));
+			P.Additive(false);
+		}
+		else if(Type == STAMP_FLOWER)
+		{
+			const ColorRGBA Stem = Rgb(62, 150, 66);
+			Line(P, C + vec2(0.0f, 0.0f), C + vec2(0.0f, 44.0f), 6.0f, 6.0f, Stem, Stem);
+			Line(P, C + vec2(0.0f, 30.0f), C + vec2(20.0f, 18.0f), 10.0f, 1.0f, Stem, Stem);
+			const ColorRGBA Petal = Seed & 1 ? Rgb(255, 118, 176) : Rgb(146, 130, 255);
+			const float Turn = std::sin(Time * 1.2f + Seed) * 0.2f;
+			for(int i = 0; i < 6; i++)
+			{
+				const float A = Turn + 2.0f * pi * i / 6.0f;
+				P.Disc(C + vec2(std::cos(A), std::sin(A)) * 18.0f + vec2(0.0f, -10.0f), 13.0f, Petal);
+			}
+			P.Disc(C + vec2(0.0f, -10.0f), 12.0f, Rgb(255, 214, 60));
+		}
+		else if(Type == STAMP_DUCK)
+		{
+			const float Bob = std::sin(Time * 3.0f + Seed) * 2.0f;
+			const vec2 D = C + vec2(0.0f, Bob);
+			const ColorRGBA Yellow = Rgb(255, 216, 54), Shade = Rgb(232, 176, 30);
+			Triangle(P, D + vec2(-22.0f, 2.0f), D + vec2(-44.0f, -8.0f), D + vec2(-20.0f, 22.0f), Yellow);
+			P.Disc(D + vec2(-12.0f, 14.0f), 22.0f, Yellow);
+			P.Disc(D + vec2(10.0f, 16.0f), 20.0f, Yellow);
+			P.Disc(D + vec2(16.0f, -12.0f), 19.0f, Yellow);
+			Line(P, D + vec2(-22.0f, 14.0f), D + vec2(4.0f, 20.0f), 12.0f, 3.0f, Shade, Shade);
+			Triangle(P, D + vec2(30.0f, -14.0f), D + vec2(48.0f, -8.0f), D + vec2(30.0f, -3.0f), Rgb(255, 134, 30));
+			P.Disc(D + vec2(21.0f, -17.0f), 4.0f, Rgb(30, 24, 30));
+			P.Disc(D + vec2(22.5f, -18.5f), 1.4f, Rgb(255, 255, 255));
+			// water under the duck
+			for(int i = -3; i <= 2; i++)
+				Line(P, C + vec2(i * 15.0f, 36.0f + std::sin(Time * 2.0f + i) * 2.0f), C + vec2((i + 1) * 15.0f, 36.0f + std::sin(Time * 2.0f + i + 1) * 2.0f), 4.0f, 4.0f, Rgb(90, 170, 255), Rgb(90, 170, 255));
+		}
+		else if(Type == STAMP_FIREWORK)
+		{
+			// bursts again and again, every time in another color
+			const float Cycle = Time / 1.6f + (Seed & 7) * 0.13f;
+			const float T = Cycle - std::floor(Cycle);
+			const ColorRGBA Color = color_cast<ColorRGBA>(ColorHSLA(std::fmod(std::floor(Cycle) * 0.31f + Seed * 0.07f, 1.0f), 1.0f, 0.65f));
+			const float R = 46.0f * (1.0f - (1.0f - T) * (1.0f - T));
+			const float Left = 1.0f - T * T;
+			P.Additive(true);
+			P.Glow(C, 90.0f * Left, ColorRGBA(Color.r, Color.g, Color.b, 0.5f * Left));
+			for(int i = 0; i < 14; i++)
+			{
+				const float A = 2.0f * pi * i / 14.0f + (i & 1) * 0.1f;
+				const vec2 Dir(std::cos(A), std::sin(A));
+				const vec2 Pos = C + Dir * (R * (i & 1 ? 0.7f : 1.0f)) + vec2(0.0f, 14.0f * T * T);
+				Line(P, C + Dir * R * 0.5f, Pos, 0.5f, 2.5f, ColorRGBA(Color.r, Color.g, Color.b, 0.0f), ColorRGBA(Color.r, Color.g, Color.b, Left));
+				P.Star(Pos, 9.0f * Left, A, ColorRGBA(Color.r, Color.g, Color.b, Left));
+			}
+			P.Additive(false);
+		}
+	}
 }
 
 #endif

@@ -16,6 +16,8 @@ public:
 	virtual void OnClose() = 0;
 	virtual bool HasUnsavedData() const = 0;
 	virtual bool HandleMapDrop(const char *pFilename, int StorageType) = 0;
+	// a PNG file dropped onto the window while the editor is open
+	virtual bool HandleImageDrop(const char *pFilename) = 0;
 	virtual bool Load(const char *pFilename, int StorageType) = 0;
 	virtual bool Save(const char *pFilename) = 0;
 	virtual void UpdateMentions() = 0;

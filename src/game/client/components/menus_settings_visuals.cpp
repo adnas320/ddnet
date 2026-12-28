@@ -392,7 +392,7 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		CUIRect Button = NextRow(Card, false);
 		if(DoButton_Menu(&s_CapeButton, aText, s_CapeOpen, &Button))
 			s_CapeOpen = !s_CapeOpen;
-		DoToggle(Card, g_Config.m_ClVisualsMask, "Маска с ушами (и без плаща)");
+		DoToggle(Card, g_Config.m_ClVisualsMask, "Маска (своя под каждый плащ)");
 
 		if(s_CapeOpen)
 		{
@@ -428,7 +428,7 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 				const vec2 Body(Preview.x + Preview.w * 0.68f, Preview.y + Preview.h * 0.45f);
 				if(Current == FxShapes::CAPE_OFF)
 					Painter.Disc(Body, 64.0f * 0.4f, ColorRGBA(0.02f, 0.02f, 0.02f, 1.0f));
-				FxShapes::Mask(Painter, Body, 64.0f, vec2(1.0f, 0.0f), 1.0f);
+				FxShapes::Mask(Painter, g_Config.m_ClVisualsCape, Body, 64.0f, vec2(1.0f, 0.0f), Time, 1.0f);
 				Painter.Finish();
 				Ui()->ClipDisable();
 			}

@@ -618,30 +618,193 @@ namespace FxShapes
 		float m_Phase; // of the wave, the caller advances it, so a change of speed does not make the cloth jump
 	};
 
-	// a funny hero mask with pointed ears over the eyes of the tee
+	// a domino mask: two rounded ends, a bar between them and slits to look through
 	template<typename TPainter>
-	void Mask(TPainter &P, vec2 Body, float TeeSize, vec2 Look, float A)
+	void MaskBand(TPainter &P, vec2 C, float S, const ColorRGBA &Edge, const ColorRGBA &Fill)
+	{
+		const vec2 Left = C + vec2(-8.0f, 0.0f) * S, Right = C + vec2(8.0f, 0.0f) * S;
+		for(int Pass = 0; Pass < 2; Pass++)
+		{
+			const float R = (Pass == 0 ? 8.0f : 6.6f) * S;
+			const ColorRGBA &Color = Pass == 0 ? Edge : Fill;
+			P.Disc(Left, R, Color);
+			P.Disc(Right, R, Color);
+			P.Quad(Left + vec2(0.0f, -R), Right + vec2(0.0f, -R), Left + vec2(0.0f, R * 0.65f), Right + vec2(0.0f, R * 0.65f), Color, Color, Color, Color);
+		}
+	}
+
+	template<typename TPainter>
+	void MaskSlits(TPainter &P, vec2 C, float S, const ColorRGBA &Color)
+	{
+		for(int Side = -1; Side <= 1; Side += 2)
+		{
+			const vec2 Eye = C + vec2(Side * 8.0f, 0.0f) * S;
+			P.Quad(Eye + vec2(Side * 4.5f, -3.5f) * S, Eye + vec2(Side * -4.0f, -0.5f) * S, Eye + vec2(Side * 3.0f, 2.0f) * S, Eye + vec2(Side * -2.5f, 2.5f) * S, Color, Color, Color, Color);
+		}
+	}
+
+	// every cape has its own funny mask; all of them stay inside of the circle of the tee
+	template<typename TPainter>
+	void Mask(TPainter &P, int Type, vec2 Body, float TeeSize, vec2 Look, float Time, float A)
 	{
 		const float S = TeeSize / 64.0f;
-		const vec2 C = Body + vec2(Look.x * 5.0f, -5.0f + Look.y * 3.0f) * S;
-		const ColorRGBA Dark = Rgb(34, 32, 52, A), Edge = Rgb(120, 100, 190, A);
-		for(int Side = -1; Side <= 1; Side += 2)
+		const vec2 C = Body + vec2(Look.x * 4.0f, -5.0f + Look.y * 3.0f) * S;
+		const ColorRGBA White = Rgb(244, 244, 255, A), Black = Rgb(16, 14, 22, A);
+		switch(Type)
 		{
-			const vec2 EarBase = Body + vec2(Side * 15.0f, -15.0f) * S;
-			const vec2 EarTip = Body + vec2(Side * 21.0f, -34.0f) * S;
-			P.Quad(EarBase + vec2(-7.0f, 0.0f) * S, EarBase + vec2(7.0f, 2.0f) * S, EarTip, EarTip, Dark, Dark, Edge, Edge);
+		case CAPE_WEB:
+		{
+			// a red mask with a web and round goggles
+			const ColorRGBA Red = Rgb(208, 34, 46, A), Blue = Rgb(36, 70, 190, A), Thread = Rgb(30, 10, 18, A);
+			MaskBand(P, C, S, Black, Red);
+			for(int i = -2; i <= 2; i++)
+				Line(P, C + vec2(0.0f, 4.0f) * S, C + vec2(i * 6.0f, -6.5f) * S, 0.9f * S, 0.9f * S, Thread, Thread);
+			Line(P, C + vec2(-9.0f, -4.5f) * S, C + vec2(0.0f, -3.0f) * S, 0.8f * S, 0.8f * S, Thread, Thread);
+			Line(P, C + vec2(0.0f, -3.0f) * S, C + vec2(9.0f, -4.5f) * S, 0.8f * S, 0.8f * S, Thread, Thread);
+			for(int Side = -1; Side <= 1; Side += 2)
+			{
+				const vec2 Eye = C + vec2(Side * 7.5f, 0.0f) * S;
+				P.Disc(Eye, 5.2f * S, Blue);
+				P.Disc(Eye, 3.7f * S, White);
+				P.Disc(Eye + vec2(Look.x, Look.y) * 1.2f * S, 1.7f * S, Black);
+			}
+			break;
 		}
-		// the band with rounded ends
-		const vec2 Left = C + vec2(-12.0f, 0.0f) * S, Right = C + vec2(12.0f, 0.0f) * S;
-		P.Disc(Left, 9.5f * S, Dark);
-		P.Disc(Right, 9.5f * S, Dark);
-		P.Quad(Left + vec2(0.0f, -9.0f) * S, Right + vec2(0.0f, -9.0f) * S, Left + vec2(0.0f, 7.0f) * S, Right + vec2(0.0f, 7.0f) * S, Dark, Dark, Dark, Dark);
-		// slits to look through
-		const ColorRGBA White = Rgb(244, 244, 255, A);
-		for(int Side = -1; Side <= 1; Side += 2)
+		case CAPE_BRUTE:
 		{
-			const vec2 Eye = C + vec2(Side * 9.0f, 0.0f) * S;
-			P.Quad(Eye + vec2(Side * 6.0f, -4.0f) * S, Eye + vec2(Side * -5.0f, -1.0f) * S, Eye + vec2(Side * 4.0f, 2.5f) * S, Eye + vec2(Side * -3.0f, 3.0f) * S, White, White, White, White);
+			// a torn headband, angry brows and war paint
+			const ColorRGBA Purple = Rgb(112, 52, 150, A), Shade = Rgb(70, 30, 102, A), Green = Rgb(62, 150, 46, A);
+			const vec2 Band = Body + vec2(Look.x * 1.5f, -13.5f) * S;
+			P.Quad(Band + vec2(-16.0f, -2.5f) * S, Band + vec2(16.0f, -2.5f) * S, Band + vec2(-17.5f, 3.0f) * S, Band + vec2(17.5f, 3.0f) * S, Purple, Purple, Shade, Shade);
+			const float Flip = Look.x < 0.0f ? 1.0f : -1.0f;
+			const vec2 Knot = Band + vec2(Flip * 16.0f, 0.5f) * S;
+			P.Disc(Knot, 3.0f * S, Shade);
+			const float Swing = std::sin(Time * 3.0f) * 1.2f;
+			Line(P, Knot, Knot + vec2(Flip * 3.0f, 8.0f + Swing) * S, 3.4f * S, 0.8f * S, Purple, Shade);
+			Line(P, Knot, Knot + vec2(Flip * -1.0f, 9.5f - Swing) * S, 3.0f * S, 0.8f * S, Purple, Shade);
+			for(int Side = -1; Side <= 1; Side += 2)
+			{
+				Line(P, C + vec2(Side * 15.0f, -7.0f) * S, C + vec2(Side * 2.5f, -3.0f) * S, 3.0f * S, 4.0f * S, Black, Black);
+				for(int i = 0; i < 2; i++)
+					Line(P, C + vec2(Side * (7.0f + i * 4.0f), 6.5f) * S, C + vec2(Side * (5.0f + i * 4.0f), 10.5f) * S, 2.2f * S, 1.0f * S, Green, Green);
+			}
+			break;
+		}
+		case CAPE_OFF:
+		case CAPE_DARK:
+		{
+			// short pointed ears which do not stick out of the tee
+			const ColorRGBA Dark = Rgb(34, 32, 52, A), Edge = Rgb(120, 100, 190, A);
+			for(int Side = -1; Side <= 1; Side += 2)
+			{
+				const vec2 Base = Body + vec2(Look.x * 2.0f + Side * 9.0f, -9.0f) * S;
+				const vec2 Tip = Body + vec2(Look.x * 1.0f + Side * 11.0f, -20.5f) * S;
+				P.Quad(Base + vec2(-5.0f, 0.0f) * S, Base + vec2(5.0f, 0.0f) * S, Tip, Tip, Dark, Dark, Edge, Edge);
+			}
+			MaskBand(P, C, S, Edge, Dark);
+			MaskSlits(P, C, S, White);
+			break;
+		}
+		case CAPE_ROYAL:
+			MaskBand(P, C, S, Rgb(255, 209, 64, A), Rgb(172, 14, 40, A));
+			MaskSlits(P, C, S, White);
+			P.Disc(C + vec2(0.0f, -8.0f) * S, 3.2f * S, Rgb(255, 209, 64, A));
+			P.Disc(C + vec2(0.0f, -8.0f) * S, 1.6f * S, Rgb(60, 190, 255, A));
+			break;
+		case CAPE_RGB:
+		{
+			const ColorRGBA Edge = Solid(color_cast<ColorRGBA>(ColorHSLA(Frac(Time * 0.3f), 1.0f, 0.55f)), A);
+			const ColorRGBA Fill = Solid(color_cast<ColorRGBA>(ColorHSLA(Frac(Time * 0.3f + 0.35f), 0.9f, 0.45f)), A);
+			MaskBand(P, C, S, Edge, Fill);
+			MaskSlits(P, C, S, White);
+			break;
+		}
+		case CAPE_NIGHT:
+			MaskBand(P, C, S, Rgb(190, 204, 240, A), Rgb(30, 32, 92, A));
+			MaskSlits(P, C, S, Rgb(255, 240, 150, A));
+			P.Star(C + vec2(-12.0f, -5.0f) * S, 8.0f * S, Time, White);
+			P.Star(C + vec2(10.0f, 4.0f) * S, 6.0f * S, -Time, White);
+			break;
+		case CAPE_COMET:
+			MaskBand(P, C, S, Rgb(255, 200, 40, A), Rgb(214, 30, 46, A));
+			MaskSlits(P, C, S, White);
+			for(int i = -1; i <= 1; i++)
+				Line(P, C + vec2(-9.0f, -10.0f + i * 3.0f) * S, C + vec2(2.0f, -8.0f) * S, 0.5f * S, 2.5f * S, Rgb(255, 200, 40, A), Rgb(255, 230, 120, A));
+			P.Disc(C + vec2(2.0f, -8.0f) * S, 2.8f * S, Rgb(255, 230, 120, A));
+			break;
+		case CAPE_NEON:
+		{
+			// a glowing visor
+			const ColorRGBA Cyan = Solid(color_cast<ColorRGBA>(ColorHSLA(0.5f + 0.06f * std::sin(Time * 2.0f), 1.0f, 0.6f)), A);
+			MaskBand(P, C, S, Cyan, Rgb(10, 14, 24, A));
+			const float Scan = std::sin(Time * 2.5f) * 10.0f;
+			Line(P, C + vec2(-12.0f, 0.0f) * S, C + vec2(12.0f, 0.0f) * S, 2.0f * S, 2.0f * S, Cyan, Cyan);
+			P.Disc(C + vec2(Scan, 0.0f) * S, 2.4f * S, White);
+			break;
+		}
+		case CAPE_FLAME:
+		{
+			const ColorRGBA Yellow = Rgb(255, 214, 60, A), Orange = Rgb(232, 74, 14, A);
+			for(int i = -2; i <= 2; i++)
+			{
+				const float Height = 7.0f - std::abs(i) * 1.5f + std::sin(Time * 9.0f + i * 1.7f) * 1.5f;
+				const vec2 Base = C + vec2(i * 5.0f, -5.0f) * S;
+				P.Quad(Base + vec2(-3.5f, 0.0f) * S, Base + vec2(3.5f, 0.0f) * S, Base + vec2(0.0f, -Height) * S, Base + vec2(0.0f, -Height) * S, Orange, Orange, Yellow, Yellow);
+			}
+			MaskBand(P, C, S, Yellow, Orange);
+			MaskSlits(P, C, S, White);
+			break;
+		}
+		case CAPE_ICE:
+			MaskBand(P, C, S, White, Rgb(110, 175, 235, A));
+			MaskSlits(P, C, S, White);
+			Flake(P, C + vec2(0.0f, -9.0f) * S, 5.0f * S, Time * 0.6f, White);
+			break;
+		case CAPE_XMAS:
+			MaskBand(P, C, S, Rgb(30, 130, 60, A), Rgb(196, 22, 34, A));
+			MaskSlits(P, C, S, White);
+			for(int i = 0; i <= 4; i++)
+				P.Disc(C + vec2(-10.0f + i * 5.0f, -7.5f) * S, 3.0f * S, White);
+			break;
+		case CAPE_PIZZA:
+			MaskBand(P, C, S, Rgb(190, 118, 48, A), Rgb(255, 205, 70, A));
+			for(int Side = -1; Side <= 1; Side += 2)
+			{
+				// pepperoni with holes to look through
+				const vec2 Eye = C + vec2(Side * 7.5f, 0.0f) * S;
+				P.Disc(Eye, 5.0f * S, Rgb(190, 44, 28, A));
+				P.Disc(Eye, 2.6f * S, White);
+				P.Disc(Eye + vec2(Look.x, Look.y) * S, 1.3f * S, Black);
+			}
+			break;
+		case CAPE_404:
+		{
+			// pixel glasses
+			const float Pixel = 2.4f * S;
+			const auto Block = [&](float X, float Y, float W, float H, const ColorRGBA &Color) {
+				const vec2 TL = C + vec2(X, Y) * Pixel;
+				P.Quad(TL, TL + vec2(W * Pixel, 0.0f), TL + vec2(0.0f, H * Pixel), TL + vec2(W * Pixel, H * Pixel), Color, Color, Color, Color);
+			};
+			Block(-7.0f, -2.0f, 14.0f, 1.0f, Black);
+			Block(-6.0f, -1.0f, 5.0f, 2.0f, Black);
+			Block(1.0f, -1.0f, 5.0f, 2.0f, Black);
+			Block(-5.0f, 1.0f, 3.0f, 1.0f, Black);
+			Block(2.0f, 1.0f, 3.0f, 1.0f, Black);
+			Block(-5.0f, -1.0f, 1.0f, 1.0f, White);
+			Block(-4.0f, 0.0f, 1.0f, 1.0f, White);
+			Block(2.0f, -1.0f, 1.0f, 1.0f, White);
+			Block(3.0f, 0.0f, 1.0f, 1.0f, White);
+			break;
+		}
+		default:
+		{
+			// paper with torn holes
+			MaskBand(P, C, S, Rgb(150, 155, 172, A), Rgb(248, 248, 252, A));
+			MaskSlits(P, C, S, Black);
+			for(int i = 0; i < 4; i++)
+				Line(P, C + vec2(0.0f, -7.0f + i * 3.5f) * S, C + vec2(0.0f, -5.5f + i * 3.5f) * S, 1.2f * S, 1.2f * S, Rgb(150, 155, 172, A), Rgb(150, 155, 172, A));
+			break;
+		}
 		}
 	}
 
@@ -668,7 +831,7 @@ namespace FxShapes
 		constexpr int SLICES = 24;
 		constexpr int COLUMNS = 8;
 		const float TopHalf = 0.32f * Size;
-		const float HemHalf = (0.58f - 0.1f * Fly) * Size;
+		const float HemHalf = (0.42f + 0.07f * Fly) * Size;
 
 		vec2 aMid[SLICES + 1], aSide[SLICES + 1];
 		vec2 Point(Cape.m_Body.x - Cape.m_LookX * 0.04f * Size, TopY);
@@ -686,6 +849,11 @@ namespace FxShapes
 		}
 		const vec2 HemDir = normalize(vec2(std::sin(Angle), std::cos(Angle)));
 		const bool Teeth = Type == CAPE_DARK || Type == CAPE_FLAME || Type == CAPE_ICE || Type == CAPE_BRUTE;
+		// a cloth which would reach into the floor gets shorter as a whole: cutting single points off
+		// at the floor folded the hem over itself and drew stray lines under the tee
+		const float Floor = Cape.m_FloorY + (0.14f + 0.6f * Fly) * Size;
+		const float Lowest = aMid[SLICES].y + 0.5f * std::fabs(aSide[SLICES].y) + (Teeth ? 0.1f : 0.03f) * Size;
+		const float Squash = Lowest > Floor ? std::max(0.35f, (Floor - TopY) / (Lowest - TopY)) : 1.0f;
 		// the point of the cloth at height T (0 shoulders, 1 hem) and U (-1 one edge, 1 the other one)
 		const auto At = [&](float T, float U) {
 			const float Scaled = std::clamp(T, 0.0f, 1.0f) * SLICES;
@@ -697,10 +865,8 @@ namespace FxShapes
 			// the hem hangs in points
 			if(!Teeth)
 				Pos += HemDir * (std::cos(U * pi * 4.0f) * 0.085f + std::cos(U * 5.0f + 1.0f) * 0.035f) * Size * (0.45f + 0.55f * Fly) * T * T * T * T;
-			// on the floor the cloth lies in folds instead of being cut off straight
-			// the folds belong to the cloth and not to the place in the world, else the corners shake while moving
-			const float Floor = Cape.m_FloorY + std::sin(U * 4.3f) * 0.04f * Size + std::sin(U * 9.0f + 1.3f) * 0.02f * Size + Fly * 0.6f * Size;
-			Pos.y = std::min(Pos.y, Floor);
+			if(Pos.y > TopY)
+				Pos.y = TopY + (Pos.y - TopY) * Squash;
 			return Pos;
 		};
 
@@ -787,7 +953,7 @@ namespace FxShapes
 				else if(Type == CAPE_ICE || Type == CAPE_BRUTE)
 					Long = 0.09f + 0.14f * Hash(i, 5);
 				const vec2 Left = At(1.0f, U0), Right = At(1.0f, U1);
-				const vec2 Tip = (Left + Right) / 2.0f + HemDir * Long * Size + vec2(Type == CAPE_FLAME ? std::sin(Time * 8.0f + i) * 0.04f * Size : 0.0f, 0.0f);
+				const vec2 Tip = (Left + Right) / 2.0f + HemDir * Long * Squash * Size + vec2(Type == CAPE_FLAME ? std::sin(Time * 8.0f + i) * 0.04f * Size : 0.0f, 0.0f);
 				const ColorRGBA Base = Cloth(1.0f, (U0 + U1) / 2.0f);
 				const ColorRGBA End = Type == CAPE_DARK || Type == CAPE_BRUTE ? Base : Type == CAPE_FLAME ? Solid(Rgb(255, 235, 120), 0.5f * A) :
 															    Solid(Rgb(255, 255, 255), A);
@@ -884,10 +1050,13 @@ namespace FxShapes
 			const float Pixel = 0.064f * Size;
 			vec2 Corner = At(0.68f, 0.0f) - vec2(5.5f, 2.5f) * Pixel;
 			Corner.y = std::min(Corner.y, Cape.m_FloorY - 5.5f * Pixel);
-			for(int Layer = 0; Layer < 3; Layer++)
+			// behind the tee only a half of the digits would be seen, so they appear when the cloth streams out
+			const float Shown = std::clamp((Fly - 0.45f) * 3.0f, 0.0f, 1.0f);
+			for(int Layer = 0; Layer < 3 && Shown > 0.0f; Layer++)
 			{
-				const ColorRGBA Color = Layer == 0 ? Solid(Rgb(255, 40, 80), A) : Layer == 1 ? Solid(Rgb(40, 230, 255), A) :
-													       Solid(Rgb(245, 245, 250), A);
+				ColorRGBA Color = Layer == 0 ? Solid(Rgb(255, 40, 80), A) : Layer == 1 ? Solid(Rgb(40, 230, 255), A) :
+													 Solid(Rgb(245, 245, 250), A);
+				Color.a *= Shown;
 				const float Shift = Layer == 0 ? -1.3f + Glitch : Layer == 1 ? 1.3f - Glitch :
 											       0.0f;
 				for(int Digit = 0; Digit < 3; Digit++)
@@ -957,11 +1126,11 @@ namespace FxShapes
 		{
 			const ColorRGBA Fur = Solid(Rgb(250, 247, 242), A);
 			for(int i = 0; i <= 6; i++)
-				P.Disc(mix(NeckLeft, NeckRight, i / 6.0f), 0.085f * Size, Fur);
+				P.Disc(mix(NeckLeft, NeckRight, 0.16f + 0.68f * i / 6.0f), 0.07f * Size, Fur);
 			if(Type == CAPE_ROYAL)
 			{
 				for(int i = 1; i <= 5; i++)
-					P.Disc(mix(NeckLeft, NeckRight, i / 6.0f) + vec2(0.0f, (i % 2) * 0.02f * Size), 0.022f * Size, Solid(Rgb(20, 20, 26), A));
+					P.Disc(mix(NeckLeft, NeckRight, 0.16f + 0.68f * i / 6.0f) + vec2(0.0f, (i % 2) * 0.02f * Size), 0.022f * Size, Solid(Rgb(20, 20, 26), A));
 			}
 		}
 		else if(Type == CAPE_PAPER)

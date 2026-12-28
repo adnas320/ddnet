@@ -3377,6 +3377,8 @@ void CClient::Run()
 				HandleDemoPath(aFile);
 			else if(str_endswith(aFile, ".map"))
 				HandleMapPath(aFile);
+			else if(str_endswith_nocase(aFile, ".png") && m_EditorActive)
+				m_pEditor->HandleImageDrop(aFile);
 		}
 
 #if defined(CONF_AUTOUPDATE)

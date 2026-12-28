@@ -1,6 +1,8 @@
 #include "menus.h"
 
+#include "fx_painter.h"
 #include "fx_shapes.h"
+#include "holiday_shapes.h"
 #include "paint.h"
 
 #include <base/color.h>
@@ -214,6 +216,40 @@ void CMenus::RenderSettingsPaint(CUIRect MainView)
 			Paint.Undo();
 	}
 
+	// ---- stamps ----
+	Card = BeginCard(Right, "Карандаш и штампы", 14);
+	DoText(Card, "Выбери штамп и нажми клавишу рисования в игре.");
+	{
+		static const char *s_apStamps[1 + HolidayShapes::NUM_STAMPS] = {"Карандаш", "Ёлка", "Снеговик", "Подарки", "Колобок", "Крюк", "Кот", "Собака", "Какашка", "Туалет", "Гриб", "Сердце", "Смайл", "Корона", "Цветок", "Утка", "Салют"};
+		static CButtonContainer s_aStamps[1 + HolidayShapes::NUM_STAMPS];
+		constexpr int COLUMNS = 4;
+		constexpr float CELL = 52.0f;
+		CUIRect Grid;
+		Card.HSplitTop((HolidayShapes::NUM_STAMPS / COLUMNS + 1) * CELL, &Grid, &Card);
+		const float Time = (float)std::fmod(Client()->LocalTime(), 10000.0);
+		for(int i = 0; i <= HolidayShapes::NUM_STAMPS; i++)
+		{
+			CUIRect Cell(Grid.x + (i % COLUMNS) * Grid.w / COLUMNS, Grid.y + (i / COLUMNS) * CELL, Grid.w / COLUMNS, CELL);
+			Cell.Margin(2.0f, &Cell);
+			if(DoButton_Menu(&s_aStamps[i], "", g_Config.m_ClPaintStamp == i, &Cell))
+				g_Config.m_ClPaintStamp = i;
+			CUIRect Picture, Name;
+			Cell.HSplitBottom(12.0f, &Picture, &Name);
+			Ui()->DoLabel(&Name, s_apStamps[i], 9.0f, TEXTALIGN_MC);
+			if(i == 0)
+			{
+				Ui()->DoLabel(&Picture, "~", 22.0f, TEXTALIGN_MC);
+				continue;
+			}
+			CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
+			HolidayShapes::Stamp(Painter, i - 1, vec2(Picture.x + Picture.w / 2.0f, Picture.y + Picture.h / 2.0f), Picture.h / 120.0f, 1.0f, Time, i);
+			Painter.Finish();
+		}
+	}
+	{
+		CUIRect Row = NextRow(Card, true);
+		Ui()->DoScrollbarOption(&g_Config.m_ClPaintStampSize, &g_Config.m_ClPaintStampSize, &Row, "Размер штампа", 30, 300, &CUi::ms_LinearScrollbarScale, 0u, "%");
+	}
 }
 
 // ---------------------------------------------------------------- Перевод

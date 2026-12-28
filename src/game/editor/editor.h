@@ -305,6 +305,7 @@ public:
 	bool Save(const char *pFilename) override;
 	bool Load(const char *pFilename, int StorageType) override;
 	bool HandleMapDrop(const char *pFilename, int StorageType) override;
+	bool HandleImageDrop(const char *pFilename) override;
 	void LoadIngameMap();
 	void Render();
 
@@ -540,6 +541,24 @@ public:
 	CImageInfo m_TileArtImageInfo;
 	char m_aTileArtFilename[IO_MAX_PATH_LENGTH];
 	void TileArtCheckColors();
+
+	// picture out of entities
+	static constexpr int NUM_ENTITY_ART_TILES = 6;
+	CImageInfo m_EntityArtImage;
+	std::vector<unsigned char> m_vEntityArtTiles;
+	int m_EntityArtWidth = 100;
+	int m_EntityArtHeight = 0;
+	int m_EntityArtOutW = 0;
+	int m_EntityArtOutH = 0;
+	bool m_aEntityArtUse[NUM_ENTITY_ART_TILES] = {true, true, true, true, true, false};
+	bool m_EntityArtDither = false;
+	bool m_EntityArtWhiteAir = true;
+	bool m_EntityArtDirty = false;
+	void EntityArtConvert();
+	void EntityArtToBrush();
+	bool OpenEntityArt(const char *pFilename, int StorageType);
+	static bool CallbackAddEntityArt(const char *pFilepath, int StorageType, void *pUser);
+	static CUi::EPopupMenuFunctionResult PopupEntityArt(void *pContext, CUIRect View, bool Active);
 
 	// For quad art popups
 	CImageInfo m_QuadArtImageInfo;

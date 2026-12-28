@@ -24,7 +24,14 @@ class CHoliday : public CComponent
 
 	bool m_PetActive = false;
 	int m_PetOwner = -1;
-	vec2 m_PetPos = vec2(0.0f, 0.0f);
+	vec2 m_PetPos = vec2(0.0f, 0.0f); // where its feet are
+	vec2 m_PetVel = vec2(0.0f, 0.0f);
+	bool m_PetOnGround = false;
+	bool m_PetFlying = false; // under a balloon
+	float m_PetSide = 1.0f; // behind which side of the tee it walks
+	float m_PetStuck = 0.0f;
+	float m_PetIdle = 0.0f;
+	float m_PetHappy = 0.0f; // time left for a heart after the tee came back
 	float m_PetFacing = 1.0f;
 	float m_PetWalk = 0.0f;
 	float m_PetStep = 0.0f;
@@ -32,6 +39,8 @@ class CHoliday : public CComponent
 	void Place();
 	bool IsFree(int x, int y) const;
 	void RenderPet();
+	bool PetStandsAt(vec2 Feet) const;
+	void StepPet(vec2 Owner, float OwnerVelX, float DeltaTime);
 
 public:
 	int Sizeof() const override { return sizeof(*this); }

@@ -171,6 +171,15 @@ CUi::EPopupMenuFunctionResult CEditor::PopupMenuTools(void *pContext, CUIRect Vi
 		return CUi::POPUP_CLOSE_CURRENT;
 	}
 
+	static int s_EntityArtButton = 0;
+	View.HSplitTop(2.0f, nullptr, &View);
+	View.HSplitTop(12.0f, &Slot, &View);
+	if(pEditor->DoButton_MenuItem(&s_EntityArtButton, "Картинка в энтити", 0, &Slot, BUTTONFLAG_LEFT, "Собрать картинку из игровых блоков: хук, не хукается, килл, фриз."))
+	{
+		pEditor->m_FileBrowser.ShowFileDialog(IStorage::TYPE_ALL, CFileBrowser::EFileType::IMAGE, "Картинка в энтити", "Открыть", "mapres", "", CallbackAddEntityArt, pEditor);
+		return CUi::POPUP_CLOSE_CURRENT;
+	}
+
 	static int s_QuadArtButton = 0;
 	View.HSplitTop(2.0f, nullptr, &View);
 	View.HSplitTop(12.0f, &Slot, &View);

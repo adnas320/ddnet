@@ -441,7 +441,7 @@ void CVisuals::RenderTeeAccessories(vec2 Position, vec2 BodyPos, float TeeSize, 
 	if(g_Config.m_ClVisualsMask)
 	{
 		CFxPainter Painter(Graphics(), m_GlowTexture, m_StarTexture);
-		FxShapes::Mask(Painter, BodyPos, TeeSize, LookDir, Alpha);
+		FxShapes::Mask(Painter, g_Config.m_ClVisualsCape, BodyPos, TeeSize, LookDir, (float)std::fmod(Time, 1000.0f), Alpha);
 		Painter.Finish();
 	}
 

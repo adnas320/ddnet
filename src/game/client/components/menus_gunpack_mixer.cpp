@@ -60,6 +60,12 @@ namespace
 		CLineInputBuffered<32> m_Name;
 		bool m_Init = false;
 		int m_Stretch = 0;
+		// free mode: any cells of the grid can be taken and put anywhere
+		int m_Free = 0;
+		CMixPart m_Selection = {0, 0, 0, 0}; // in the donor, empty until something is selected
+		int m_Selecting = 0; // 0 nothing, 1 in the donor, 2 in the result
+		int m_AnchorX = 0, m_AnchorY = 0;
+		std::vector<CMixPart> m_vFreeChanged;
 	};
 
 } // namespace
@@ -143,6 +149,7 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 			S.m_ResultImage.Free();
 			S.m_ResultImage = S.m_BaseImage.DeepCopy();
 			std::fill(S.m_vChanged.begin(), S.m_vChanged.end(), 0);
+			S.m_vFreeChanged.clear();
 			S.m_ResultDirty = true;
 		}
 		else
@@ -261,7 +268,16 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 	{
 		CUIRect Row;
 		MainView.HSplitTop(20.0f, &Row, &MainView);
-		if(DoButton_CheckBox(&S.m_Stretch, "Растягивать часть на всё место, когда переносишь в другой слот", S.m_Stretch, &Row))
+		CUIRect Left, Right;
+		Row.VSplitMid(&Left, &Right, 10.0f);
+		if(DoButton_CheckBox(&S.m_Free, "Свободно: брать и ставить любые клетки", S.m_Free, &Left))
+		{
+			S.m_Free ^= 1;
+			S.m_Drag = -1;
+			S.m_Selecting = 0;
+			S.m_aStatus[0] = '\0';
+		}
+		if(DoButton_CheckBox(&S.m_Stretch, "Растягивать на всё место", S.m_Stretch, &Right))
 			S.m_Stretch ^= 1;
 	}
 	MainView.HSplitTop(4.0f, nullptr, &MainView);
@@ -271,7 +287,8 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 	MainView.HSplitBottom(22.0f, &MainView, &Bottom);
 	CUIRect PanelLeft, PanelRight;
 	MainView.VSplitMid(&PanelLeft, &PanelRight, 26.0f);
-	Ui()->DoLabel(&Bottom, S.m_aStatus, 11.0f, TEXTALIGN_MC);
+	const char *pHelp = S.m_Free ? "Выдели мышкой область слева, потом кликни справа (или растяни там рамку). Правая кнопка возвращает." : "Перетащи часть слева направо. Правая кнопка возвращает.";
+	Ui()->DoLabel(&Bottom, S.m_aStatus[0] != '\0' ? S.m_aStatus : pHelp, 11.0f, TEXTALIGN_MC);
 
 	static CButtonContainer s_aPrev[2], s_aNext[2];
 	CUIRect aImageRect[2];
@@ -328,8 +345,83 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 		}
 		return Best;
 	};
-	const int HoverDonor = PartAt(aImageRect[0]);
-	const int HoverResult = PartAt(aImageRect[1]);
+	const int HoverDonor = S.m_Free ? -1 : PartAt(aImageRect[0]);
+	const int HoverResult = S.m_Free ? -1 : PartAt(aImageRect[1]);
+
+	// the cell of the grid under the mouse, also outside of the picture while a frame is being pulled
+	const auto CellAt = [&](const CUIRect &Rect, int &X, int &Y) {
+		X = std::clamp((int)((Mouse.x - Rect.x) / Rect.w * 32.0f), 0, 31);
+		Y = std::clamp((int)((Mouse.y - Rect.y) / Rect.h * 16.0f), 0, 15);
+	};
+	const auto FrameTo = [&](const CUIRect &Rect) -> CMixPart {
+		int X, Y;
+		CellAt(Rect, X, Y);
+		return {std::min(X, S.m_AnchorX), std::min(Y, S.m_AnchorY), std::abs(X - S.m_AnchorX) + 1, std::abs(Y - S.m_AnchorY) + 1};
+	};
+	// where the selection lands when the result is only clicked: same size, kept inside of the picture
+	const auto PasteRect = [&](int X, int Y) -> CMixPart {
+		return {std::min(X, 32 - S.m_Selection.m_W), std::min(Y, 16 - S.m_Selection.m_H), S.m_Selection.m_W, S.m_Selection.m_H};
+	};
+
+	if(S.m_Free)
+	{
+		if(S.m_Selecting == 0 && Ui()->MouseButtonClicked(0))
+		{
+			for(int Side = 0; Side < 2; Side++)
+			{
+				if(Ui()->MouseInside(&aImageRect[Side]))
+				{
+					S.m_Selecting = Side + 1;
+					CellAt(aImageRect[Side], S.m_AnchorX, S.m_AnchorY);
+				}
+			}
+		}
+		if(S.m_Selecting == 1)
+		{
+			S.m_Selection = FrameTo(aImageRect[0]);
+			if(!Ui()->MouseButton(0))
+			{
+				S.m_Selecting = 0;
+				str_format(S.m_aStatus, sizeof(S.m_aStatus), "Выделено %dx%d, теперь кликни справа.", S.m_Selection.m_W, S.m_Selection.m_H);
+			}
+		}
+		else if(S.m_Selecting == 2 && !Ui()->MouseButton(0))
+		{
+			S.m_Selecting = 0;
+			if(S.m_Selection.m_W <= 0)
+				str_copy(S.m_aStatus, "Сначала выдели область слева.");
+			else if(Ui()->MouseInside(&aImageRect[1]))
+			{
+				CMixPart Target = FrameTo(aImageRect[1]);
+				if(Target.m_W == 1 && Target.m_H == 1)
+					Target = PasteRect(Target.m_X, Target.m_Y);
+				MapPart(S.m_Selection, Target);
+				S.m_vFreeChanged.push_back(Target);
+				S.m_ResultDirty = true;
+				str_copy(S.m_aStatus, "Область перенесена в результат.");
+			}
+		}
+		if(Ui()->MouseButtonClicked(1) && Ui()->MouseInside(&aImageRect[1]))
+		{
+			int X, Y;
+			CellAt(aImageRect[1], X, Y);
+			// restore the last thing that was put here, or one cell
+			CMixPart Area = {X, Y, 1, 1};
+			for(size_t i = S.m_vFreeChanged.size(); i-- > 0;)
+			{
+				const CMixPart &P = S.m_vFreeChanged[i];
+				if(X >= P.m_X && X < P.m_X + P.m_W && Y >= P.m_Y && Y < P.m_Y + P.m_H)
+				{
+					Area = P;
+					S.m_vFreeChanged.erase(S.m_vFreeChanged.begin() + i);
+					break;
+				}
+			}
+			CopyPart(S.m_BaseImage, S.m_ResultImage, Area);
+			S.m_ResultDirty = true;
+			str_copy(S.m_aStatus, "Область возвращена.");
+		}
+	}
 
 	if(Ui()->MouseButtonClicked(0) && HoverDonor >= 0)
 		S.m_Drag = HoverDonor;
@@ -374,8 +466,7 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 			Graphics()->QuadsEnd();
 		}
 	}
-	const auto Outline = [&](const CUIRect &R, int Part, ColorRGBA Col) {
-		const CMixPart &P = S.m_vParts[Part];
+	const auto OutlineArea = [&](const CUIRect &R, const CMixPart &P, ColorRGBA Col) {
 		const float X = R.x + P.m_X / 32.0f * R.w, Y = R.y + P.m_Y / 16.0f * R.h, W = P.m_W / 32.0f * R.w, H = P.m_H / 16.0f * R.h;
 		const float T = 1.5f;
 		CUIRect{X, Y, W, T}.Draw(Col, IGraphics::CORNER_NONE, 0.0f);
@@ -383,6 +474,32 @@ void CMenus::RenderGunpackMixer(CUIRect MainView)
 		CUIRect{X, Y, T, H}.Draw(Col, IGraphics::CORNER_NONE, 0.0f);
 		CUIRect{X + W - T, Y, T, H}.Draw(Col, IGraphics::CORNER_NONE, 0.0f);
 	};
+	const auto Outline = [&](const CUIRect &R, int Part, ColorRGBA Col) {
+		OutlineArea(R, S.m_vParts[Part], Col);
+	};
+	for(const CMixPart &Area : S.m_vFreeChanged)
+		OutlineArea(aImageRect[1], Area, ColorRGBA(0.3f, 1.0f, 0.5f, 0.8f));
+	if(S.m_Free)
+	{
+		if(S.m_Selection.m_W > 0)
+			OutlineArea(aImageRect[0], S.m_Selection, ColorRGBA(1.0f, 0.85f, 0.3f, 1.0f));
+		int X, Y;
+		if(S.m_Selecting == 2)
+		{
+			const CMixPart Frame = FrameTo(aImageRect[1]);
+			OutlineArea(aImageRect[1], Frame.m_W == 1 && Frame.m_H == 1 && S.m_Selection.m_W > 0 ? PasteRect(Frame.m_X, Frame.m_Y) : Frame, ColorRGBA(1.0f, 0.85f, 0.3f, 0.8f));
+		}
+		else if(S.m_Selecting == 0 && Ui()->MouseInside(&aImageRect[1]))
+		{
+			CellAt(aImageRect[1], X, Y);
+			OutlineArea(aImageRect[1], S.m_Selection.m_W > 0 ? PasteRect(X, Y) : CMixPart{X, Y, 1, 1}, ColorRGBA(1.0f, 1.0f, 1.0f, 0.6f));
+		}
+		else if(S.m_Selecting == 0 && Ui()->MouseInside(&aImageRect[0]))
+		{
+			CellAt(aImageRect[0], X, Y);
+			OutlineArea(aImageRect[0], {X, Y, 1, 1}, ColorRGBA(1.0f, 1.0f, 1.0f, 0.6f));
+		}
+	}
 	for(size_t i = 0; i < S.m_vParts.size(); i++)
 		if(S.m_vChanged[i])
 			Outline(aImageRect[1], (int)i, ColorRGBA(0.3f, 1.0f, 0.5f, 0.8f));
