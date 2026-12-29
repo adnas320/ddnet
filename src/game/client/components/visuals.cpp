@@ -349,11 +349,14 @@ void CVisuals::RenderCape(vec2 Position, float TeeSize, float Alpha, vec2 LookDi
 
 	const float Fly = std::max(std::fabs(m_CapeSway), m_CapeLift);
 	m_CapePhase = std::fmod(m_CapePhase + DeltaTime * (1.8f + 2.6f * Fly), 2.0f * pi);
-	// the mouse moves in jumps, the cloth does not
-	m_CapeLook += (LookDir.x - m_CapeLook) * std::min(1.0f, DeltaTime * 4.0f);
+	// the cloth falls to the back of the tee. The mouse moves in jumps, the cloth does not, and aiming
+	// straight up or down does not turn it around.
+	if(std::fabs(LookDir.x) > 0.2f)
+		m_CapeFacing = LookDir.x > 0.0f ? 1.0f : -1.0f;
+	m_CapeLook += (m_CapeFacing - m_CapeLook) * std::min(1.0f, DeltaTime * 4.0f);
 
 	// anchored to the position and not to the body, the walking animation would shake it
-	const FxShapes::SCape Cape{Type, Position + vec2(0.0f, -4.0f), Position.y + 15.0f, TeeSize, m_CapeLook, m_CapeSway, m_CapeLift, (float)std::fmod(Client()->LocalTime(), 10000.0), Alpha, m_CapePhase};
+	const FxShapes::SCape Cape{Type, Position + vec2(0.0f, -4.0f), Position.y + 14.0f, TeeSize, m_CapeLook, m_CapeSway, m_CapeLift, (float)std::fmod(Client()->LocalTime(), 10000.0), Alpha, m_CapePhase};
 	CFxPainter Painter(Graphics(), m_GlowTexture, m_StarTexture);
 	FxShapes::Cape(Painter, Cape);
 	Painter.Finish();
@@ -441,12 +444,10 @@ void CVisuals::RenderTeeAccessories(vec2 Position, vec2 BodyPos, float TeeSize, 
 	m_TeePosTime = Time;
 	m_SmoothSpeed += (length(Vel) - m_SmoothSpeed) * std::min(1.0f, DeltaTime * 8.0f);
 
-	if(g_Config.m_ClVisualsCape != FxShapes::CAPE_OFF || g_Config.m_ClVisualsMask)
+	if(g_Config.m_ClVisualsMask)
 	{
 		CFxPainter Painter(Graphics(), m_GlowTexture, m_StarTexture);
-		FxShapes::CapeCollar(Painter, g_Config.m_ClVisualsCape, BodyPos, TeeSize, m_CapeLook, (float)std::fmod(Time, 1000.0f), Alpha);
-		if(g_Config.m_ClVisualsMask)
-			FxShapes::Mask(Painter, g_Config.m_ClVisualsCape, BodyPos, TeeSize, LookDir, (float)std::fmod(Time, 1000.0f), Alpha);
+		FxShapes::Mask(Painter, g_Config.m_ClVisualsCape, BodyPos, TeeSize, LookDir, (float)std::fmod(Time, 1000.0f), Alpha);
 		Painter.Finish();
 	}
 

@@ -875,28 +875,6 @@ namespace FxShapes
 		}
 	}
 
-	// the string and the clasp which hold the cape, drawn in front of the tee
-	template<typename TPainter>
-	void CapeCollar(TPainter &P, int Type, vec2 Body, float TeeSize, float LookX, float Time, float A)
-	{
-		if(Type <= CAPE_OFF || Type >= NUM_CAPES)
-			return;
-		const ColorRGBA Trim = Solid(Type == CAPE_RGB ? color_cast<ColorRGBA>(ColorHSLA(Frac(Time * 0.3f), 1.0f, 0.55f)) : CapeTrim(Type, Time), A);
-		const ColorRGBA Outline(0.0f, 0.0f, 0.0f, 0.7f * A);
-		const vec2 Left = Body + vec2(-0.33f, 0.13f) * TeeSize, Right = Body + vec2(0.33f, 0.13f) * TeeSize;
-		const vec2 Clasp = Body + vec2(std::clamp(LookX, -1.0f, 1.0f) * 0.07f, 0.27f) * TeeSize;
-		for(int Pass = 0; Pass < 2; Pass++)
-		{
-			const float Width = (Pass == 0 ? 0.065f : 0.035f) * TeeSize;
-			const ColorRGBA &Color = Pass == 0 ? Outline : Trim;
-			Line(P, Left, Clasp, Width * 0.7f, Width, Color, Color);
-			Line(P, Clasp, Right, Width, Width * 0.7f, Color, Color);
-		}
-		P.Disc(Clasp, 0.065f * TeeSize, Outline);
-		P.Disc(Clasp, 0.05f * TeeSize, Trim);
-		P.Disc(Clasp, 0.022f * TeeSize, Solid(Rgb(220, 40, 70), A));
-	}
-
 	template<typename TPainter>
 	void Cape(TPainter &P, const SCape &Cape)
 	{
@@ -906,21 +884,22 @@ namespace FxShapes
 		const float Time = Cape.m_Time;
 		const float Size = Cape.m_TeeSize;
 		const float A = Cape.m_Alpha;
-		const float TopY = Cape.m_Body.y - 0.12f * Size;
+		// the shoulders are deep inside the tee, so the cloth comes out from behind its body
+		const float TopY = Cape.m_Body.y - 0.08f * Size;
 		const float Hang = std::max(Cape.m_FloorY - TopY, 0.3f * Size);
 		const float Sway = std::clamp(Cape.m_Sway, -1.0f, 1.0f);
 		const float Speed = std::fabs(Sway);
 		const float Fly = std::clamp(std::max(Speed, Cape.m_Lift), 0.0f, 1.0f);
-		// standing it hangs down to the floor, moving it streams out like a flag
-		const float Length = Hang + (1.5f * Size - Hang) * Fly;
+		// standing it drags on the floor behind the tee, moving it streams out like a flag
+		const float Length = 1.5f * Hang + (1.5f * Size - 1.5f * Hang) * Fly;
 		// the side to which the cloth flies up while falling, it changes smoothly
 		const float Direction = std::clamp(Sway * 6.0f - (1.0f - std::min(1.0f, Speed * 6.0f)) * Cape.m_LookX, -1.0f, 1.0f);
 		// standing it falls a bit to the back of the tee
-		const float Angle = std::clamp(Sway * 1.6f + Direction * Cape.m_Lift * 1.2f - std::clamp(Cape.m_LookX, -1.0f, 1.0f) * 0.55f * (1.0f - Speed), -2.2f, 2.2f);
+		const float Angle = std::clamp(Sway * 1.6f + Direction * Cape.m_Lift * 1.2f - std::clamp(Cape.m_LookX, -1.0f, 1.0f) * 1.05f * (1.0f - Speed), -2.2f, 2.2f);
 		constexpr int SLICES = 24;
 		constexpr int COLUMNS = 8;
-		const float TopHalf = 0.32f * Size;
-		const float HemHalf = (0.42f + 0.07f * Fly) * Size;
+		const float TopHalf = 0.19f * Size;
+		const float HemHalf = (0.48f + 0.04f * Fly) * Size;
 
 		vec2 aMid[SLICES + 1], aSide[SLICES + 1];
 		vec2 Point(Cape.m_Body.x - Cape.m_LookX * 0.04f * Size, TopY);
@@ -931,7 +910,7 @@ namespace FxShapes
 			const float Wave = std::sin(Cape.m_Phase - T * 4.2f) * (0.004f + 0.1f * Fly) * T;
 			const float Theta = Angle * (0.6f + 0.4f * T) + Wave;
 			const vec2 Forward(std::sin(Theta), std::cos(Theta));
-			const float Half = TopHalf + (HemHalf - TopHalf) * std::pow(T, 0.8f);
+			const float Half = TopHalf + (HemHalf - TopHalf) * std::pow(T, 1.5f);
 			aMid[i] = Point;
 			aSide[i] = vec2(std::cos(Theta), -std::sin(Theta)) * Half;
 			Point += Forward * (Length / SLICES);
@@ -940,12 +919,12 @@ namespace FxShapes
 		const bool Teeth = Type == CAPE_DARK || Type == CAPE_FLAME || Type == CAPE_ICE || Type == CAPE_BRUTE;
 		// a cloth which would reach into the floor gets shorter as a whole: cutting single points off
 		// at the floor folded the hem over itself and drew stray lines under the tee
-		const float Floor = Cape.m_FloorY + (0.14f + 0.6f * Fly) * Size;
+		const float Floor = Cape.m_FloorY + (0.14f * Fly + 0.56f * std::clamp(Cape.m_Lift, 0.0f, 1.0f)) * Size;
 		// measured without the wave, else the whole cloth would pulse with it
 		float StillY = TopY;
 		for(int i = 0; i < SLICES; i++)
 			StillY += std::cos(Angle * (0.6f + 0.4f * i / SLICES)) * (Length / SLICES);
-		const float Lowest = StillY + 0.5f * std::fabs(std::sin(Angle)) * HemHalf + (Teeth ? 0.1f : 0.03f) * Size;
+		const float Lowest = StillY + 0.5f * std::fabs(std::sin(Angle)) * HemHalf + (Teeth ? 0.2f : 0.11f) * Size;
 		const float Squash = Lowest > Floor ? std::max(0.35f, (Floor - TopY) / (Lowest - TopY)) : 1.0f;
 		// the point of the cloth at height T (0 shoulders, 1 hem) and U (-1 one edge, 1 the other one)
 		const auto At = [&](float T, float U) {
@@ -1011,7 +990,9 @@ namespace FxShapes
 			const float T0 = (float)i / SLICES, T1 = (float)(i + 1) / SLICES;
 			for(int Side = -1; Side <= 1; Side += 2)
 			{
-				Line(P, At(T0, Side * 0.93f), At(T1, Side * 0.93f), 0.055f * Size, 0.055f * Size, Trim, Trim);
+				// thin at the shoulders
+				const float Wide0 = (0.02f + 0.03f * T0) * Size, Wide1 = (0.02f + 0.03f * T1) * Size;
+				Line(P, At(T0, Side * 0.93f), At(T1, Side * 0.93f), Wide0, Wide1, Trim, Trim);
 				Line(P, At(T0, Side), At(T1, Side), 1.6f, 1.6f, Outline, Outline);
 			}
 		}
@@ -1044,7 +1025,8 @@ namespace FxShapes
 			constexpr int PARTS = 12;
 			for(int i = 0; i < PARTS; i++)
 			{
-				const vec2 Left = At(0.97f, -1.0f + 2.0f * i / PARTS), Right = At(0.97f, -1.0f + 2.0f * (i + 1) / PARTS);
+				// ends in front of the edges, so nothing sticks out at the corners
+				const vec2 Left = At(0.97f, -0.93f + 1.86f * i / PARTS), Right = At(0.97f, -0.93f + 1.86f * (i + 1) / PARTS);
 				Line(P, Left, Right, Wide, Wide, Trim, Trim);
 				if(Type == CAPE_XMAS)
 					P.Disc(Left, Wide * 0.58f, Trim);

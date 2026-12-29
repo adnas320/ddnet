@@ -219,6 +219,7 @@ class CVisuals : public CComponent
 	float m_CapeLift = 0.0f;
 	float m_CapePhase = 0.0f;
 	float m_CapeLook = 0.0f; // follows the look softly
+	float m_CapeFacing = 1.0f;
 	float m_CircleAngle = 0.0f;
 
 	// state of the hat animation, all springs are integrated in small fixed steps
