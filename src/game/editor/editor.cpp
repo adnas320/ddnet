@@ -3734,6 +3734,15 @@ void CEditor::RenderMenubar(CUIRect MenuBar)
 		Ui()->DoPopupMenu(&s_PopupMenuSettingsId, SettingsButton.x, SettingsButton.y + SettingsButton.h - 1.0f, 280.0f, 148.0f, this, PopupMenuSettings, PopupProperties);
 	}
 
+	MenuBar.VSplitLeft(8.0f, nullptr, &MenuBar);
+	CUIRect ArtButton;
+	static int s_ArtButton = 0;
+	MenuBar.VSplitLeft(110.0f, &ArtButton, &MenuBar);
+	if(DoButton_Ex(&s_ArtButton, "Картинка в блоки", 1, &ArtButton, BUTTONFLAG_LEFT, "Собрать картинку из блоков энтити. PNG можно и просто кинуть в окно.", IGraphics::CORNER_T, EditorFontSizes::MENU, TEXTALIGN_MC))
+	{
+		m_FileBrowser.ShowFileDialog(IStorage::TYPE_ALL, CFileBrowser::EFileType::IMAGE, "Картинка в энтити", "Открыть", "mapres", "", CallbackAddEntityArt, this);
+	}
+
 	CUIRect Info, Help, Close;
 	MenuBar.VSplitLeft(5.0f, nullptr, &MenuBar);
 	MenuBar.VSplitRight(15.0f, &MenuBar, &Close);

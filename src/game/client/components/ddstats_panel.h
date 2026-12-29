@@ -10,7 +10,7 @@
 #include <game/client/ui.h>
 #include <game/client/ui_rect.h>
 
-// Statistics right in the game: aim at a tee (the own one as well) and press the middle mouse button.
+// Statistics right in the game: opened by the command ddstats_tee for the tee under the crosshair.
 // While the panel is open it has a cursor and a box for another nick.
 class CDdStatsPanel : public CComponent
 {

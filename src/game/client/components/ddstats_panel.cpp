@@ -128,7 +128,7 @@ bool CDdStatsPanel::OnInput(const IInput::CEvent &Event)
 	const bool Press = (Event.m_Flags & IInput::FLAG_PRESS) != 0;
 	if(Shown())
 	{
-		if(Press && (Event.m_Key == KEY_ESCAPE || Event.m_Key == KEY_MOUSE_3))
+		if(Press && (Event.m_Key == KEY_ESCAPE))
 		{
 			Close();
 			return true;
@@ -137,14 +137,8 @@ bool CDdStatsPanel::OnInput(const IInput::CEvent &Event)
 		// releases go on to the game, otherwise keys held while opening the panel would stick
 		return (Event.m_Flags & IInput::FLAG_RELEASE) == 0;
 	}
-	// while spectating the key belongs to the spectator menu
-	if(!Press || Event.m_Key != KEY_MOUSE_3 || GameClient()->m_Menus.IsActive() || GameClient()->m_Snap.m_SpecInfo.m_Active)
-		return false;
-	const int ClientId = AimedPlayer();
-	if(ClientId < 0)
-		return false; // without a tee under the crosshair the key keeps its normal meaning
-	Open(ClientId == GameClient()->m_Snap.m_LocalClientId ? OwnName() : GameClient()->m_aClients[ClientId].m_aName);
-	return true;
+	// the middle mouse button keeps its normal meaning, the panel is opened by the command ddstats_tee
+	return false;
 }
 
 void CDdStatsPanel::DrawStats(CUi *pUi, CUIRect View, const CDdStats::SPlayer &Player, float FontSize)

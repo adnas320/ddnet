@@ -325,153 +325,153 @@ namespace HolidayShapes
 			P.Disc(Base + vec2(18.0f, -38.0f), 3.4f, Rgb(250, 248, 244));
 		}
 	}
-	// ---- stamps of the drawing tool: everything from above and a few more ----
+	// the beating heart over a happy pet
+	template<typename TPainter>
+	void Heart(TPainter &P, vec2 C, float Scale, float Alpha, float Time)
+	{
+		const float S = Scale * (1.0f + 0.07f * std::max(0.0f, std::sin(Time * 5.0f)));
+		const ColorRGBA Red = Rgb(232, 44, 84, Alpha), Deep = Rgb(178, 20, 66, Alpha);
+		P.Disc(C + vec2(-16.0f, -10.0f) * S, 20.0f * S, Red);
+		P.Disc(C + vec2(16.0f, -10.0f) * S, 20.0f * S, Red);
+		P.Quad(C + vec2(-33.0f, 0.0f) * S, C + vec2(33.0f, 0.0f) * S, C + vec2(0.0f, 36.0f) * S, C + vec2(0.0f, 36.0f) * S, Red, Red, Deep, Deep);
+		P.Disc(C + vec2(-21.0f, -17.0f) * S, 6.0f * S, Rgb(255, 160, 180, Alpha));
+	}
+
+	// ---- shapes of the drawing tool: pulled from the point where the key went down to the cursor ----
 	enum
 	{
-		STAMP_HEART = NUM_DECOR,
-		STAMP_SMILE,
-		STAMP_CROWN,
-		STAMP_FLOWER,
-		STAMP_DUCK,
-		STAMP_FIREWORK,
-		NUM_STAMPS,
+		PAINT_PENCIL = 0,
+		PAINT_LINE,
+		PAINT_CIRCLE,
+		PAINT_SQUARE,
+		PAINT_TRIANGLE,
+		PAINT_HOOK,
+		PAINT_KOLOBOK,
+		PAINT_CAT,
+		PAINT_DOG,
+		PAINT_POOP,
+		PAINT_TOILET,
+		NUM_PAINT_TOOLS,
 	};
 
-	// draws through another painter, scaled around a point and faded
+	// draws a picture through another painter, scaled around a point and in one color: the dark parts
+	// stay dark and the light ones get lighter
 	template<typename TPainter>
-	struct CScaledPainter
+	struct CTintPainter
 	{
 		TPainter &m_P;
 		vec2 m_Origin;
 		float m_Scale;
-		float m_Alpha;
+		ColorRGBA m_Tint;
 
 		vec2 Map(vec2 Pos) const { return m_Origin + (Pos - m_Origin) * m_Scale; }
-		ColorRGBA Fade(ColorRGBA Color) const
+		ColorRGBA Tint(ColorRGBA Color) const
 		{
-			Color.a *= m_Alpha;
-			return Color;
+			const float Light = (0.3f * Color.r + 0.59f * Color.g + 0.11f * Color.b) / 0.65f;
+			const float Alpha = Color.a * m_Tint.a;
+			if(Light <= 1.0f)
+				return ColorRGBA(m_Tint.r * Light, m_Tint.g * Light, m_Tint.b * Light, Alpha);
+			const float White = std::min(1.0f, (Light - 1.0f) * 1.6f);
+			return ColorRGBA(m_Tint.r + (1.0f - m_Tint.r) * White, m_Tint.g + (1.0f - m_Tint.g) * White, m_Tint.b + (1.0f - m_Tint.b) * White, Alpha);
 		}
 		void Additive(bool Enable) { m_P.Additive(Enable); }
-		void Disc(vec2 Center, float Radius, ColorRGBA Color) { m_P.Disc(Map(Center), Radius * m_Scale, Fade(Color)); }
-		void Glow(vec2 Center, float Size, ColorRGBA Color) { m_P.Glow(Map(Center), Size * m_Scale, Fade(Color)); }
-		void Star(vec2 Center, float Size, float Angle, ColorRGBA Color) { m_P.Star(Map(Center), Size * m_Scale, Angle, Fade(Color)); }
+		void Disc(vec2 Center, float Radius, ColorRGBA Color) { m_P.Disc(Map(Center), Radius * m_Scale, Tint(Color)); }
+		void Glow(vec2 Center, float Size, ColorRGBA Color) { m_P.Glow(Map(Center), Size * m_Scale, Tint(Color)); }
+		void Star(vec2 Center, float Size, float Angle, ColorRGBA Color) { m_P.Star(Map(Center), Size * m_Scale, Angle, Tint(Color)); }
 		void Quad(vec2 A, vec2 B, vec2 C, vec2 D, ColorRGBA CA, ColorRGBA CB, ColorRGBA CC, ColorRGBA CD)
 		{
-			m_P.Quad(Map(A), Map(B), Map(C), Map(D), Fade(CA), Fade(CB), Fade(CC), Fade(CD));
+			m_P.Quad(Map(A), Map(B), Map(C), Map(D), Tint(CA), Tint(CB), Tint(CC), Tint(CD));
 		}
 	};
 
-	// Center is the middle of the picture, at scale 1 it is about 90 units big
+	// a thick line with round ends
 	template<typename TPainter>
-	void Stamp(TPainter &Target, int Type, vec2 Center, float Scale, float Alpha, float Time, int Seed)
+	void Stroke(TPainter &P, vec2 From, vec2 To, float Width, ColorRGBA Color)
 	{
-		if(Type < 0 || Type >= NUM_STAMPS)
-			return;
-		CScaledPainter<TPainter> P{Target, Center, Scale, Alpha};
-		const vec2 C = Center;
-		if(Type < NUM_DECOR)
+		P.Disc(From, Width * 0.5f, Color);
+		P.Disc(To, Width * 0.5f, Color);
+		Line(P, From, To, Width, Width, Color, Color);
+	}
+
+	// Width is the thickness of the outlines, the pictures keep their proportions
+	template<typename TPainter>
+	void PaintShape(TPainter &P, int Tool, vec2 From, vec2 To, ColorRGBA Color, float Width, float Time)
+	{
+		const vec2 Mid = (From + To) * 0.5f;
+		const vec2 Half(std::fabs(To.x - From.x) * 0.5f, std::fabs(To.y - From.y) * 0.5f);
+		if(Tool == PAINT_LINE)
+			Stroke(P, From, To, Width, Color);
+		else if(Tool == PAINT_CIRCLE)
 		{
-			// the things stand on a floor, so their bottom is below the middle
-			const float Down = Type == DECOR_TREE ? 60.0f : Type == DECOR_SNOWMAN || Type == DECOR_HOOK ? 48.0f :
-								Type == DECOR_TOILET                                ? 36.0f :
-														      28.0f;
-			Decor(P, Type, C + vec2(0.0f, Down), Time, Seed, false, false);
+			constexpr int PARTS = 48;
+			vec2 Last = Mid + vec2(Half.x, 0.0f);
+			for(int i = 1; i <= PARTS; i++)
+			{
+				const float A = 2.0f * pi * i / PARTS;
+				const vec2 Next = Mid + vec2(std::cos(A) * Half.x, std::sin(A) * Half.y);
+				Stroke(P, Last, Next, Width, Color);
+				Last = Next;
+			}
 		}
-		else if(Type == STAMP_HEART)
+		else if(Tool == PAINT_SQUARE)
 		{
-			const float Beat = 1.0f + 0.07f * std::max(0.0f, std::sin(Time * 5.0f + Seed));
-			const ColorRGBA Red = Rgb(232, 44, 84), Deep = Rgb(178, 20, 66);
-			P.Disc(C + vec2(-16.0f, -10.0f) * Beat, 20.0f * Beat, Red);
-			P.Disc(C + vec2(16.0f, -10.0f) * Beat, 20.0f * Beat, Red);
-			P.Quad(C + vec2(-33.0f, 0.0f) * Beat, C + vec2(33.0f, 0.0f) * Beat, C + vec2(0.0f, 36.0f) * Beat, C + vec2(0.0f, 36.0f) * Beat, Red, Red, Deep, Deep);
-			P.Disc(C + vec2(-21.0f, -17.0f) * Beat, 6.0f, Rgb(255, 160, 180));
+			Stroke(P, From, vec2(To.x, From.y), Width, Color);
+			Stroke(P, vec2(To.x, From.y), To, Width, Color);
+			Stroke(P, To, vec2(From.x, To.y), Width, Color);
+			Stroke(P, vec2(From.x, To.y), From, Width, Color);
 		}
-		else if(Type == STAMP_SMILE)
+		else if(Tool == PAINT_TRIANGLE)
 		{
-			P.Disc(C, 36.0f, Rgb(190, 130, 20));
-			P.Disc(C, 32.0f, Rgb(255, 214, 60));
-			const bool Wink = std::fmod(Time + Seed, 4.0f) < 0.25f;
-			P.Disc(C + vec2(-12.0f, -9.0f), 5.0f, Rgb(50, 30, 24));
-			if(Wink)
-				Line(P, C + vec2(7.0f, -9.0f), C + vec2(17.0f, -9.0f), 4.0f, 4.0f, Rgb(50, 30, 24), Rgb(50, 30, 24));
+			// the tip is at the side the pull started from
+			const vec2 Tip(Mid.x, From.y), Left(From.x, To.y), Right(To.x, To.y);
+			Stroke(P, Tip, Left, Width, Color);
+			Stroke(P, Left, Right, Width, Color);
+			Stroke(P, Right, Tip, Width, Color);
+		}
+		else if(Tool == PAINT_HOOK)
+		{
+			// a chain from the start to a claw at the end
+			const float Length = distance(From, To);
+			if(Length < 1.0f)
+				return;
+			const vec2 Dir = (To - From) / Length;
+			const vec2 Side(-Dir.y, Dir.x);
+			const ColorRGBA Dark(Color.r * 0.45f, Color.g * 0.45f, Color.b * 0.45f, Color.a);
+			const float Link = std::max(6.0f, Width * 1.1f);
+			const int Links = std::min(200, (int)(Length / (Link * 1.25f)));
+			Line(P, From, To, Link * 0.3f, Link * 0.3f, Dark, Dark);
+			for(int i = 0; i < Links; i++)
+			{
+				const vec2 Pos = From + Dir * ((i + 0.5f) * Length / Links);
+				P.Disc(Pos, Link * 0.62f, Dark);
+				P.Disc(Pos, Link * 0.36f, Color);
+			}
+			const float Claw = Link * 1.5f;
+			P.Disc(To, Link * 0.85f, Color);
+			for(int i = -1; i <= 1; i += 2)
+			{
+				const vec2 Elbow = To + Dir * Claw * 0.5f + Side * (Claw * 0.95f * i);
+				Line(P, To, Elbow, Link * 0.8f, Link * 0.6f, Color, Color);
+				Line(P, Elbow, Elbow + Dir * Claw - Side * (Claw * 0.35f * i), Link * 0.6f, 0.5f, Color, Dark);
+			}
+		}
+		else if(Tool > PAINT_HOOK && Tool < NUM_PAINT_TOOLS)
+		{
+			// at scale 1 a picture is about 60 units big and stands 30 below its middle
+			const float Size = std::max(Half.x, Half.y) * 2.0f;
+			CTintPainter<TPainter> Tinted{P, Mid, Size / 60.0f, Color};
+			const vec2 Floor = Mid + vec2(0.0f, 30.0f);
+			const float Facing = To.x < From.x ? -1.0f : 1.0f;
+			if(Tool == PAINT_KOLOBOK)
+				Decor(Tinted, DECOR_KOLOBOK, Floor, Time, 0, false, false);
+			else if(Tool == PAINT_CAT)
+				Cat(Tinted, Floor + vec2(0.0f, -4.0f), 1.3f, Facing, Time, 0.0f);
+			else if(Tool == PAINT_DOG)
+				Dog(Tinted, Floor + vec2(0.0f, -4.0f), 1.25f, Facing, Time, 0.0f);
+			else if(Tool == PAINT_POOP)
+				Decor(Tinted, DECOR_POOP, Floor, Time, 0, false, false);
 			else
-				P.Disc(C + vec2(12.0f, -9.0f), 5.0f, Rgb(50, 30, 24));
-			for(int i = 0; i < 6; i++)
-			{
-				const float A0 = pi * (0.18f + 0.64f * i / 6.0f), A1 = pi * (0.18f + 0.64f * (i + 1) / 6.0f);
-				Line(P, C + vec2(std::cos(A0), std::sin(A0)) * 20.0f, C + vec2(std::cos(A1), std::sin(A1)) * 20.0f, 4.5f, 4.5f, Rgb(120, 50, 30), Rgb(120, 50, 30));
-			}
-		}
-		else if(Type == STAMP_CROWN)
-		{
-			const ColorRGBA Gold = Rgb(255, 206, 62), Dark = Rgb(206, 140, 24);
-			static const float s_aTips[5] = {-34.0f, -17.0f, 0.0f, 17.0f, 34.0f};
-			for(int i = 0; i < 5; i++)
-			{
-				const vec2 Tip = C + vec2(s_aTips[i], i % 2 == 0 ? -28.0f : -10.0f);
-				Triangle(P, C + vec2(s_aTips[i] - 10.0f, 8.0f), C + vec2(s_aTips[i] + 10.0f, 8.0f), Tip, Gold);
-				if(i % 2 == 0)
-					P.Disc(Tip, 5.0f, Gold);
-			}
-			Rect(P, C.x - 42.0f, C.y + 6.0f, 84.0f, 18.0f, Gold, Dark);
-			P.Disc(C + vec2(0.0f, 15.0f), 6.0f, Rgb(220, 40, 70));
-			P.Disc(C + vec2(-24.0f, 15.0f), 4.5f, Rgb(60, 170, 255));
-			P.Disc(C + vec2(24.0f, 15.0f), 4.5f, Rgb(80, 220, 120));
-			P.Additive(true);
-			P.Star(C + vec2(34.0f, -28.0f), 14.0f, Time * 1.5f, Rgb(255, 245, 190, 0.5f + 0.5f * std::sin(Time * 3.0f + Seed)));
-			P.Additive(false);
-		}
-		else if(Type == STAMP_FLOWER)
-		{
-			const ColorRGBA Stem = Rgb(62, 150, 66);
-			Line(P, C + vec2(0.0f, 0.0f), C + vec2(0.0f, 44.0f), 6.0f, 6.0f, Stem, Stem);
-			Line(P, C + vec2(0.0f, 30.0f), C + vec2(20.0f, 18.0f), 10.0f, 1.0f, Stem, Stem);
-			const ColorRGBA Petal = Seed & 1 ? Rgb(255, 118, 176) : Rgb(146, 130, 255);
-			const float Turn = std::sin(Time * 1.2f + Seed) * 0.2f;
-			for(int i = 0; i < 6; i++)
-			{
-				const float A = Turn + 2.0f * pi * i / 6.0f;
-				P.Disc(C + vec2(std::cos(A), std::sin(A)) * 18.0f + vec2(0.0f, -10.0f), 13.0f, Petal);
-			}
-			P.Disc(C + vec2(0.0f, -10.0f), 12.0f, Rgb(255, 214, 60));
-		}
-		else if(Type == STAMP_DUCK)
-		{
-			const float Bob = std::sin(Time * 3.0f + Seed) * 2.0f;
-			const vec2 D = C + vec2(0.0f, Bob);
-			const ColorRGBA Yellow = Rgb(255, 216, 54), Shade = Rgb(232, 176, 30);
-			Triangle(P, D + vec2(-22.0f, 2.0f), D + vec2(-44.0f, -8.0f), D + vec2(-20.0f, 22.0f), Yellow);
-			P.Disc(D + vec2(-12.0f, 14.0f), 22.0f, Yellow);
-			P.Disc(D + vec2(10.0f, 16.0f), 20.0f, Yellow);
-			P.Disc(D + vec2(16.0f, -12.0f), 19.0f, Yellow);
-			Line(P, D + vec2(-22.0f, 14.0f), D + vec2(4.0f, 20.0f), 12.0f, 3.0f, Shade, Shade);
-			Triangle(P, D + vec2(30.0f, -14.0f), D + vec2(48.0f, -8.0f), D + vec2(30.0f, -3.0f), Rgb(255, 134, 30));
-			P.Disc(D + vec2(21.0f, -17.0f), 4.0f, Rgb(30, 24, 30));
-			P.Disc(D + vec2(22.5f, -18.5f), 1.4f, Rgb(255, 255, 255));
-			// water under the duck
-			for(int i = -3; i <= 2; i++)
-				Line(P, C + vec2(i * 15.0f, 36.0f + std::sin(Time * 2.0f + i) * 2.0f), C + vec2((i + 1) * 15.0f, 36.0f + std::sin(Time * 2.0f + i + 1) * 2.0f), 4.0f, 4.0f, Rgb(90, 170, 255), Rgb(90, 170, 255));
-		}
-		else if(Type == STAMP_FIREWORK)
-		{
-			// bursts again and again, every time in another color
-			const float Cycle = Time / 1.6f + (Seed & 7) * 0.13f;
-			const float T = Cycle - std::floor(Cycle);
-			const ColorRGBA Color = color_cast<ColorRGBA>(ColorHSLA(std::fmod(std::floor(Cycle) * 0.31f + Seed * 0.07f, 1.0f), 1.0f, 0.65f));
-			const float R = 46.0f * (1.0f - (1.0f - T) * (1.0f - T));
-			const float Left = 1.0f - T * T;
-			P.Additive(true);
-			P.Glow(C, 90.0f * Left, ColorRGBA(Color.r, Color.g, Color.b, 0.5f * Left));
-			for(int i = 0; i < 14; i++)
-			{
-				const float A = 2.0f * pi * i / 14.0f + (i & 1) * 0.1f;
-				const vec2 Dir(std::cos(A), std::sin(A));
-				const vec2 Pos = C + Dir * (R * (i & 1 ? 0.7f : 1.0f)) + vec2(0.0f, 14.0f * T * T);
-				Line(P, C + Dir * R * 0.5f, Pos, 0.5f, 2.5f, ColorRGBA(Color.r, Color.g, Color.b, 0.0f), ColorRGBA(Color.r, Color.g, Color.b, Left));
-				P.Star(Pos, 9.0f * Left, A, ColorRGBA(Color.r, Color.g, Color.b, Left));
-			}
-			P.Additive(false);
+				Decor(Tinted, DECOR_TOILET, Floor + vec2(0.0f, 6.0f), Time, 0, false, false);
 		}
 	}
 }

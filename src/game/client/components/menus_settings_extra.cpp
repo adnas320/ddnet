@@ -216,39 +216,39 @@ void CMenus::RenderSettingsPaint(CUIRect MainView)
 			Paint.Undo();
 	}
 
-	// ---- stamps ----
-	Card = BeginCard(Right, "Карандаш и штампы", 14);
-	DoText(Card, "Выбери штамп и нажми клавишу рисования в игре.");
+	// ---- tools ----
+	Card = BeginCard(Right, "Что рисовать", 10);
+	DoText(Card, "Зажми клавишу рисования, тяни мышкой и отпусти.");
 	{
-		static const char *s_apStamps[1 + HolidayShapes::NUM_STAMPS] = {"Карандаш", "Ёлка", "Снеговик", "Подарки", "Колобок", "Крюк", "Кот", "Собака", "Какашка", "Туалет", "Гриб", "Сердце", "Смайл", "Корона", "Цветок", "Утка", "Салют"};
-		static CButtonContainer s_aStamps[1 + HolidayShapes::NUM_STAMPS];
+		static const char *s_apTools[HolidayShapes::NUM_PAINT_TOOLS] = {"Карандаш", "Линия", "Круг", "Квадрат", "Треугольник", "Хук", "Колобок", "Кот", "Собака", "Какашка", "Туалет"};
+		static CButtonContainer s_aTools[HolidayShapes::NUM_PAINT_TOOLS];
 		constexpr int COLUMNS = 4;
 		constexpr float CELL = 52.0f;
 		CUIRect Grid;
-		Card.HSplitTop((HolidayShapes::NUM_STAMPS / COLUMNS + 1) * CELL, &Grid, &Card);
+		Card.HSplitTop(((HolidayShapes::NUM_PAINT_TOOLS + COLUMNS - 1) / COLUMNS) * CELL, &Grid, &Card);
 		const float Time = (float)std::fmod(Client()->LocalTime(), 10000.0);
-		for(int i = 0; i <= HolidayShapes::NUM_STAMPS; i++)
+		ColorRGBA Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClPaintColor));
+		Color.a = 1.0f;
+		for(int i = 0; i < HolidayShapes::NUM_PAINT_TOOLS; i++)
 		{
 			CUIRect Cell(Grid.x + (i % COLUMNS) * Grid.w / COLUMNS, Grid.y + (i / COLUMNS) * CELL, Grid.w / COLUMNS, CELL);
 			Cell.Margin(2.0f, &Cell);
-			if(DoButton_Menu(&s_aStamps[i], "", g_Config.m_ClPaintStamp == i, &Cell))
-				g_Config.m_ClPaintStamp = i;
+			if(DoButton_Menu(&s_aTools[i], "", g_Config.m_ClPaintTool == i, &Cell))
+				g_Config.m_ClPaintTool = i;
 			CUIRect Picture, Name;
 			Cell.HSplitBottom(12.0f, &Picture, &Name);
-			Ui()->DoLabel(&Name, s_apStamps[i], 9.0f, TEXTALIGN_MC);
-			if(i == 0)
+			Ui()->DoLabel(&Name, s_apTools[i], 9.0f, TEXTALIGN_MC);
+			if(i == HolidayShapes::PAINT_PENCIL)
 			{
 				Ui()->DoLabel(&Picture, "~", 22.0f, TEXTALIGN_MC);
 				continue;
 			}
+			const vec2 Center(Picture.x + Picture.w / 2.0f, Picture.y + Picture.h / 2.0f);
+			const vec2 Half(Picture.h * 0.36f, Picture.h * 0.36f);
 			CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
-			HolidayShapes::Stamp(Painter, i - 1, vec2(Picture.x + Picture.w / 2.0f, Picture.y + Picture.h / 2.0f), Picture.h / 120.0f, 1.0f, Time, i);
+			HolidayShapes::PaintShape(Painter, i, Center - Half, Center + Half, Color, 2.0f, Time);
 			Painter.Finish();
 		}
-	}
-	{
-		CUIRect Row = NextRow(Card, true);
-		Ui()->DoScrollbarOption(&g_Config.m_ClPaintStampSize, &g_Config.m_ClPaintStampSize, &Row, "Размер штампа", 30, 300, &CUi::ms_LinearScrollbarScale, 0u, "%");
 	}
 }
 

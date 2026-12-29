@@ -53,7 +53,8 @@ void CPaint::RecountPoints()
 void CPaint::Clear()
 {
 	m_vStrokes.clear();
-	m_vStamps.clear();
+	m_vShapes.clear();
+	m_Dragging = false;
 	m_Drawing = false;
 	m_NumPoints = 0;
 }
@@ -61,9 +62,9 @@ void CPaint::Clear()
 void CPaint::Undo()
 {
 	const int Stroke = m_vStrokes.empty() ? -1 : m_vStrokes.back().m_Order;
-	const int Stamp = m_vStamps.empty() ? -1 : m_vStamps.back().m_Order;
-	if(Stamp > Stroke)
-		m_vStamps.pop_back();
+	const int Shape = m_vShapes.empty() ? -1 : m_vShapes.back().m_Order;
+	if(Shape > Stroke)
+		m_vShapes.pop_back();
 	else if(Stroke >= 0)
 	{
 		m_vStrokes.pop_back();
@@ -91,21 +92,25 @@ void CPaint::OnRender()
 	const float Lifetime = (float)g_Config.m_ClPaintLifetime;
 
 	// drawing with the cursor
-	const int Tool = std::clamp(g_Config.m_ClPaintStamp, 0, (int)HolidayShapes::NUM_STAMPS);
-	if(m_Active && Tool > 0)
+	const int Tool = std::clamp(g_Config.m_ClPaintTool, 0, (int)HolidayShapes::NUM_PAINT_TOOLS - 1);
+	ColorRGBA Chosen = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClPaintColor));
+	Chosen.a = 1.0f;
+	if(m_Active && Tool != HolidayShapes::PAINT_PENCIL)
 	{
-		// one stamp per press, moving far enough while holding sets the next one
+		// press to set the start, pull to the end, release to leave it there
 		const vec2 Pos = GameClient()->m_Controls.m_aTargetPos[g_Config.m_ClDummy];
-		const float Scale = g_Config.m_ClPaintStampSize / 100.0f;
 		m_Drawing = false;
-		if(!m_Stamped || m_vStamps.empty() || distance(m_vStamps.back().m_Pos, Pos) >= 100.0f * Scale)
+		if(!m_Dragging)
 		{
-			if((int)m_vStamps.size() >= MAX_STAMPS)
-				m_vStamps.erase(m_vStamps.begin());
-			m_vStamps.push_back({Pos, Tool - 1, Scale, m_NextOrder, Now, m_NextOrder});
-			m_NextOrder++;
-			m_Stamped = true;
+			m_Dragged.m_From = Pos;
+			m_Dragged.m_Order = m_NextOrder++;
+			m_Dragging = true;
 		}
+		m_Dragged.m_To = Pos;
+		m_Dragged.m_Tool = Tool;
+		m_Dragged.m_Width = (float)g_Config.m_ClPaintWidth;
+		m_Dragged.m_Color = g_Config.m_ClPaintRainbow ? color_cast<ColorRGBA>(ColorHSLA(std::fmod(m_Dragged.m_Order * 0.17f, 1.0f), 1.0f, 0.6f)) : Chosen;
+		m_Dragged.m_Created = Now;
 	}
 	else if(m_Active)
 	{
@@ -123,7 +128,7 @@ void CPaint::OnRender()
 		CStroke &Stroke = m_vStrokes.back();
 		if(Stroke.m_vPoints.empty() || distance(Stroke.m_vPoints.back(), Pos) >= std::max(2.0f, Width * 0.3f))
 		{
-			ColorRGBA Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClPaintColor));
+			ColorRGBA Color = Chosen;
 			if(g_Config.m_ClPaintRainbow)
 				Color = color_cast<ColorRGBA>(ColorHSLA(std::fmod((float)Stroke.m_vPoints.size() * 0.012f + (float)Now * 0.2f, 1.0f), 1.0f, 0.6f));
 			Color.a = 1.0f;
@@ -136,7 +141,18 @@ void CPaint::OnRender()
 	else
 	{
 		m_Drawing = false;
-		m_Stamped = false;
+	}
+
+	// the pulled shape stays where the key was released
+	if(m_Dragging && (!m_Active || Tool == HolidayShapes::PAINT_PENCIL))
+	{
+		if(distance(m_Dragged.m_From, m_Dragged.m_To) >= 6.0f)
+		{
+			if((int)m_vShapes.size() >= MAX_SHAPES)
+				m_vShapes.erase(m_vShapes.begin());
+			m_vShapes.push_back(m_Dragged);
+		}
+		m_Dragging = false;
 	}
 
 	// forget old drawings
@@ -160,39 +176,40 @@ void CPaint::OnRender()
 		m_vStrokes.erase(m_vStrokes.begin());
 	}
 	RenderStrokes(Now, Lifetime);
-	RenderStamps(Now, Lifetime);
+	RenderShapes(Now, Lifetime);
 }
 
-void CPaint::RenderStamps(double Now, float Lifetime)
+void CPaint::RenderShapes(double Now, float Lifetime)
 {
 	if(Lifetime > 0.0f)
 	{
-		for(size_t i = 0; i < m_vStamps.size();)
+		for(size_t i = 0; i < m_vShapes.size();)
 		{
-			if(Now - m_vStamps[i].m_Created > Lifetime)
-				m_vStamps.erase(m_vStamps.begin() + i);
+			if(Now - m_vShapes[i].m_Created > Lifetime)
+				m_vShapes.erase(m_vShapes.begin() + i);
 			else
 				i++;
 		}
 	}
-	if(m_vStamps.empty())
+	if(m_vShapes.empty() && !m_Dragging)
 		return;
 	const CScreenRect View = Graphics()->GetScreen();
 	const float Time = (float)std::fmod(Now, 10000.0);
 	CFxPainter Painter(Graphics(), GameClient()->m_Visuals.GlowTexture(), GameClient()->m_Visuals.StarTexture());
-	for(const CStamp &Stamp : m_vStamps)
-	{
-		const float Reach = 90.0f * Stamp.m_Scale;
-		if(Stamp.m_Pos.x < View.m_TopLeft.x - Reach || Stamp.m_Pos.x > View.m_BottomRight.x + Reach || Stamp.m_Pos.y < View.m_TopLeft.y - Reach || Stamp.m_Pos.y > View.m_BottomRight.y + Reach)
-			continue;
-		float Fade = 1.0f;
-		if(Lifetime > 0.0f)
-			Fade = std::clamp((Lifetime - (float)(Now - Stamp.m_Created)) / std::min(3.0f, Lifetime), 0.0f, 1.0f);
-		// jumps in with a little bounce
-		const float Age = std::min(1.0f, (float)(Now - Stamp.m_Created) * 4.0f);
-		const float Pop = Age + std::sin(Age * pi) * 0.35f;
-		HolidayShapes::Stamp(Painter, Stamp.m_Type, Stamp.m_Pos, Stamp.m_Scale * Pop, Fade, Time, Stamp.m_Seed);
-	}
+	const auto Draw = [&](const CShape &Shape, float Fade) {
+		// a picture reaches a bit outside of the box it was pulled to
+		const float Reach = distance(Shape.m_From, Shape.m_To) + 100.0f;
+		const vec2 Mid = (Shape.m_From + Shape.m_To) * 0.5f;
+		if(Mid.x < View.m_TopLeft.x - Reach || Mid.x > View.m_BottomRight.x + Reach || Mid.y < View.m_TopLeft.y - Reach || Mid.y > View.m_BottomRight.y + Reach)
+			return;
+		ColorRGBA Color = Shape.m_Color;
+		Color.a = Fade;
+		HolidayShapes::PaintShape(Painter, Shape.m_Tool, Shape.m_From, Shape.m_To, Color, Shape.m_Width, Time);
+	};
+	for(const CShape &Shape : m_vShapes)
+		Draw(Shape, Lifetime > 0.0f ? std::clamp((Lifetime - (float)(Now - Shape.m_Created)) / std::min(3.0f, Lifetime), 0.0f, 1.0f) : 1.0f);
+	if(m_Dragging)
+		Draw(m_Dragged, 1.0f);
 	Painter.Finish();
 }
 

@@ -250,7 +250,7 @@ void CHoliday::RenderPet()
 	}
 	HolidayShapes::Pet(Painter, Type, Feet, S, m_PetFacing, Time, m_PetStep * m_PetWalk);
 	if(m_PetHappy > 0.0f)
-		HolidayShapes::Stamp(Painter, HolidayShapes::STAMP_HEART, Feet + vec2(0.0f, -(84.0f + (1.2f - m_PetHappy) * 20.0f) * S), 0.22f * S, std::min(1.0f, m_PetHappy * 2.0f), Time, 0);
+		HolidayShapes::Heart(Painter, Feet + vec2(0.0f, -(84.0f + (1.2f - m_PetHappy) * 20.0f) * S), 0.22f * S, std::min(1.0f, m_PetHappy * 2.0f), Time);
 	if(Asleep)
 	{
 		for(int i = 0; i < 3; i++)

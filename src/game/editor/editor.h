@@ -543,19 +543,53 @@ public:
 	void TileArtCheckColors();
 
 	// picture out of entities
-	static constexpr int NUM_ENTITY_ART_TILES = 6;
+	static constexpr int MAX_ENTITY_ART_TILES = 32;
+	enum
+	{
+		ENTITY_ART_ERASE = 0,
+		ENTITY_ART_FILL,
+		ENTITY_ART_FILL_EMPTY,
+	};
+	struct CEntityArtOp
+	{
+		vec2 m_Pos; // click into the preview, 0 to 1
+		int m_Type;
+		int m_Value; // 0xRRGGBB in the design mode, a block otherwise
+	};
 	CImageInfo m_EntityArtImage;
-	std::vector<unsigned char> m_vEntityArtTiles;
+	std::vector<unsigned char> m_vEntityArtMask;
+	std::vector<int> m_vEntityArtOverlay; // fills, -1 where the picture is shown
+	std::vector<ColorRGBA> m_vEntityArtPalette;
+	std::vector<CEntityArtOp> m_vEntityArtOps;
+	IGraphics::CTextureHandle m_EntityArtPreviewTexture;
+	int m_EntityArtMaskW = 0;
+	int m_EntityArtMaskH = 0;
+	float m_EntityArtLumaMin = 0.0f;
+	float m_EntityArtLumaMax = 255.0f;
 	int m_EntityArtWidth = 100;
 	int m_EntityArtHeight = 0;
-	int m_EntityArtOutW = 0;
-	int m_EntityArtOutH = 0;
-	bool m_aEntityArtUse[NUM_ENTITY_ART_TILES] = {true, true, true, true, true, false};
-	bool m_EntityArtDither = false;
-	bool m_EntityArtWhiteAir = true;
+	int m_EntityArtTolerance = 30;
+	int m_EntityArtColors = 128;
+	int m_EntityArtFillColor = (int)0xFFFFFFFF; // 0xRRGGBBAA
+	int m_EntityArtFillTile = 0;
+	bool m_aEntityArtOff[MAX_ENTITY_ART_TILES] = {};
+	bool m_EntityArtDesign = true;
+	bool m_EntityArtFill = false;
+	bool m_EntityArtRemoveBack = true;
+	bool m_EntityArtDither = true;
+	bool m_EntityArtContrast = true;
 	bool m_EntityArtDirty = false;
-	void EntityArtConvert();
+	int EntityArtWidth() const;
+	int EntityArtHeight() const;
+	void EntityArtAnalyze();
+	void EntityArtPalette();
+	void EntityArtConvert(int W, int H, std::vector<unsigned char> &vOut) const;
+	void EntityArtUpdate();
+	int EntityArtAddImage();
+	bool EntityArtAddDesignLayer(int W, int H);
 	void EntityArtToBrush();
+	void EntityArtToNewMap();
+	void EntityArtClose();
 	bool OpenEntityArt(const char *pFilename, int StorageType);
 	static bool CallbackAddEntityArt(const char *pFilepath, int StorageType, void *pUser);
 	static CUi::EPopupMenuFunctionResult PopupEntityArt(void *pContext, CUIRect View, bool Active);

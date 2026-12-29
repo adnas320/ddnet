@@ -19,23 +19,25 @@ class CPaint : public CComponent
 		std::vector<ColorRGBA> m_vColors;
 		float m_Width;
 		double m_LastChange; // time of the last point
-		int m_Order; // undo removes the newest of the strokes and stamps
+		int m_Order; // undo removes the newest of the strokes and shapes
 	};
-	struct CStamp
+	struct CShape
 	{
-		vec2 m_Pos;
-		int m_Type;
-		float m_Scale;
-		int m_Seed;
+		vec2 m_From;
+		vec2 m_To;
+		int m_Tool;
+		ColorRGBA m_Color;
+		float m_Width;
 		double m_Created;
 		int m_Order;
 	};
-	static constexpr int MAX_STAMPS = 200;
+	static constexpr int MAX_SHAPES = 300;
 
 	std::vector<CStroke> m_vStrokes;
-	std::vector<CStamp> m_vStamps;
+	std::vector<CShape> m_vShapes;
+	CShape m_Dragged = {}; // the shape which is being pulled
 	int m_NextOrder = 0;
-	bool m_Stamped = false; // a stamp was already set while the key is held
+	bool m_Dragging = false;
 	bool m_Active = false;
 	bool m_Drawing = false; // the last stroke is still being drawn
 	size_t m_NumPoints = 0;
@@ -45,7 +47,7 @@ class CPaint : public CComponent
 	static void ConPaintUndo(IConsole::IResult *pResult, void *pUserData);
 	void RecountPoints();
 	void RenderStrokes(double Now, float Lifetime);
-	void RenderStamps(double Now, float Lifetime);
+	void RenderShapes(double Now, float Lifetime);
 
 public:
 	int Sizeof() const override { return sizeof(*this); }
