@@ -254,6 +254,40 @@ void CEditor::EntityArtAnalyze()
 			const float Back = NearBack(To);
 			return Back < Tolerance || (Back < Tolerance * 2.2f && Distance(vLab[From], vLab[To]) < Tolerance * 0.35f);
 		});
+
+		// The light seam which the old background leaves around the subject: cells at the border which
+		// look much more like the background than what lies further in. The texture itself stays.
+		const unsigned char Seam = m_EntityArtSoftEdge && m_EntityArtDesign ? 2 : 1;
+		for(int Pass = 0; Pass < 2; Pass++)
+		{
+			std::vector<int> vSeam;
+			for(int y = 0; y < H; y++)
+			{
+				for(int x = 0; x < W; x++)
+				{
+					const int Cell = y * W + x;
+					if(m_vEntityArtMask[Cell])
+						continue;
+					bool Border = false;
+					float Inner = 0.0f;
+					for(int ny = std::max(0, y - 3); ny <= std::min(H - 1, y + 3); ny++)
+					{
+						for(int nx = std::max(0, x - 3); nx <= std::min(W - 1, x + 3); nx++)
+						{
+							if(m_vEntityArtMask[ny * W + nx])
+								Border |= std::abs(nx - x) <= 1 && std::abs(ny - y) <= 1;
+							else
+								Inner = std::max(Inner, NearBack(ny * W + nx));
+						}
+					}
+					const float Own = NearBack(Cell);
+					if(Border && Own < 45.0f && Own < Inner * 0.6f)
+						vSeam.push_back(Cell);
+				}
+			}
+			for(const int Cell : vSeam)
+				m_vEntityArtMask[Cell] = Seam;
+		}
 	}
 
 	// what was clicked away or filled in the preview, in the order of the clicks
@@ -269,6 +303,22 @@ void CEditor::EntityArtAnalyze()
 				{
 					m_vEntityArtMask[i] = 0;
 					m_vEntityArtOverlay[i] = Op.m_Value;
+				}
+			}
+			continue;
+		}
+		if(Op.m_Type == ENTITY_ART_ERASE_ALIKE)
+		{
+			const int Cell = std::clamp((int)(Op.m_Pos.y * H), 0, H - 1) * W + std::clamp((int)(Op.m_Pos.x * W), 0, W - 1);
+			if(m_vEntityArtMask[Cell])
+				continue;
+			const int Overlay = m_vEntityArtOverlay[Cell];
+			for(size_t i = 0; i < m_vEntityArtMask.size(); i++)
+			{
+				if(!m_vEntityArtMask[i] && m_vEntityArtOverlay[i] == Overlay && (Overlay >= 0 || Distance(vLab[Cell], vLab[i]) < Tolerance))
+				{
+					m_vEntityArtMask[i] = 1;
+					m_vEntityArtOverlay[i] = -1;
 				}
 			}
 			continue;
@@ -344,7 +394,7 @@ void CEditor::EntityArtPalette()
 	std::vector<std::array<float, 3>> vPalette;
 	for(const CEntityArtOp &Op : m_vEntityArtOps)
 	{
-		if(Op.m_Type == ENTITY_ART_ERASE || vPalette.size() >= 32)
+		if((Op.m_Type != ENTITY_ART_FILL && Op.m_Type != ENTITY_ART_FILL_EMPTY) || vPalette.size() >= 32)
 			continue;
 		const std::array<float, 3> Color = {(float)((Op.m_Value >> 16) & 255), (float)((Op.m_Value >> 8) & 255), (float)(Op.m_Value & 255)};
 		if(std::find(vPalette.begin(), vPalette.end(), Color) == vPalette.end())
@@ -427,6 +477,21 @@ void CEditor::EntityArtPalette()
 				for(int c = 0; c < 3; c++)
 					vPalette[i][c] = vSum[i][c] / vSum[i][3];
 	}
+
+	// in order: the grays from dark to light, then one hue after the other, each from dark to light
+	const auto Order = [](const std::array<float, 3> &Color) {
+		const std::array<float, 3> Value = Lab(Color.data());
+		const float Chroma = std::sqrt(Value[1] * Value[1] + Value[2] * Value[2]);
+		int Hue = 0;
+		if(Chroma >= 9.0f)
+		{
+			// red comes first, then orange, yellow, green, blue and violet
+			const float Turn = std::atan2(Value[2], Value[1]) / (2.0f * pi);
+			Hue = 1 + (int)((Turn + 1.04f) * 12.0f) % 12;
+		}
+		return std::make_pair(Hue, Value[0]);
+	};
+	std::sort(vPalette.begin(), vPalette.end(), [&](const std::array<float, 3> &A, const std::array<float, 3> &B) { return Order(A) < Order(B); });
 
 	m_vEntityArtPalette.clear();
 	for(const auto &Color : vPalette)
@@ -521,7 +586,8 @@ void CEditor::EntityArtConvert(int W, int H, std::vector<unsigned char> &vOut) c
 		{
 			const int MaskX = (int)((int64_t)x * m_EntityArtMaskW / W);
 			const size_t Mask = (size_t)MaskY * m_EntityArtMaskW + MaskX;
-			if(m_vEntityArtMask[Mask])
+			// 2 is the see-through edge, which only the decor mode knows
+			if(m_vEntityArtMask[Mask] == 1 || (m_vEntityArtMask[Mask] == 2 && !Design))
 				continue;
 			if(m_vEntityArtOverlay[Mask] >= 0)
 			{
@@ -589,7 +655,14 @@ void CEditor::EntityArtUpdate()
 				Color = ColorRGBA(Gray, Gray, Gray, 1.0f);
 			}
 			else if(m_EntityArtDesign)
+			{
 				Color = m_vEntityArtPalette[Block];
+				if(m_vEntityArtMask[(size_t)y * W + x] == 2)
+				{
+					const float Gray = ((x / 8 + y / 8) & 1) ? 0.24f : 0.30f;
+					Color = ColorRGBA((Color.r + Gray) / 2.0f, (Color.g + Gray) / 2.0f, (Color.b + Gray) / 2.0f, 1.0f);
+				}
+			}
 			else
 			{
 				float aColor[3];
@@ -653,19 +726,36 @@ bool CEditor::EntityArtAddDesignLayer(int W, int H)
 	std::shared_ptr<CLayerTiles> pLayer = std::make_shared<CLayerTiles>(Map(), std::max(W, 2), std::max(H, 2));
 	str_copy(pLayer->m_aName, "Арт");
 	pLayer->m_Image = Image;
+	std::shared_ptr<CLayerTiles> pEdge;
 	for(int y = 0; y < H; y++)
 	{
+		const size_t MaskRow = (size_t)((int64_t)y * m_EntityArtMaskH / H) * m_EntityArtMaskW;
 		for(int x = 0; x < W; x++)
 		{
 			const unsigned char Block = vBlocks[(size_t)y * W + x];
-			if(Block != ART_AIR)
-				pLayer->m_pTiles[(size_t)y * pLayer->m_Width + x] = CTile{(unsigned char)(Block + 1)};
+			if(Block == ART_AIR)
+				continue;
+			CLayerTiles *pTarget = pLayer.get();
+			if(m_vEntityArtMask[MaskRow + (int64_t)x * m_EntityArtMaskW / W] == 2)
+			{
+				if(!pEdge)
+				{
+					pEdge = std::make_shared<CLayerTiles>(Map(), pLayer->m_Width, pLayer->m_Height);
+					str_copy(pEdge->m_aName, "Арт край");
+					pEdge->m_Image = Image;
+					pEdge->m_Color.a = 120;
+				}
+				pTarget = pEdge.get();
+			}
+			pTarget->m_pTiles[(size_t)y * pLayer->m_Width + x] = CTile{(unsigned char)(Block + 1)};
 		}
 	}
 	// the undo steps remember layers by their position, which changes now
 	Map()->m_EditorHistory.Clear();
 	// before the game layer, so tees are drawn in front of it
 	Map()->m_pGameGroup->m_vpLayers.insert(Map()->m_pGameGroup->m_vpLayers.begin(), pLayer);
+	if(pEdge)
+		Map()->m_pGameGroup->m_vpLayers.insert(Map()->m_pGameGroup->m_vpLayers.begin(), pEdge);
 	Map()->OnModify();
 	Map()->SelectGameLayer();
 	return true;
@@ -851,9 +941,11 @@ CUi::EPopupMenuFunctionResult CEditor::PopupEntityArt(void *pContext, CUIRect Vi
 		PROP_HEIGHT,
 		PROP_REMOVE_BACK,
 		PROP_TOLERANCE,
+
 		PROP_DITHER,
 		PROP_MODE, // colors in the design mode, contrast otherwise
 		PROP_FILL_COLOR,
+		PROP_SOFT_EDGE,
 		NUM_PROPS,
 	};
 	CProperty aProps[] = {
@@ -863,7 +955,9 @@ CUi::EPopupMenuFunctionResult CEditor::PopupEntityArt(void *pContext, CUIRect Vi
 		{"Сила удаления фона", pEditor->m_EntityArtTolerance, PROPTYPE_INT, 0, 100},
 		{"Сглаживание точками", pEditor->m_EntityArtDither, PROPTYPE_BOOL, 0, 1},
 		pEditor->m_EntityArtDesign ? CProperty{"Сколько цветов", pEditor->m_EntityArtColors, PROPTYPE_INT, 2, 255} : CProperty{"Усилить контраст", pEditor->m_EntityArtContrast, PROPTYPE_BOOL, 0, 1},
+		// the decor mode has two more, a missing name ends the list
 		{pEditor->m_EntityArtDesign ? "Цвет заливки" : nullptr, pEditor->m_EntityArtFillColor, PROPTYPE_COLOR, 0, 0},
+		{"Мягкий край слоем", pEditor->m_EntityArtSoftEdge, PROPTYPE_BOOL, 0, 1},
 		{nullptr},
 	};
 	static int s_aIds[NUM_PROPS] = {0};
@@ -883,6 +977,8 @@ CUi::EPopupMenuFunctionResult CEditor::PopupEntityArt(void *pContext, CUIRect Vi
 		pEditor->m_EntityArtColors = NewVal;
 	else if(Prop == PROP_MODE)
 		pEditor->m_EntityArtContrast = NewVal != 0;
+	else if(Prop == PROP_SOFT_EDGE)
+		pEditor->m_EntityArtSoftEdge = NewVal != 0;
 	else if(Prop == PROP_FILL_COLOR)
 		pEditor->m_EntityArtFillColor = NewVal;
 	if(Prop >= 0 && Prop != PROP_FILL_COLOR)
@@ -953,12 +1049,22 @@ CUi::EPopupMenuFunctionResult CEditor::PopupEntityArt(void *pContext, CUIRect Vi
 	// what a click into the preview does
 	View.HSplitTop(3.0f, nullptr, &View);
 	View.HSplitTop(14.0f, &Row, &View);
-	const float Fourth = Row.w / 4.0f;
-	static int s_EraseButton = 0, s_FillButton = 0, s_FillEmptyButton = 0, s_UndoButton = 0;
+	const float Fourth = Row.w / 5.0f;
+	static int s_EraseButton = 0, s_AlikeButton = 0, s_FillButton = 0, s_FillEmptyButton = 0, s_UndoButton = 0;
 	Row.VSplitLeft(Fourth, &Button, &Row);
 	Button.VMargin(1.0f, &Button);
-	if(pEditor->DoButton_Editor(&s_EraseButton, "Клик: убрать", !pEditor->m_EntityArtFill, &Button, BUTTONFLAG_LEFT, "Клик по превью убирает область."))
+	if(pEditor->DoButton_Editor(&s_EraseButton, "Клик: пустым", !pEditor->m_EntityArtFill && !pEditor->m_EntityArtEraseAlike, &Button, BUTTONFLAG_LEFT, "Клик по превью заливает область пустым блоком."))
+	{
 		pEditor->m_EntityArtFill = false;
+		pEditor->m_EntityArtEraseAlike = false;
+	}
+	Row.VSplitLeft(Fourth, &Button, &Row);
+	Button.VMargin(1.0f, &Button);
+	if(pEditor->DoButton_Editor(&s_AlikeButton, "Пустым весь цвет", !pEditor->m_EntityArtFill && pEditor->m_EntityArtEraseAlike, &Button, BUTTONFLAG_LEFT, "Клик по превью делает пустыми все места этого цвета."))
+	{
+		pEditor->m_EntityArtFill = false;
+		pEditor->m_EntityArtEraseAlike = true;
+	}
 	Row.VSplitLeft(Fourth, &Button, &Row);
 	Button.VMargin(1.0f, &Button);
 	if(pEditor->DoButton_Editor(&s_FillButton, "Клик: залить", pEditor->m_EntityArtFill, &Button, BUTTONFLAG_LEFT, "Клик по превью заливает область, пустую тоже."))
@@ -1013,7 +1119,9 @@ CUi::EPopupMenuFunctionResult CEditor::PopupEntityArt(void *pContext, CUIRect Vi
 		{
 			const vec2 Mouse = pEditor->Ui()->MousePos();
 			const vec2 Pos((Mouse.x - Picture.x) / Picture.w, (Mouse.y - Picture.y) / Picture.h);
-			pEditor->m_vEntityArtOps.push_back({Pos, pEditor->m_EntityArtFill ? ENTITY_ART_FILL : ENTITY_ART_ERASE, FillValue});
+			pEditor->m_vEntityArtOps.push_back({Pos, pEditor->m_EntityArtFill ? ENTITY_ART_FILL : pEditor->m_EntityArtEraseAlike ? ENTITY_ART_ERASE_ALIKE :
+																	       ENTITY_ART_ERASE,
+				FillValue});
 			pEditor->m_EntityArtDirty = true;
 		}
 	}

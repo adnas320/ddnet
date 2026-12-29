@@ -549,6 +549,7 @@ public:
 		ENTITY_ART_ERASE = 0,
 		ENTITY_ART_FILL,
 		ENTITY_ART_FILL_EMPTY,
+		ENTITY_ART_ERASE_ALIKE, // every place of the color, connected or not
 	};
 	struct CEntityArtOp
 	{
@@ -575,9 +576,11 @@ public:
 	bool m_aEntityArtOff[MAX_ENTITY_ART_TILES] = {};
 	bool m_EntityArtDesign = true;
 	bool m_EntityArtFill = false;
+	bool m_EntityArtEraseAlike = false;
 	bool m_EntityArtRemoveBack = true;
 	bool m_EntityArtDither = true;
 	bool m_EntityArtContrast = true;
+	bool m_EntityArtSoftEdge = false; // the light seam of the old background as a see-through layer
 	bool m_EntityArtDirty = false;
 	int EntityArtWidth() const;
 	int EntityArtHeight() const;

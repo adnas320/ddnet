@@ -590,7 +590,7 @@ void CLayerTiles::BrushDraw(CLayer *pBrush, vec2 WorldPos)
 
 	bool Destructive = Editor()->m_BrushDrawDestructive || pTileLayer->IsEmpty();
 
-	if(Editor()->m_ShapeMode != 0 && !pTileLayer->IsEmpty())
+	if(Editor()->m_ShapeMode != 0)
 	{
 		// фигура вокруг курсора; кисть повторяется как узор
 		const int R = Editor()->m_ShapeSize;
@@ -622,9 +622,10 @@ void CLayerTiles::BrushDraw(CLayer *pBrush, vec2 WorldPos)
 		return;
 	}
 
-	if(Editor()->m_FillMode && !pTileLayer->IsEmpty() && sx >= 0 && sx < m_Width && sy >= 0 && sy < m_Height)
+	if(Editor()->m_FillMode && sx >= 0 && sx < m_Width && sy >= 0 && sy < m_Height)
 	{
-		// bucket fill: replace the connected area of tiles of the same kind, the brush repeats as a pattern
+		// bucket fill: replace the connected area of tiles of the same kind, the brush repeats as a pattern.
+		// A brush of empty tiles empties the area.
 		const int Target = GetTile(sx, sy).m_Index;
 		const CTile Probe = pTileLayer->CLayerTiles::GetTile(0, 0);
 		if(Target == Probe.m_Index && pTileLayer->m_Width == 1 && pTileLayer->m_Height == 1)
