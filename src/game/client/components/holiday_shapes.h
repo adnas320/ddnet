@@ -354,36 +354,6 @@ namespace HolidayShapes
 		NUM_PAINT_TOOLS,
 	};
 
-	// draws a picture through another painter, scaled around a point and in one color: the dark parts
-	// stay dark and the light ones get lighter
-	template<typename TPainter>
-	struct CTintPainter
-	{
-		TPainter &m_P;
-		vec2 m_Origin;
-		float m_Scale;
-		ColorRGBA m_Tint;
-
-		vec2 Map(vec2 Pos) const { return m_Origin + (Pos - m_Origin) * m_Scale; }
-		ColorRGBA Tint(ColorRGBA Color) const
-		{
-			const float Light = (0.3f * Color.r + 0.59f * Color.g + 0.11f * Color.b) / 0.65f;
-			const float Alpha = Color.a * m_Tint.a;
-			if(Light <= 1.0f)
-				return ColorRGBA(m_Tint.r * Light, m_Tint.g * Light, m_Tint.b * Light, Alpha);
-			const float White = std::min(1.0f, (Light - 1.0f) * 1.6f);
-			return ColorRGBA(m_Tint.r + (1.0f - m_Tint.r) * White, m_Tint.g + (1.0f - m_Tint.g) * White, m_Tint.b + (1.0f - m_Tint.b) * White, Alpha);
-		}
-		void Additive(bool Enable) { m_P.Additive(Enable); }
-		void Disc(vec2 Center, float Radius, ColorRGBA Color) { m_P.Disc(Map(Center), Radius * m_Scale, Tint(Color)); }
-		void Glow(vec2 Center, float Size, ColorRGBA Color) { m_P.Glow(Map(Center), Size * m_Scale, Tint(Color)); }
-		void Star(vec2 Center, float Size, float Angle, ColorRGBA Color) { m_P.Star(Map(Center), Size * m_Scale, Angle, Tint(Color)); }
-		void Quad(vec2 A, vec2 B, vec2 C, vec2 D, ColorRGBA CA, ColorRGBA CB, ColorRGBA CC, ColorRGBA CD)
-		{
-			m_P.Quad(Map(A), Map(B), Map(C), Map(D), Tint(CA), Tint(CB), Tint(CC), Tint(CD));
-		}
-	};
-
 	// a thick line with round ends
 	template<typename TPainter>
 	void Stroke(TPainter &P, vec2 From, vec2 To, float Width, ColorRGBA Color)
@@ -393,7 +363,7 @@ namespace HolidayShapes
 		Line(P, From, To, Width, Width, Color, Color);
 	}
 
-	// Width is the thickness of the outlines, the pictures keep their proportions
+	// Width is the thickness of the outlines. Everything is drawn with lines, stretched over the pulled box.
 	template<typename TPainter>
 	void PaintShape(TPainter &P, int Tool, vec2 From, vec2 To, ColorRGBA Color, float Width, float Time)
 	{
@@ -430,48 +400,111 @@ namespace HolidayShapes
 		}
 		else if(Tool == PAINT_HOOK)
 		{
-			// a chain from the start to a claw at the end
+			// a rope from the start to the claw at the end, all of it drawn with the same line
 			const float Length = distance(From, To);
 			if(Length < 1.0f)
 				return;
 			const vec2 Dir = (To - From) / Length;
 			const vec2 Side(-Dir.y, Dir.x);
-			const ColorRGBA Dark(Color.r * 0.45f, Color.g * 0.45f, Color.b * 0.45f, Color.a);
-			const float Link = std::max(6.0f, Width * 1.1f);
-			const int Links = std::min(200, (int)(Length / (Link * 1.25f)));
-			Line(P, From, To, Link * 0.3f, Link * 0.3f, Dark, Dark);
-			for(int i = 0; i < Links; i++)
-			{
-				const vec2 Pos = From + Dir * ((i + 0.5f) * Length / Links);
-				P.Disc(Pos, Link * 0.62f, Dark);
-				P.Disc(Pos, Link * 0.36f, Color);
-			}
-			const float Claw = Link * 1.5f;
-			P.Disc(To, Link * 0.85f, Color);
+			const float Claw = std::clamp(Length * 0.16f, Width * 3.0f, Width * 14.0f);
+			Stroke(P, From, To, Width, Color);
 			for(int i = -1; i <= 1; i += 2)
 			{
-				const vec2 Elbow = To + Dir * Claw * 0.5f + Side * (Claw * 0.95f * i);
-				Line(P, To, Elbow, Link * 0.8f, Link * 0.6f, Color, Color);
-				Line(P, Elbow, Elbow + Dir * Claw - Side * (Claw * 0.35f * i), Link * 0.6f, 0.5f, Color, Dark);
+				const vec2 Elbow = To + Dir * Claw * 0.35f + Side * (Claw * 0.75f * i);
+				const vec2 End = To + Dir * Claw * 1.25f + Side * (Claw * 0.45f * i);
+				Stroke(P, To, Elbow, Width, Color);
+				Stroke(P, Elbow, End, Width, Color);
 			}
 		}
 		else if(Tool > PAINT_HOOK && Tool < NUM_PAINT_TOOLS)
 		{
-			// at scale 1 a picture is about 60 units big and stands 30 below its middle
-			const float Size = std::max(Half.x, Half.y) * 2.0f;
-			CTintPainter<TPainter> Tinted{P, Mid, Size / 60.0f, Color};
-			const vec2 Floor = Mid + vec2(0.0f, 30.0f);
+			// line drawings in the pulled box: -1 to 1 in both directions, they look to the side of the pull
 			const float Facing = To.x < From.x ? -1.0f : 1.0f;
+			const auto At = [&](float u, float v) { return Mid + vec2(u * Half.x * Facing, v * Half.y); };
+			const auto Path = [&](std::initializer_list<vec2> Points) {
+				const vec2 *pLast = nullptr;
+				for(const vec2 &Point : Points)
+				{
+					if(pLast)
+						Stroke(P, At(pLast->x, pLast->y), At(Point.x, Point.y), Width, Color);
+					pLast = &Point;
+				}
+			};
+			// part of an ellipse, the angles in turns: 0 is right, a quarter is down
+			const auto Arc = [&](float u, float v, float Ru, float Rv, float Start = 0.0f, float End = 1.0f) {
+				const int Parts = std::max(6, (int)(40.0f * (End - Start)));
+				vec2 Last(0.0f, 0.0f);
+				for(int i = 0; i <= Parts; i++)
+				{
+					const float Angle = 2.0f * pi * (Start + (End - Start) * i / Parts);
+					const vec2 Next = At(u + std::cos(Angle) * Ru, v + std::sin(Angle) * Rv);
+					if(i > 0)
+						Stroke(P, Last, Next, Width, Color);
+					Last = Next;
+				}
+			};
 			if(Tool == PAINT_KOLOBOK)
-				Decor(Tinted, DECOR_KOLOBOK, Floor, Time, 0, false, false);
+			{
+				Arc(0.0f, 0.0f, 1.0f, 1.0f);
+				Arc(-0.32f, -0.24f, 0.1f, 0.18f);
+				Arc(0.32f, -0.24f, 0.1f, 0.18f);
+				Arc(0.0f, 0.12f, 0.52f, 0.46f, 0.07f, 0.43f);
+			}
 			else if(Tool == PAINT_CAT)
-				Cat(Tinted, Floor + vec2(0.0f, -4.0f), 1.3f, Facing, Time, 0.0f);
+			{
+				// head with ears, eyes, nose and whiskers
+				Arc(0.42f, -0.3f, 0.42f, 0.38f);
+				Path({{0.08f, -0.52f}, {0.14f, -1.0f}, {0.34f, -0.67f}});
+				Path({{0.5f, -0.67f}, {0.72f, -1.0f}, {0.77f, -0.52f}});
+				Arc(0.28f, -0.36f, 0.035f, 0.07f);
+				Arc(0.56f, -0.36f, 0.035f, 0.07f);
+				Path({{0.37f, -0.2f}, {0.47f, -0.2f}, {0.42f, -0.13f}, {0.37f, -0.2f}});
+				Path({{0.58f, -0.16f}, {0.98f, -0.24f}});
+				Path({{0.58f, -0.08f}, {0.96f, -0.02f}});
+				Path({{0.26f, -0.16f}, {-0.1f, -0.24f}});
+				// body, legs and the tail which curls up
+				Arc(-0.15f, 0.36f, 0.56f, 0.42f);
+				Path({{-0.48f, 0.7f}, {-0.48f, 1.0f}, {-0.32f, 1.0f}});
+				Path({{0.14f, 0.71f}, {0.14f, 1.0f}, {0.3f, 1.0f}});
+				Path({{-0.7f, 0.3f}, {-0.92f, 0.12f}, {-0.98f, -0.2f}, {-0.88f, -0.48f}, {-0.72f, -0.52f}});
+			}
 			else if(Tool == PAINT_DOG)
-				Dog(Tinted, Floor + vec2(0.0f, -4.0f), 1.25f, Facing, Time, 0.0f);
+			{
+				// head with muzzle and a hanging ear
+				Arc(0.45f, -0.4f, 0.36f, 0.36f, 0.12f, 0.95f);
+				Path({{0.78f, -0.51f}, {1.0f, -0.44f}, {1.0f, -0.2f}, {0.72f, -0.15f}});
+				Arc(0.97f, -0.42f, 0.05f, 0.07f);
+				Arc(0.56f, -0.5f, 0.035f, 0.07f);
+				Arc(0.2f, -0.36f, 0.14f, 0.34f);
+				// body with four legs and a tail
+				Path({{0.6f, -0.07f}, {0.55f, 0.55f}, {0.55f, 1.0f}, {0.36f, 1.0f}, {0.36f, 0.55f}, {-0.36f, 0.55f}, {-0.36f, 1.0f}, {-0.55f, 1.0f}, {-0.55f, 0.55f}, {-0.72f, 0.3f}, {-0.68f, 0.05f}, {0.26f, -0.02f}});
+				Path({{-0.69f, 0.08f}, {-0.96f, -0.42f}});
+			}
 			else if(Tool == PAINT_POOP)
-				Decor(Tinted, DECOR_POOP, Floor, Time, 0, false, false);
+			{
+				// three rolls on top of each other with a curled tip
+				Arc(0.0f, 0.7f, 1.0f, 0.3f);
+				Arc(-0.66f, 0.34f, 0.12f, 0.2f, 0.25f, 0.75f);
+				Arc(0.66f, 0.34f, 0.12f, 0.2f, 0.75f, 1.25f);
+				Path({{-0.66f, 0.14f}, {0.66f, 0.14f}});
+				Arc(-0.42f, -0.14f, 0.12f, 0.22f, 0.25f, 0.75f);
+				Arc(0.42f, -0.14f, 0.12f, 0.22f, 0.75f, 1.25f);
+				Path({{-0.42f, -0.36f}, {0.42f, -0.36f}});
+				Path({{-0.34f, -0.36f}, {-0.2f, -0.62f}, {0.08f, -0.72f}, {0.02f, -1.0f}, {0.3f, -0.78f}, {0.34f, -0.36f}});
+				Arc(-0.24f, -0.11f, 0.08f, 0.13f);
+				Arc(0.24f, -0.11f, 0.08f, 0.13f);
+				Arc(0.0f, 0.24f, 0.3f, 0.2f, 0.08f, 0.42f);
+			}
 			else
-				Decor(Tinted, DECOR_TOILET, Floor + vec2(0.0f, 6.0f), Time, 0, false, false);
+			{
+				// tank with its button, the seat, the bowl and its foot
+				Path({{-0.92f, -1.0f}, {-0.36f, -1.0f}, {-0.36f, 0.0f}, {-0.92f, 0.0f}, {-0.92f, -1.0f}});
+				Path({{-0.72f, -0.82f}, {-0.56f, -0.82f}});
+				Arc(0.22f, 0.08f, 0.72f, 0.12f);
+				Arc(0.22f, 0.12f, 0.7f, 0.52f, 0.02f, 0.48f);
+				Path({{-0.02f, 0.62f}, {-0.2f, 1.0f}, {0.62f, 1.0f}, {0.44f, 0.62f}});
+				Path({{-0.66f, 0.0f}, {-0.66f, 0.2f}, {-0.47f, 0.2f}});
+			}
 		}
 	}
 }
