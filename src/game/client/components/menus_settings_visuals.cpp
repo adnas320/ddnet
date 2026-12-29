@@ -428,7 +428,10 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 				const vec2 Body(Preview.x + Preview.w * 0.68f, Preview.y + Preview.h * 0.45f);
 				if(Current == FxShapes::CAPE_OFF)
 					Painter.Disc(Body, 64.0f * 0.4f, ColorRGBA(0.02f, 0.02f, 0.02f, 1.0f));
-				FxShapes::Mask(Painter, g_Config.m_ClVisualsCape, Body, 64.0f, vec2(1.0f, 0.0f), Time, 1.0f);
+				// the mask looks at the cursor, like in the game
+				const vec2 ToMouse = Ui()->MousePos() - Body;
+				const vec2 Look = length(ToMouse) > 1.0f ? normalize(ToMouse) : vec2(1.0f, 0.0f);
+				FxShapes::Mask(Painter, g_Config.m_ClVisualsCape, Body, 64.0f, Look, Time, 1.0f);
 				Painter.Finish();
 				Ui()->ClipDisable();
 			}

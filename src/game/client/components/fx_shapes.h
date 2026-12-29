@@ -643,12 +643,36 @@ namespace FxShapes
 		}
 	}
 
-	// every cape has its own funny mask; all of them stay inside of the circle of the tee
+	// draws a mask through another painter: bigger, moved to where the tee looks and narrower on the
+	// side which turns away, like a face on a ball
 	template<typename TPainter>
-	void Mask(TPainter &P, int Type, vec2 Body, float TeeSize, vec2 Look, float Time, float A)
+	struct CTurnedPainter
+	{
+		static constexpr float GROW = 1.22f;
+		TPainter &m_P;
+		vec2 m_Center;
+		vec2 m_Move;
+		float m_Turn; // -1 to 1
+
+		vec2 Map(vec2 Pos) const
+		{
+			const vec2 Local = Pos - m_Center;
+			const float Narrow = Local.x * m_Turn > 0.0f ? 1.0f - 0.3f * std::fabs(m_Turn) : 1.0f;
+			return m_Center + m_Move + vec2(Local.x * GROW * Narrow, Local.y * GROW);
+		}
+		void Additive(bool Enable) { m_P.Additive(Enable); }
+		void Disc(vec2 Center, float Radius, ColorRGBA Color) { m_P.Disc(Map(Center), Radius * GROW, Color); }
+		void Glow(vec2 Center, float Size, ColorRGBA Color) { m_P.Glow(Map(Center), Size * GROW, Color); }
+		void Star(vec2 Center, float Size, float Angle, ColorRGBA Color) { m_P.Star(Map(Center), Size * GROW, Angle, Color); }
+		void Quad(vec2 A, vec2 B, vec2 C, vec2 D, ColorRGBA CA, ColorRGBA CB, ColorRGBA CC, ColorRGBA CD) { m_P.Quad(Map(A), Map(B), Map(C), Map(D), CA, CB, CC, CD); }
+	};
+
+	// the mask as seen from the front
+	template<typename TPainter>
+	void MaskFace(TPainter &P, int Type, vec2 Body, float TeeSize, vec2 Look, float Time, float A)
 	{
 		const float S = TeeSize / 64.0f;
-		const vec2 C = Body + vec2(Look.x * 4.0f, -5.0f + Look.y * 3.0f) * S;
+		const vec2 C = Body + vec2(0.0f, -5.0f) * S;
 		const ColorRGBA White = Rgb(244, 244, 255, A), Black = Rgb(16, 14, 22, A);
 		switch(Type)
 		{
@@ -672,22 +696,32 @@ namespace FxShapes
 		}
 		case CAPE_BRUTE:
 		{
-			// a torn headband, angry brows and war paint
-			const ColorRGBA Purple = Rgb(112, 52, 150, A), Shade = Rgb(70, 30, 102, A), Green = Rgb(62, 150, 46, A);
-			const vec2 Band = Body + vec2(Look.x * 1.5f, -13.5f) * S;
-			P.Quad(Band + vec2(-16.0f, -2.5f) * S, Band + vec2(16.0f, -2.5f) * S, Band + vec2(-17.5f, 3.0f) * S, Band + vec2(17.5f, 3.0f) * S, Purple, Purple, Shade, Shade);
-			const float Flip = Look.x < 0.0f ? 1.0f : -1.0f;
-			const vec2 Knot = Band + vec2(Flip * 16.0f, 0.5f) * S;
-			P.Disc(Knot, 3.0f * S, Shade);
-			const float Swing = std::sin(Time * 3.0f) * 1.2f;
-			Line(P, Knot, Knot + vec2(Flip * 3.0f, 8.0f + Swing) * S, 3.4f * S, 0.8f * S, Purple, Shade);
-			Line(P, Knot, Knot + vec2(Flip * -1.0f, 9.5f - Swing) * S, 3.0f * S, 0.8f * S, Purple, Shade);
+			// a green brute: shaggy hair, a heavy brow and gritted teeth
+			const ColorRGBA Green = Rgb(104, 190, 62, A), Shade = Rgb(52, 118, 38, A), Hair = Rgb(22, 30, 20, A);
+			P.Disc(C + vec2(0.0f, -0.5f) * S, 12.5f * S, Shade);
+			P.Disc(C + vec2(0.0f, -1.0f) * S, 11.3f * S, Green);
+			P.Quad(C + vec2(-12.5f, 1.0f) * S, C + vec2(12.5f, 1.0f) * S, C + vec2(-9.0f, 15.0f) * S, C + vec2(9.0f, 15.0f) * S, Green, Green, Shade, Shade);
+			static const float s_aaLocks[7][3] = {{-11.0f, -7.0f, -14.0f}, {-7.5f, -9.0f, -9.0f}, {-3.5f, -10.0f, -6.0f}, {0.5f, -10.5f, -2.0f}, {4.5f, -10.0f, 4.0f}, {8.0f, -9.0f, 9.0f}, {11.0f, -7.0f, 14.0f}};
+			P.Disc(C + vec2(0.0f, -9.5f) * S, 6.5f * S, Hair);
+			for(const auto &aLock : s_aaLocks)
+			{
+				const vec2 Base = C + vec2(aLock[0], aLock[1]) * S;
+				P.Quad(Base + vec2(-3.4f, 0.0f) * S, Base + vec2(3.4f, 0.0f) * S, C + vec2(aLock[2] * 0.85f, aLock[1] + 6.0f) * S, C + vec2(aLock[2] * 0.85f, aLock[1] + 6.0f) * S, Hair, Hair, Hair, Hair);
+				P.Disc(Base, 3.4f * S, Hair);
+			}
 			for(int Side = -1; Side <= 1; Side += 2)
 			{
-				Line(P, C + vec2(Side * 15.0f, -7.0f) * S, C + vec2(Side * 2.5f, -3.0f) * S, 3.0f * S, 4.0f * S, Black, Black);
-				for(int i = 0; i < 2; i++)
-					Line(P, C + vec2(Side * (7.0f + i * 4.0f), 6.5f) * S, C + vec2(Side * (5.0f + i * 4.0f), 10.5f) * S, 2.2f * S, 1.0f * S, Green, Green);
+				const vec2 Eye = C + vec2(Side * 5.6f, 0.8f) * S;
+				P.Disc(Eye, 3.0f * S, Rgb(250, 255, 210, A));
+				P.Disc(Eye + vec2(Look.x, Look.y) * 1.1f * S, 1.4f * S, Black);
+				Line(P, C + vec2(Side * 11.5f, -4.5f) * S, C + vec2(Side * 1.0f, -0.8f) * S, 3.2f * S, 4.4f * S, Shade, Shade);
+				Line(P, C + vec2(Side * 2.0f, 3.5f) * S, C + vec2(Side * 3.0f, 6.0f) * S, 1.6f * S, 1.6f * S, Shade, Shade);
 			}
+			P.Quad(C + vec2(-7.5f, 8.0f) * S, C + vec2(7.5f, 8.0f) * S, C + vec2(-6.5f, 13.0f) * S, C + vec2(6.5f, 13.0f) * S, Hair, Hair, Hair, Hair);
+			P.Quad(C + vec2(-6.3f, 9.0f) * S, C + vec2(6.3f, 9.0f) * S, C + vec2(-5.6f, 12.0f) * S, C + vec2(5.6f, 12.0f) * S, White, White, White, White);
+			Line(P, C + vec2(-6.0f, 10.5f) * S, C + vec2(6.0f, 10.5f) * S, 0.7f * S, 0.7f * S, Hair, Hair);
+			for(int i = -1; i <= 1; i++)
+				Line(P, C + vec2(i * 3.0f, 9.0f) * S, C + vec2(i * 3.0f, 12.0f) * S, 0.7f * S, 0.7f * S, Hair, Hair);
 			break;
 		}
 		case CAPE_OFF:
@@ -808,6 +842,61 @@ namespace FxShapes
 		}
 	}
 
+	// every cape has its own funny mask; all of them stay inside of the circle of the tee and turn to
+	// where it looks
+	template<typename TPainter>
+	void Mask(TPainter &P, int Type, vec2 Body, float TeeSize, vec2 Look, float Time, float A)
+	{
+		const float S = TeeSize / 64.0f;
+		// less upwards, the mask already sits high
+		const vec2 Move(Look.x * 7.0f * S, Look.y * (Look.y > 0.0f ? 8.0f : 3.0f) * S);
+		CTurnedPainter<TPainter> Turned{P, Body + vec2(0.0f, -5.0f) * S, Move, std::clamp(Look.x, -1.0f, 1.0f)};
+		MaskFace(Turned, Type, Body, TeeSize, Look, Time, A);
+	}
+
+	inline ColorRGBA CapeTrim(int Type, float Time)
+	{
+		switch(Type)
+		{
+		case CAPE_ROYAL: return Rgb(255, 209, 64);
+		case CAPE_DARK: return Rgb(115, 107, 153);
+		case CAPE_NIGHT: return Rgb(190, 204, 240);
+		case CAPE_COMET: return Rgb(255, 200, 40);
+		case CAPE_NEON: return color_cast<ColorRGBA>(ColorHSLA(0.5f + 0.06f * std::sin(Time * 2.0f), 1.0f, 0.6f));
+		case CAPE_FLAME: return Rgb(255, 224, 90);
+		case CAPE_ICE: return Rgb(240, 252, 255);
+		case CAPE_XMAS: return Rgb(250, 248, 244);
+		case CAPE_PIZZA: return Rgb(190, 118, 48);
+		case CAPE_404: return Rgb(70, 70, 82);
+		case CAPE_PAPER: return Rgb(196, 200, 214);
+		case CAPE_WEB: return Rgb(30, 30, 42);
+		case CAPE_BRUTE: return Rgb(40, 92, 30);
+		default: return Rgb(255, 255, 255);
+		}
+	}
+
+	// the string and the clasp which hold the cape, drawn in front of the tee
+	template<typename TPainter>
+	void CapeCollar(TPainter &P, int Type, vec2 Body, float TeeSize, float LookX, float Time, float A)
+	{
+		if(Type <= CAPE_OFF || Type >= NUM_CAPES)
+			return;
+		const ColorRGBA Trim = Solid(Type == CAPE_RGB ? color_cast<ColorRGBA>(ColorHSLA(Frac(Time * 0.3f), 1.0f, 0.55f)) : CapeTrim(Type, Time), A);
+		const ColorRGBA Outline(0.0f, 0.0f, 0.0f, 0.7f * A);
+		const vec2 Left = Body + vec2(-0.33f, 0.13f) * TeeSize, Right = Body + vec2(0.33f, 0.13f) * TeeSize;
+		const vec2 Clasp = Body + vec2(std::clamp(LookX, -1.0f, 1.0f) * 0.07f, 0.27f) * TeeSize;
+		for(int Pass = 0; Pass < 2; Pass++)
+		{
+			const float Width = (Pass == 0 ? 0.065f : 0.035f) * TeeSize;
+			const ColorRGBA &Color = Pass == 0 ? Outline : Trim;
+			Line(P, Left, Clasp, Width * 0.7f, Width, Color, Color);
+			Line(P, Clasp, Right, Width, Width * 0.7f, Color, Color);
+		}
+		P.Disc(Clasp, 0.065f * TeeSize, Outline);
+		P.Disc(Clasp, 0.05f * TeeSize, Trim);
+		P.Disc(Clasp, 0.022f * TeeSize, Solid(Rgb(220, 40, 70), A));
+	}
+
 	template<typename TPainter>
 	void Cape(TPainter &P, const SCape &Cape)
 	{
@@ -839,7 +928,7 @@ namespace FxShapes
 		{
 			const float T = (float)i / SLICES;
 			// one slow and soft wave which grows towards the hem
-			const float Wave = std::sin(Cape.m_Phase - T * 4.2f) * (0.025f + 0.085f * Fly) * T;
+			const float Wave = std::sin(Cape.m_Phase - T * 4.2f) * (0.004f + 0.1f * Fly) * T;
 			const float Theta = Angle * (0.6f + 0.4f * T) + Wave;
 			const vec2 Forward(std::sin(Theta), std::cos(Theta));
 			const float Half = TopHalf + (HemHalf - TopHalf) * std::pow(T, 0.8f);
@@ -852,7 +941,11 @@ namespace FxShapes
 		// a cloth which would reach into the floor gets shorter as a whole: cutting single points off
 		// at the floor folded the hem over itself and drew stray lines under the tee
 		const float Floor = Cape.m_FloorY + (0.14f + 0.6f * Fly) * Size;
-		const float Lowest = aMid[SLICES].y + 0.5f * std::fabs(aSide[SLICES].y) + (Teeth ? 0.1f : 0.03f) * Size;
+		// measured without the wave, else the whole cloth would pulse with it
+		float StillY = TopY;
+		for(int i = 0; i < SLICES; i++)
+			StillY += std::cos(Angle * (0.6f + 0.4f * i / SLICES)) * (Length / SLICES);
+		const float Lowest = StillY + 0.5f * std::fabs(std::sin(Angle)) * HemHalf + (Teeth ? 0.1f : 0.03f) * Size;
 		const float Squash = Lowest > Floor ? std::max(0.35f, (Floor - TopY) / (Lowest - TopY)) : 1.0f;
 		// the point of the cloth at height T (0 shoulders, 1 hem) and U (-1 one edge, 1 the other one)
 		const auto At = [&](float T, float U) {
@@ -860,7 +953,7 @@ namespace FxShapes
 			const int i = std::min((int)Scaled, SLICES - 1);
 			const float F = Scaled - i;
 			// the edges are uneven like folded cloth
-			const float Ripple = 1.0f + std::sin(T * 12.0f - Time * 2.0f + (U > 0.0f ? 0.0f : 2.4f)) * (0.05f + 0.09f * Fly) * T * std::fabs(U * U * U);
+			const float Ripple = 1.0f + std::sin(T * 12.0f - Time * 2.0f + (U > 0.0f ? 0.0f : 2.4f)) * (0.008f + 0.13f * Fly) * T * std::fabs(U * U * U);
 			vec2 Pos = mix(aMid[i], aMid[i + 1], F) + mix(aSide[i], aSide[i + 1], F) * (U * Ripple);
 			// the hem hangs in points
 			if(!Teeth)
@@ -890,7 +983,7 @@ namespace FxShapes
 			default: Color = MixColor(Rgb(250, 250, 252), Rgb(215, 218, 228), T); break;
 			}
 			// folds: they run down the cloth and move with it
-			const float Fold = std::sin(U * 7.5f + std::sin(Time * 2.0f + T * 3.0f) * 0.9f) * 0.07f * (0.35f + T);
+			const float Fold = std::sin(U * 7.5f + std::sin(Cape.m_Phase + T * 3.0f) * 0.9f * Fly + T * 2.0f) * 0.07f * (0.35f + T);
 			Color.r = std::clamp(Color.r + Fold, 0.0f, 1.0f);
 			Color.g = std::clamp(Color.g + Fold, 0.0f, 1.0f);
 			Color.b = std::clamp(Color.b + Fold, 0.0f, 1.0f);
@@ -909,24 +1002,7 @@ namespace FxShapes
 			}
 		}
 
-		ColorRGBA Trim;
-		switch(Type)
-		{
-		case CAPE_ROYAL: Trim = Rgb(255, 209, 64); break;
-		case CAPE_DARK: Trim = Rgb(115, 107, 153); break;
-		case CAPE_NIGHT: Trim = Rgb(190, 204, 240); break;
-		case CAPE_COMET: Trim = Rgb(255, 200, 40); break;
-		case CAPE_NEON: Trim = color_cast<ColorRGBA>(ColorHSLA(0.5f + 0.06f * std::sin(Time * 2.0f), 1.0f, 0.6f)); break;
-		case CAPE_FLAME: Trim = Rgb(255, 224, 90); break;
-		case CAPE_ICE: Trim = Rgb(240, 252, 255); break;
-		case CAPE_XMAS: Trim = Rgb(250, 248, 244); break;
-		case CAPE_PIZZA: Trim = Rgb(190, 118, 48); break;
-		case CAPE_404: Trim = Rgb(70, 70, 82); break;
-		case CAPE_PAPER: Trim = Rgb(196, 200, 214); break;
-		case CAPE_WEB: Trim = Rgb(30, 30, 42); break;
-		case CAPE_BRUTE: Trim = Rgb(40, 92, 30); break;
-		default: Trim = Rgb(255, 255, 255); break;
-		}
+		ColorRGBA Trim = CapeTrim(Type, Time);
 		Trim.a = A;
 		const ColorRGBA Outline = ColorRGBA(0.0f, 0.0f, 0.0f, 0.75f * A);
 		// trim along both edges with a thin dark outline, so the cape stands out from every background
