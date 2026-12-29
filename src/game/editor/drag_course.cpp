@@ -16,6 +16,8 @@ namespace
 		STYLE_TEETH,
 		STYLE_FLATS,
 		STYLE_OBSTACLES,
+		STYLE_HANGING,
+		STYLE_LEDGES,
 		NUM_STYLES,
 	};
 
@@ -24,6 +26,8 @@ namespace
 		PIT_ZIGZAG = 0,
 		PIT_ZIGZAG_UP,
 		PIT_TELEPORT,
+		PIT_WINDOWS,
+		PIT_WIDE,
 		NUM_PITS,
 	};
 
@@ -163,6 +167,23 @@ namespace
 			Part.Tele(PitX + 4, PitY, TILE_TELEINEVIL, Number);
 			Part.Tele(PitX + 1, PitY, TILE_TELEOUT, Number);
 		}
+		else if(Variant == PIT_WINDOWS)
+		{
+			// walls over the whole height with a window each, higher and lower in turns
+			for(int i = 0; i < 3; i++)
+			{
+				const int x = PitX + 1 + 2 * i;
+				const int Window = PitY + (i % 2 == 0 ? 1 : 2);
+				Part.GlassFill(x, x, PitY, RoomY1);
+				Part.Fill(x, x, Window, Window + 1, TILE_FREEZE);
+			}
+		}
+		else if(Variant == PIT_WIDE)
+		{
+			// two thick walls, below the first one and above the second one
+			Part.GlassFill(PitX + 1, PitX + 2, PitY, RoomY1 - 2);
+			Part.GlassFill(PitX + 4, PitX + 5, PitY + 2, RoomY1);
+		}
 		else
 		{
 			// below and above the three pillars in turns
@@ -264,6 +285,13 @@ namespace
 				MaxLen = MinLen + 1;
 				UprightPercent = 90;
 			}
+			else if(Style == STYLE_HANGING || Style == STYLE_LEDGES)
+			{
+				// long enough for the things above or below them
+				MinLen += 1;
+				MaxLen += 1;
+				UprightPercent /= 2;
+			}
 			else if(Style == STYLE_FLATS)
 			{
 				MinLen += 2;
@@ -304,6 +332,19 @@ namespace
 						Part.Tele(Mid, y + 4, TILE_TELEINEVIL, Number);
 					else if(TeleY - Height - (y + 1) >= 4)
 						Part.GlassFill(Mid, Mid, TeleY - Height, TeleY - 1);
+				}
+				// blocks over the way with freeze below them: the one in front has to jump low
+				if(Style == STYLE_HANGING && Inner && x < Gate && y - 6 > Top && Part.Chance(75))
+				{
+					const int Mid = BarX + Len / 2;
+					Part.Fill(Mid - 1, Mid, Top, y - 6, TILE_SOLID);
+					Part.Fill(Mid - 1, Mid, y - 5, y - 5, TILE_FREEZE);
+				}
+				// short ledges floating in the sea, the partner is swung over or below them
+				if(Style == STYLE_LEDGES && Inner && x < Gate && y + 5 < TeleY - 3 && Part.Chance(80))
+				{
+					const int LedgeX = BarX + Part.Rand(1, Len - 3);
+					Part.GlassFill(LedgeX, LedgeX + 1, y + 5, y + 5);
 				}
 				if(x >= WallX)
 					break;
@@ -529,10 +570,10 @@ namespace
 			else
 			{
 				int x = 9;
-				int Kind = Part.Rand(0, 3);
+				int Kind = Part.Rand(0, 4);
 				while(x <= End)
 				{
-					Kind = (Kind + Part.Rand(1, 3)) % 4; // never the same obstacle twice in a row
+					Kind = (Kind + Part.Rand(1, 4)) % 5; // never the same obstacle twice in a row
 					int Width = 1;
 					if(Kind == 0)
 					{
@@ -564,6 +605,17 @@ namespace
 							else
 								Trap(Part, x + i, FloorY, Checkpoint);
 						}
+					}
+					else if(Kind == 3 && x + 8 <= End)
+					{
+						// a wide hole with a narrow pillar to land on in its middle
+						Width = 8;
+						const int Sea = Last ? Ground : FloorY;
+						for(int i = 0; i < Width; i++)
+							Trap(Part, x + i, Sea, Checkpoint);
+						Part.Fill(x + 3, x + 4, Sea, Sea, TILE_SOLID);
+						if(!Last)
+							Part.Fill(x + 3, x + 4, FloorY, FloorY, TILE_SOLID);
 					}
 					else
 					{
