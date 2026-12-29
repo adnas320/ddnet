@@ -44,11 +44,17 @@ namespace
 	};
 
 	constexpr int MAX_PARTS = 36;
+	// rock between the parts in which the corridors lie which join them
+	constexpr int GUTTER = 5;
+	// the drag under a see-through floor
+	constexpr int STYLE_OVERHEAD = NUM_STYLES;
+	constexpr int OVERHEAD_MIN_WIDTH = 40;
+	constexpr int OVERHEAD_MIN_HEIGHT = 24;
 
 	// how many parts the zone is split into along one side, every one is at least ROOM_SIZE long
 	int PartsAlong(int Size)
 	{
-		return std::max(1, (Size - 1) / (ROOM_SIZE - 1));
+		return std::max(1, (Size - GUTTER) / (ROOM_SIZE + GUTTER));
 	}
 
 	void PartGrid(int W, int H, int &Columns, int &Rows)
@@ -458,6 +464,123 @@ namespace
 		}
 	}
 
+	// The frozen player lies on top of a see-through floor and is pulled along it by the one who walks below.
+	// At the gate the frozen one falls through both floors into the finish room, the other one drops in at the
+	// far end and is then dragged back through the freeze pit, like at the end of the stick parts.
+	void BuildOverheadPart(CPart &Part, const SPartInfo &Info)
+	{
+		const int W = Part.m_W, H = Part.m_H;
+		const bool Teles = Info.m_Teleports;
+		const int Diff = Info.m_Difficulty;
+		Part.m_Mirror = Part.Chance(50);
+		Part.Border();
+
+		const int RoomY0 = H - 8, RoomY1 = H - 2;
+		const int Floor = H - 10; // of the walkway, two thick
+		const int Lane = Floor - 6; // the see-through floor
+		const int Gate = W - 25;
+		const int Number = (*Info.m_pNextNumber)++;
+
+		// rock above the lane and under the walkway
+		Part.Fill(1, W - 2, 1, Lane - 5, TILE_SOLID);
+		Part.Fill(1, W - 2, Floor, Floor + 1, TILE_SOLID);
+		// the freeze lane over its floor, closed behind the gate
+		Part.Fill(7, Gate + 2, Lane - 4, Lane - 1, TILE_FREEZE);
+		Part.Fill(Gate + 3, W - 2, Lane - 4, Lane - 1, TILE_SOLID);
+		Part.GlassFill(7, Gate - 1, Lane, Lane);
+		Part.Fill(Gate + 3, W - 2, Lane, Lane, TILE_SOLID);
+		// the start: the one walks right into the freeze, the other one drops at the left end
+		Part.Fill(3, 6, Lane, Lane, TILE_SOLID);
+		if(Info.m_First)
+		{
+			Part.Set(3, Lane - 1, ENTITY_OFFSET + ENTITY_SPAWN);
+			Part.Set(4, Lane - 1, ENTITY_OFFSET + ENTITY_SPAWN);
+			Part.Fill(6, 6, Lane - 4, Lane - 1, TILE_START);
+			Part.Fill(6, 6, Lane + 1, Floor - 1, TILE_START);
+		}
+		else
+		{
+			Part.Set(4, Lane - 1, TILE_UNFREEZE);
+			Part.Tele(4, Lane - 1, TILE_TELEOUT, Info.m_EntryNumber);
+			Part.Set(5, Lane - 1, ENTITY_OFFSET + ENTITY_ARMOR_1);
+		}
+
+		// things which the one below has to get past while pulling
+		int x = 11;
+		int Kind = Part.Rand(0, 2);
+		while(x < Gate - 5)
+		{
+			Kind = (Kind + Part.Rand(1, 2)) % 3;
+			if(Kind == 0)
+			{
+				// a hole full of freeze in the walkway
+				const int Width = Part.Rand(2, 3 + Diff);
+				for(int i = 0; i < Width && x + i < Gate - 3; i++)
+				{
+					Part.Set(x + i, Floor, TILE_FREEZE);
+					if(Teles)
+						Part.Tele(x + i, Floor, TILE_TELEINEVIL, Number);
+				}
+				x += Width;
+			}
+			else if(Kind == 1)
+			{
+				// a low see-through wall to jump over
+				Part.GlassFill(x, x, Floor - (Diff == 2 ? 2 : 1), Floor - 1);
+				x++;
+			}
+			else
+			{
+				// freeze hanging into the walkway below a block of the lane floor
+				Part.Glass(x, Lane + 1);
+				Part.Set(x, Lane + 2, TILE_FREEZE);
+				if(Teles)
+					Part.Tele(x, Lane + 2, TILE_TELEINEVIL, Number);
+				x++;
+			}
+			x += Part.Rand(5 - Diff / 2, 7 - Diff);
+		}
+		if(Teles)
+			Part.Tele(8, Floor - 1, TILE_TELEOUT, Number);
+
+		// the gate through both floors: only downwards
+		for(int xx = Gate; xx < Gate + 3; xx++)
+		{
+			for(const int y : {Lane, Floor, Floor + 1})
+			{
+				Part.Set(xx, y, TILE_FREEZE);
+				Part.Front(xx, y, TILE_STOP, ROTATION_180);
+			}
+		}
+		for(int xx = Gate - 1; xx <= Gate + 3; xx++)
+			Part.Set(xx, RoomY0, TILE_UNFREEZE);
+		// the way down for the one who walked, at the far end
+		Part.Fill(W - 6, W - 2, Floor, Floor + 1, TILE_AIR);
+
+		const int PitX = Gate + 5;
+		int Variant = Part.Rand(0, NUM_PITS - 1);
+		if(Variant == PIT_TELEPORT && !Teles)
+			Variant = PIT_ZIGZAG;
+		const int PitW = Variant == PIT_TELEPORT ? 6 : 7;
+		const int PitY = RoomY1 - (Variant == PIT_TELEPORT ? 5 : 4);
+		BuildFinishPit(Part, Info, Variant, PitX, PitW, RoomY0, PitY, RoomY1);
+		for(int y = RoomY0; y <= RoomY1; y++)
+		{
+			if(Info.m_Last)
+				Part.Set(6, y, TILE_FINISH);
+			else
+				Part.Tele(6, y, TILE_TELEINEVIL, Info.m_ExitNumber);
+		}
+		if(Info.m_pChecks)
+		{
+			Info.m_pChecks->push_back({Part.m_X0, Part.m_Y0, W, H, Part.GlobalX(9), Part.m_Y0 + Lane - 1,
+				Part.GlobalX(3), Part.m_Y0 + Floor - 1,
+				Teles ? Part.GlobalX(8) : -1, Teles ? Part.m_Y0 + Floor - 1 : -1,
+				std::min(Part.GlobalX(Gate - 1), Part.GlobalX(Gate + 3)), Part.m_Y0 + RoomY0,
+				std::max(Part.GlobalX(Gate - 1), Part.GlobalX(Gate + 3)), Part.m_Y0 + RoomY0, STYLE_OVERHEAD});
+		}
+	}
+
 	// ---------------------------------------------------------------- generated solo parts
 	// New solo parts which are built from scratch: floors with freeze posts, pits and walls, seas of freeze
 	// with small islands and shafts which are climbed up and down. Every freeze which one could get stuck in
@@ -738,6 +861,127 @@ namespace
 		Part.m_Mirror = false;
 	}
 
+	// ---------------------------------------------------------------- corridors between the parts
+
+	struct SRect
+	{
+		int m_X0, m_Y0, m_X1, m_Y1;
+	};
+
+	// Joins the way out of a part with the way into the next one through the rock between the parts, three
+	// tiles wide. Returns false if there is no free way, then the teleporter stays.
+	bool BuildCorridor(SDragCourse &Course, int W, int H, const std::vector<SRect> &vParts, std::vector<char> &vTaken, int From, int ExitNumber)
+	{
+		// where the teleporter of the way out and its counterpart in the next part are
+		const SRect &A = vParts[From], &B = vParts[From + 1];
+		const auto Inside = [](const SRect &Rect, int x, int y) { return x >= Rect.m_X0 && x <= Rect.m_X1 && y >= Rect.m_Y0 && y <= Rect.m_Y1; };
+		int ExitX = -1, ExitY = -1, EntryX = -1, EntryY = -1;
+		for(int y = 0; y < H; y++)
+		{
+			for(int x = 0; x < W; x++)
+			{
+				const size_t i = (size_t)y * W + x;
+				if(Course.m_vTeleNumber[i] != ExitNumber)
+					continue;
+				if(Course.m_vTeleType[i] == TILE_TELEINEVIL && Inside(A, x, y))
+				{
+					ExitX = x;
+					ExitY = std::max(ExitY, y);
+				}
+				else if(Course.m_vTeleType[i] == TILE_TELEOUT && Inside(B, x, y))
+				{
+					EntryX = x;
+					EntryY = y;
+				}
+			}
+		}
+		if(ExitX < 0 || EntryX < 0)
+			return false;
+
+		// both ways leave through the nearer side wall of their part
+		const int ExitDir = ExitX - A.m_X0 < A.m_X1 - ExitX ? -1 : 1;
+		const int EntryDir = EntryX - B.m_X0 < B.m_X1 - EntryX ? -1 : 1;
+		const int ExitSide = ExitDir < 0 ? A.m_X0 : A.m_X1;
+		const int EntrySide = EntryDir < 0 ? B.m_X0 : B.m_X1;
+		const int Start = (ExitY - 1) * W + ExitSide + 2 * ExitDir;
+		const int Goal = (EntryY - 1) * W + EntrySide + 2 * EntryDir;
+
+		// the middle of the corridor needs a free square of three around it
+		const auto Free = [&](int x, int y) {
+			if(x < 2 || y < 2 || x >= W - 2 || y >= H - 2)
+				return false;
+			for(int yy = y - 1; yy <= y + 1; yy++)
+				for(int xx = x - 1; xx <= x + 1; xx++)
+					if(vTaken[(size_t)yy * W + xx])
+						return false;
+			return true;
+		};
+		if(!Free(Start % W, Start / W) || !Free(Goal % W, Goal / W))
+			return false;
+		std::vector<int> vFrom((size_t)W * H, -1);
+		std::vector<int> vQueue = {Start};
+		vFrom[Start] = Start;
+		for(size_t Head = 0; Head < vQueue.size() && vFrom[Goal] < 0; Head++)
+		{
+			const int Cell = vQueue[Head];
+			const int x = Cell % W, y = Cell / W;
+			// sideways and downwards first, climbing is the slow way
+			const int aaNext[4][2] = {{x + 1, y}, {x - 1, y}, {x, y + 1}, {x, y - 1}};
+			for(const auto &aNext : aaNext)
+			{
+				const int Next = aNext[1] * W + aNext[0];
+				if(Free(aNext[0], aNext[1]) && vFrom[Next] < 0)
+				{
+					vFrom[Next] = Cell;
+					vQueue.push_back(Next);
+				}
+			}
+		}
+		if(vFrom[Goal] < 0)
+			return false;
+
+		const auto Clear = [&](int x, int y) {
+			const size_t i = (size_t)y * W + x;
+			Course.m_vGame[i] = TILE_AIR;
+			Course.m_vFront[i] = TILE_AIR;
+			Course.m_vFrontFlags[i] = 0;
+			Course.m_vTeleType[i] = 0;
+			Course.m_vTeleNumber[i] = 0;
+		};
+		std::vector<int> vPath;
+		for(int Cell = Goal;; Cell = vFrom[Cell])
+		{
+			vPath.push_back(Cell);
+			if(Cell == Start)
+				break;
+		}
+		for(const int Cell : vPath)
+			for(int dy = -1; dy <= 1; dy++)
+				for(int dx = -1; dx <= 1; dx++)
+					Clear(Cell % W + dx, Cell / W + dy);
+		// a wall stays between two corridors
+		for(const int Cell : vPath)
+			for(int y = std::max(0, Cell / W - 2); y <= std::min(H - 1, Cell / W + 2); y++)
+				for(int x = std::max(0, Cell % W - 2); x <= std::min(W - 1, Cell % W + 2); x++)
+					vTaken[(size_t)y * W + x] = 1;
+
+		// the openings: the teleporter of the way out goes, and the walls open at floor height
+		for(int y = A.m_Y0; y <= A.m_Y1; y++)
+		{
+			const size_t i = (size_t)y * W + ExitX;
+			if(Course.m_vTeleType[i] == TILE_TELEINEVIL && Course.m_vTeleNumber[i] == ExitNumber)
+				Clear(ExitX, y);
+		}
+		for(int y = ExitY - 2; y <= ExitY; y++)
+			for(int x = std::min(ExitX, ExitSide); x <= std::max(ExitX, ExitSide); x++)
+				Clear(x, y);
+		// the arrival tile and the things behind it stay
+		for(int y = EntryY - 2; y <= EntryY; y++)
+			for(int x = std::min(EntrySide, EntryX + EntryDir); x <= std::max(EntrySide, EntryX + EntryDir); x++)
+				Clear(x, y);
+		return true;
+	}
+
 	// Copies a hand made part with its walls, possibly mirrored. Its start, spawns and finish are only
 	// kept at the ends of the course, everywhere else they become the teleporters between the parts.
 	void BuildPiece(CPart &Part, const SPartInfo &Info, const SPieceTile *pTiles, size_t NumTiles, int Width, int Height)
@@ -858,6 +1102,7 @@ int DragCourseTeleNumbers(int W, int H)
 {
 	int Columns, Rows;
 	PartGrid(W, H, Columns, Rows);
+	// the parts are smaller than this because of the rock between them, so this stays an upper bound
 	const int PartWidth = (W - 1) / Columns + 2;
 	const int PartHeight = (H - 1) / Rows + 2;
 	// every part needs one to lead on and one per checkpoint
@@ -898,8 +1143,9 @@ bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCou
 	for(size_t i = 0; i < vSolo.size(); i++)
 		vKinds[vSolo[i]] = aStyles[i % 3];
 	// one of them can be a weapon room, if there are others and the parts are about its size
-	const int PartW = (W - 1) / Columns + 1;
-	const int PartH = (H - 1) / Rows + 1;
+	const int Gutter = NumParts > 1 ? GUTTER : 0;
+	const int PartW = NumParts > 1 ? (W - Gutter) / Columns - Gutter : W;
+	const int PartH = NumParts > 1 ? (H - Gutter) / Rows - Gutter : H;
 	const bool RoomsFit = PartW >= ROOM_SIZE && PartW <= ROOM_SIZE + 10 && PartH >= ROOM_SIZE && PartH <= ROOM_SIZE + 12;
 	if(RoomsFit && vSolo.size() >= 2)
 		vKinds[vSolo[Rng() % vSolo.size()]] = Rng() % NUM_ROOMS;
@@ -907,6 +1153,8 @@ bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCou
 	int NextNumber = Settings.m_FirstTeleNumber;
 	int NextSwitch = Settings.m_FirstSwitchNumber;
 	int EntryNumber = 0;
+	std::vector<SRect> vRects;
+	std::vector<int> vExits;
 	for(int i = 0; i < NumParts; i++)
 	{
 		SPartInfo Info;
@@ -924,10 +1172,21 @@ bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCou
 		// the parts are passed row by row in turns, neighbouring parts share their walls
 		const int Row = i / Columns;
 		const int Column = (Row % 2 == 0) ? i % Columns : Columns - 1 - i % Columns;
-		const int X0 = (W - 1) * Column / Columns, X1 = (W - 1) * (Column + 1) / Columns;
-		const int Y0 = (H - 1) * Row / Rows, Y1 = (H - 1) * (Row + 1) / Rows;
+		int X0 = 0, X1 = W - 1, Y0 = 0, Y1 = H - 1;
+		if(NumParts > 1)
+		{
+			X0 = Gutter + (W - Gutter) * Column / Columns;
+			X1 = (W - Gutter) * (Column + 1) / Columns - 1;
+			Y0 = Gutter + (H - Gutter) * Row / Rows;
+			Y1 = (H - Gutter) * (Row + 1) / Rows - 1;
+		}
+		vRects.push_back({X0, Y0, X1, Y1});
+		vExits.push_back(Info.m_ExitNumber);
 		CPart Part(Course, W, Rng, X0, Y0, X1 - X0 + 1, Y1 - Y0 + 1);
-		if(vKinds[i] == PART_DUO)
+		// duo parts are sticks or the drag under the see-through floor
+		if(vKinds[i] == PART_DUO && Part.m_W >= OVERHEAD_MIN_WIDTH && Part.m_H >= OVERHEAD_MIN_HEIGHT && Part.Chance(45))
+			BuildOverheadPart(Part, Info);
+		else if(vKinds[i] == PART_DUO)
 			BuildDuoPart(Part, Info);
 		else if(vKinds[i] == PART_FLOORS)
 			BuildFloorsPart(Part, Info, false);
@@ -937,6 +1196,20 @@ bool BuildDragCourse(int W, int H, const SDragCourseSettings &Settings, SDragCou
 			BuildShaftsPart(Part, Info);
 		else
 			BuildSoloPart(Part, Info, vKinds[i]);
+	}
+
+	// rock between the parts, with the corridors which join them
+	if(NumParts > 1)
+	{
+		std::vector<char> vTaken(Size, 0);
+		for(const SRect &Rect : vRects)
+			for(int y = Rect.m_Y0; y <= Rect.m_Y1; y++)
+				std::fill_n(vTaken.begin() + (size_t)y * W + Rect.m_X0, Rect.m_X1 - Rect.m_X0 + 1, 1);
+		for(size_t i = 0; i < Size; i++)
+			if(!vTaken[i])
+				Course.m_vGame[i] = TILE_SOLID;
+		for(int i = 0; i + 1 < NumParts; i++)
+			BuildCorridor(Course, W, H, vRects, vTaken, i, vExits[i]);
 	}
 
 	// checkpoints which no trap leads to are removed again
