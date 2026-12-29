@@ -61,6 +61,7 @@ void CVisuals::OnInit()
 
 void CVisuals::OnReset()
 {
+	ResetExtras();
 	m_vBurstFlakes.clear();
 	m_vFlashes.clear();
 	m_vSparkles.clear();

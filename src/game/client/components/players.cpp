@@ -898,6 +898,7 @@ void CPlayers::RenderPlayer(
 	if(Local)
 	{
 		// the cape and the trail are behind the tee
+		GameClient()->m_Visuals.RenderExtrasBehind(Position, Alpha, InAir);
 		GameClient()->m_Visuals.RenderCape(Position, TeeBaseSize, Alpha, Direction, Vel, InAir);
 		GameClient()->m_Visuals.RenderBehindTee();
 		// faded copies of the tee that are left behind when moving fast
@@ -920,6 +921,7 @@ void CPlayers::RenderPlayer(
 		// hat and effects are only shown on your own tee
 		GameClient()->m_Visuals.RenderTeeAccessories(Position, BodyPos, TeeBaseSize, Alpha, Direction, Vel, InAir, Player.m_Jumped, RenderInfo.m_ColorBody);
 		GameClient()->m_Fx.RenderFront(BodyPos);
+		GameClient()->m_Visuals.RenderExtrasFront(Position, Alpha);
 	}
 	if(RenderInfo.m_TeeRenderFlags & TEE_EFFECT_FROZEN)
 	{

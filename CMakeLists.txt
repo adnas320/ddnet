@@ -2794,6 +2794,7 @@ if(CLIENT)
     components/fx_shapes.h
     components/visuals.cpp
     components/visuals.h
+    components/visuals_extra.cpp
     components/winter_scene.h
     components/voting.cpp
     components/voting.h

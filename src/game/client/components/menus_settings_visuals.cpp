@@ -660,6 +660,18 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	DoToggle(Card, g_Config.m_ClVisualsSpeedVignette, "Свечение по краям экрана");
 	DoToggle(Card, g_Config.m_ClVisualsSpeedMeter, "Шкала скорости внизу", true);
 
+	Card = BeginCard(Middle, "Новое на тии", 7);
+	DoToggle(Card, g_Config.m_ClFxShadow, "Тень на полу под тии");
+	DoToggle(Card, g_Config.m_ClFxFootprints, "Следы от шагов");
+	DoToggle(Card, g_Config.m_ClFxHookRange, "Круг: докуда достаёт хук");
+	DoToggle(Card, g_Config.m_ClFxJumps, "Точки: сколько прыжков осталось");
+	DoToggle(Card, g_Config.m_ClFxFreezeRing, "Кольцо: сколько ещё во фризе");
+	DoToggle(Card, g_Config.m_ClFxConfetti, "Конфетти на финише");
+	{
+		static CButtonContainer s_ExtraColorReset;
+		DoColor(Card, s_ExtraColorReset, g_Config.m_ClFxExtraColor, 9240486, "Цвет следов и круга", true);
+	}
+
 	Card = BeginCard(Right, "Линейка", 4);
 	DoToggle(Card, g_Config.m_ClVisualsRuler, "Линейка блоков");
 	{

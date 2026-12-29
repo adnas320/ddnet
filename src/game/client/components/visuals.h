@@ -9,6 +9,7 @@
 
 #include <game/client/component.h>
 
+#include <array>
 #include <vector>
 
 // Cosmetic client side effects: winter hat, capes, trails and more on the own tee,
@@ -232,6 +233,24 @@ class CVisuals : public CComponent
 	vec2 m_LastVel = vec2(0.0f, 0.0f);
 
 	// state of the own tee for landing, jump, trail and echo effects
+	struct CFootstep
+	{
+		vec2 m_Pos;
+		double m_Time = -100.0;
+	};
+	struct CConfetti
+	{
+		vec2 m_Pos;
+		vec2 m_Vel;
+		float m_Life = 0.0f;
+		float m_Hue = 0.0f;
+	};
+	std::array<CFootstep, 48> m_aFootsteps;
+	std::array<CConfetti, 140> m_aConfetti;
+	vec2 m_LastFootstepPos = vec2(0.0f, 0.0f);
+	int m_NextFootstep = 0;
+	void ResetExtras();
+
 	bool m_WasInAir = false;
 	float m_FallSpeed = 0.0f;
 	float m_TrailAccumulator = 0.0f;
@@ -295,6 +314,10 @@ public:
 	void OnConsoleInit() override;
 	void OnInit() override;
 	void OnReset() override;
+	void OnMessage(int Msg, void *pRawMsg) override;
+	// the shadow, footprints and reach of the hook behind the own tee, the rest in front of it
+	void RenderExtrasBehind(vec2 Position, float Alpha, bool InAir);
+	void RenderExtrasFront(vec2 Position, float Alpha);
 	void OnRender() override;
 
 	// the textures of the soft light and of the sparkle, also used by the other effects
