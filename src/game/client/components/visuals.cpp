@@ -852,62 +852,68 @@ void CVisuals::RenderSpeedFx(float DeltaTime, double Time)
 		Painter.Additive(false);
 	}
 
-	// the meter: a row of slanted pieces in a dark violet panel
+	// the meter: an arc over the number, in the violet of the client
+	m_SfxPeak = std::max(m_SfxSpeed, m_SfxPeak - 500.0f * DeltaTime);
+	constexpr float FULL = 2400.0f; // px/s
+	constexpr float FROM = 1.08f * pi, TO = 1.92f * pi;
 	const float Speed = m_SfxSpeed / 32.0f;
-	const vec2 Panel(Center.x, View.m_BottomRight.y - 44.0f * Unit);
+	const float Fill = std::clamp(m_SfxSpeed / FULL, 0.0f, 1.0f);
+	const float Radius = 62.0f * Unit;
+	const vec2 Middle(Center.x, View.m_BottomRight.y - 6.0f * Unit);
 	if(Meter)
 	{
-		const auto Capsule = [&](float Half, float Height, ColorRGBA Color) {
-			const float R = Height / 2.0f;
-			Painter.Quad(Panel + vec2(-Half, -R), Panel + vec2(Half, -R), Panel + vec2(-Half, R), Panel + vec2(Half, R), Color, Color, Color, Color);
-			for(int Side = -1; Side <= 1; Side += 2)
-			{
-				// half circles at both ends, so nothing is drawn twice
-				constexpr int PARTS = 10;
-				const vec2 C = Panel + vec2(Side * Half, 0.0f);
-				for(int i = 0; i < PARTS; i++)
-				{
-					const float A0 = -pi / 2.0f + pi * i / PARTS, A1 = -pi / 2.0f + pi * (i + 1) / PARTS;
-					Painter.Quad(C, C, C + vec2(std::cos(A0) * Side, std::sin(A0)) * R, C + vec2(std::cos(A1) * Side, std::sin(A1)) * R, Color, Color, Color, Color);
-				}
-			}
+		const auto At = [&](float t, float R) {
+			const float Angle = FROM + (TO - FROM) * t;
+			return Middle + vec2(std::cos(Angle), std::sin(Angle)) * R;
 		};
-		Capsule(100.0f * Unit, 17.0f * Unit, FxShapes::Rgb(86, 44, 130, 0.9f));
-		Capsule(100.0f * Unit, 14.0f * Unit, FxShapes::Rgb(20, 9, 34, 0.92f));
-		constexpr int PIECES = 24;
-		const float Fill = std::clamp(m_SfxSpeed / 2400.0f, 0.0f, 1.0f) * PIECES;
-		for(int i = 0; i < PIECES; i++)
+		// a band along the arc from 0 to End with round ends, its color follows the place
+		const auto Band = [&](float End, float Width, const auto &Color) {
+			constexpr int PARTS = 40;
+			for(int i = 0; i < PARTS; i++)
+			{
+				const float T0 = End * i / PARTS, T1 = End * (i + 1) / PARTS;
+				Painter.Quad(At(T0, Radius + Width / 2.0f), At(T1, Radius + Width / 2.0f), At(T0, Radius - Width / 2.0f), At(T1, Radius - Width / 2.0f), Color(T0), Color(T1), Color(T0), Color(T1));
+			}
+			Painter.Disc(At(0.0f, Radius), Width / 2.0f, Color(0.0f));
+			Painter.Disc(At(End, Radius), Width / 2.0f, Color(End));
+		};
+		Band(1.0f, 15.0f * Unit, [](float) { return FxShapes::Rgb(96, 52, 148, 0.75f); });
+		Band(1.0f, 11.5f * Unit, [](float) { return FxShapes::Rgb(18, 8, 32, 0.95f); });
+		for(int i = 1; i < 12; i++)
 		{
-			const vec2 At = Panel + vec2((-96.0f + i * 8.0f) * Unit, 0.0f);
-			const float Lit = std::clamp(Fill - i, 0.0f, 1.0f);
-			const ColorRGBA Color = FxShapes::MixColor(FxShapes::Rgb(62, 40, 92, 0.75f), Heat((float)i / (PIECES - 1)), Lit);
-			Painter.Quad(At + vec2(2.5f, -4.0f) * Unit, At + vec2(8.5f, -4.0f) * Unit, At + vec2(0.0f, 4.0f) * Unit, At + vec2(6.0f, 4.0f) * Unit, Color, Color, Color, Color);
+			const float t = i / 12.0f;
+			FxShapes::Line(Painter, At(t, Radius - 3.0f * Unit), At(t, Radius + 3.0f * Unit), 1.0f * Unit, 1.0f * Unit, FxShapes::Rgb(150, 120, 190, 0.45f), FxShapes::Rgb(150, 120, 190, 0.45f));
 		}
-		if(Fill > 0.2f)
+		if(Fill > 0.005f)
 		{
+			Band(Fill, 7.0f * Unit, [&](float t) { return Heat(t); });
+			const vec2 Tip = At(Fill, Radius);
+			Painter.Disc(Tip, 6.0f * Unit, ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
+			Painter.Disc(Tip, 3.4f * Unit, Heat(Fill));
 			Painter.Additive(true);
-			Painter.Glow(Panel + vec2((-96.0f + std::min(Fill, (float)PIECES) * 8.0f) * Unit, 0.0f), 30.0f * Unit, FxShapes::Solid(Heat(Fill / PIECES), 0.8f));
+			Painter.Glow(Tip, 34.0f * Unit, FxShapes::Solid(Heat(Fill), 0.85f));
 			Painter.Additive(false);
 		}
+		// the fastest of the last seconds
+		const float Peak = std::clamp(m_SfxPeak / FULL, 0.0f, 1.0f);
+		if(Peak > Fill + 0.02f)
+			FxShapes::Line(Painter, At(Peak, Radius - 8.0f * Unit), At(Peak, Radius + 8.0f * Unit), 2.2f * Unit, 2.2f * Unit, ColorRGBA(1.0f, 1.0f, 1.0f, 0.8f), ColorRGBA(1.0f, 1.0f, 1.0f, 0.8f));
 	}
 	Painter.Finish();
 
 	if(Meter)
 	{
-		char aBuf[16], aUnit[16];
+		char aBuf[16];
 		str_format(aBuf, sizeof(aBuf), "%.1f", Speed);
-		str_copy(aUnit, "бл/с");
-		const float FontSize = 17.0f * Unit, Small = 9.0f * Unit;
+		const float FontSize = 21.0f * Unit, Small = 9.0f * Unit;
 		const float TextW = TextRender()->TextWidth(FontSize, aBuf);
-		const float UnitW = TextRender()->TextWidth(Small, aUnit);
-		const float X = Center.x - (TextW + 3.0f * Unit + UnitW) / 2.0f;
-		const float Y = Panel.y - 9.0f * Unit - FontSize * 1.15f;
-		const ColorRGBA Number = FxShapes::MixColor(Heat(std::clamp(m_SfxSpeed / 2400.0f, 0.0f, 1.0f)), ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), 0.6f);
-		TextRender()->TextOutlineColor(0.12f, 0.04f, 0.22f, 0.85f);
-		TextRender()->TextColor(Number.r, Number.g, Number.b, 0.95f);
-		TextRender()->Text(X, Y, FontSize, aBuf);
-		TextRender()->TextColor(0.72f, 0.6f, 0.9f, 0.9f);
-		TextRender()->Text(X + TextW + 3.0f * Unit, Y + FontSize - Small, Small, aUnit);
+		const float UnitW = TextRender()->TextWidth(Small, "бл/с");
+		const ColorRGBA Number = FxShapes::MixColor(Heat(Fill), ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), 0.65f);
+		TextRender()->TextOutlineColor(0.12f, 0.04f, 0.22f, 0.9f);
+		TextRender()->TextColor(Number.r, Number.g, Number.b, 1.0f);
+		TextRender()->Text(Center.x - TextW / 2.0f, Middle.y - 42.0f * Unit, FontSize, aBuf);
+		TextRender()->TextColor(0.74f, 0.62f, 0.92f, 0.9f);
+		TextRender()->Text(Center.x - UnitW / 2.0f, Middle.y - 17.0f * Unit, Small, "бл/с");
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 		TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
 	}

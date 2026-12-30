@@ -898,7 +898,6 @@ void CPlayers::RenderPlayer(
 	if(Local)
 	{
 		// the cape and the trail are behind the tee
-		GameClient()->m_Visuals.RenderExtrasBehind(Position, Alpha, InAir);
 		GameClient()->m_Visuals.RenderCape(Position, TeeBaseSize, Alpha, Direction, Vel, InAir);
 		GameClient()->m_Visuals.RenderBehindTee();
 		// faded copies of the tee that are left behind when moving fast
@@ -1121,6 +1120,9 @@ void CPlayers::OnRender()
 		RenderHookCollLine(ScreenRect, &pClientData->m_RenderPrev, &pClientData->m_RenderCur, RenderLastId);
 		RenderPlayer(ScreenRect, &pClientData->m_RenderPrev, &pClientData->m_RenderCur, &aRenderInfo[RenderLastId], RenderLastId);
 	}
+
+	// the blows of the hammer combo lie over the tees
+	GameClient()->m_Fx.RenderHits();
 }
 
 void CPlayers::CreateNinjaTeeRenderInfo()

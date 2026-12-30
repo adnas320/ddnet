@@ -660,16 +660,46 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	DoToggle(Card, g_Config.m_ClVisualsSpeedVignette, "Свечение по краям экрана");
 	DoToggle(Card, g_Config.m_ClVisualsSpeedMeter, "Шкала скорости внизу", true);
 
-	Card = BeginCard(Middle, "Новое на тии", 7);
-	DoToggle(Card, g_Config.m_ClFxShadow, "Тень на полу под тии");
-	DoToggle(Card, g_Config.m_ClFxFootprints, "Следы от шагов");
-	DoToggle(Card, g_Config.m_ClFxHookRange, "Круг: докуда достаёт хук");
-	DoToggle(Card, g_Config.m_ClFxJumps, "Точки: сколько прыжков осталось");
-	DoToggle(Card, g_Config.m_ClFxFreezeRing, "Кольцо: сколько ещё во фризе");
-	DoToggle(Card, g_Config.m_ClFxConfetti, "Конфетти на финише");
 	{
-		static CButtonContainer s_ExtraColorReset;
-		DoColor(Card, s_ExtraColorReset, g_Config.m_ClFxExtraColor, 9240486, "Цвет следов и круга", true);
+		const auto DoCycle = [&](CButtonContainer &Button, int &Value, const char *const *apNames, int Num, const char *pPrefix) {
+			char aText[96];
+			str_format(aText, sizeof(aText), "%s: %s", pPrefix, apNames[std::clamp(Value, 0, Num - 1)]);
+			CUIRect Row = NextRow(Card, false);
+			if(DoButton_Menu(&Button, aText, 0, &Row))
+				Value = (Value + 1) % Num;
+		};
+		const auto DoSlider = [&](int &Value, const char *pText, int Min, int Max) {
+			CUIRect Row = NextRow(Card, false);
+			Ui()->DoScrollbarOption(&Value, &Value, &Row, pText, Min, Max, &CUi::ms_LinearScrollbarScale, 0u, "%");
+		};
+
+		Card = BeginCard(Middle, "Прыжки", 5);
+		DoToggle(Card, g_Config.m_ClFxJumps, "Сколько прыжков осталось");
+		static CButtonContainer s_JumpStyle, s_JumpPlace, s_JumpReset;
+		static const char *const s_apJumpStyles[4] = {"Точки", "Ромбы", "Чёрточки", "Звёзды"};
+		static const char *const s_apPlaces[3] = {"Под тии", "Над тии", "Сбоку"};
+		DoCycle(s_JumpStyle, g_Config.m_ClFxJumpsStyle, s_apJumpStyles, 4, "Вид");
+		DoCycle(s_JumpPlace, g_Config.m_ClFxJumpsPlace, s_apPlaces, 3, "Где");
+		DoSlider(g_Config.m_ClFxJumpsSize, "Размер", 50, 200);
+		DoColor(Card, s_JumpReset, g_Config.m_ClFxJumpsColor, 9240500u, "Цвет", true);
+
+		Card = BeginCard(Middle, "Время фриза", 4);
+		DoToggle(Card, g_Config.m_ClFxFreezeRing, "Сколько ещё во фризе");
+		static CButtonContainer s_RingStyle, s_RingReset;
+		static const char *const s_apRingStyles[4] = {"Кольцо", "Льдинки", "Полоска над тии", "Неон"};
+		DoCycle(s_RingStyle, g_Config.m_ClFxRingStyle, s_apRingStyles, 4, "Вид");
+		DoSlider(g_Config.m_ClFxRingSize, "Размер", 60, 180);
+		DoColor(Card, s_RingReset, g_Config.m_ClFxRingColor, 9240512u, "Цвет", true);
+	}
+
+	Card = BeginCard(Left, "Моменты", 5);
+	DoToggle(Card, g_Config.m_ClFxAirBurst, "Крылышки на прыжке в воздухе");
+	DoToggle(Card, g_Config.m_ClFxLandWave, "Волна от приземления");
+	DoToggle(Card, g_Config.m_ClFxHookSparks, "Искры, где зацепился хук");
+	DoToggle(Card, g_Config.m_ClFxIceBreak, "Лёд разлетается при анфризе");
+	{
+		static CButtonContainer s_NewColorReset;
+		DoColor(Card, s_NewColorReset, g_Config.m_ClFxNewColor, 13107124u, "Цвет", true);
 	}
 
 	Card = BeginCard(Right, "Линейка", 4);

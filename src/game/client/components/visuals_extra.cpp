@@ -1,6 +1,6 @@
-// Effects which show something about the own tee or mark what happened to it: the shadow on the floor,
-// footprints, the reach of the hook, the jumps which are left, the time of the freeze and confetti at
-// the finish. Everything lives in fixed arrays.
+// Effects which show something about the own tee or mark what happens to it: the jumps which are left
+// and the time of the freeze, both with several looks, and short flashes for a jump in the air, a hard
+// landing, a hook which takes hold and the end of the freeze. Everything lives in fixed arrays.
 #include "fx_painter.h"
 #include "fx_shapes.h"
 #include "visuals.h"
@@ -19,126 +19,73 @@
 
 namespace
 {
-	// an ellipse which fades from the middle to the edge
-	void Ellipse(CFxPainter &P, vec2 Center, float Rx, float Ry, ColorRGBA Middle, ColorRGBA Edge)
+	enum
 	{
-		constexpr int PARTS = 16;
-		vec2 Last = Center + vec2(Rx, 0.0f);
-		for(int i = 1; i <= PARTS; i++)
-		{
-			const float A = 2.0f * pi * i / PARTS;
-			const vec2 Next = Center + vec2(std::cos(A) * Rx, std::sin(A) * Ry);
-			P.Quad(Center, Center, Last, Next, Middle, Middle, Edge, Edge);
-			Last = Next;
-		}
+		MOMENT_AIR_JUMP = 0,
+		MOMENT_LAND,
+		MOMENT_HOOK,
+		MOMENT_UNFREEZE,
+	};
+
+	vec2 Turned(float Angle)
+	{
+		return vec2(std::cos(Angle), std::sin(Angle));
 	}
 
-	// a part of a circle as a thin band
-	void Arc(CFxPainter &P, vec2 Center, float Radius, float From, float To, float Width, ColorRGBA Color, int Parts)
+	// a part of an ellipse as a band
+	void Arc(CFxPainter &P, vec2 Center, float Rx, float Ry, float From, float To, float Width, ColorRGBA Color, int Parts)
 	{
 		for(int i = 0; i < Parts; i++)
 		{
-			const float A0 = From + (To - From) * i / Parts, A1 = From + (To - From) * (i + 1) / Parts;
-			const vec2 D0(std::cos(A0), std::sin(A0)), D1(std::cos(A1), std::sin(A1));
-			P.Quad(Center + D0 * (Radius + Width / 2.0f), Center + D1 * (Radius + Width / 2.0f), Center + D0 * (Radius - Width / 2.0f), Center + D1 * (Radius - Width / 2.0f), Color, Color, Color, Color);
+			const vec2 D0 = Turned(From + (To - From) * i / Parts), D1 = Turned(From + (To - From) * (i + 1) / Parts);
+			const vec2 R0(D0.x * Rx, D0.y * Ry), R1(D1.x * Rx, D1.y * Ry);
+			const vec2 W0 = D0 * (Width / 2.0f), W1 = D1 * (Width / 2.0f);
+			P.Quad(Center + R0 + W0, Center + R1 + W1, Center + R0 - W0, Center + R1 - W1, Color, Color, Color, Color);
 		}
 	}
-}
 
-void CVisuals::OnMessage(int Msg, void *pRawMsg)
-{
-	if(Msg != NETMSGTYPE_SV_RACEFINISH || !g_Config.m_ClFxConfetti)
-		return;
-	const CNetMsg_Sv_RaceFinish *pMsg = static_cast<CNetMsg_Sv_RaceFinish *>(pRawMsg);
-	if(pMsg->m_ClientId != GameClient()->m_Snap.m_LocalClientId)
-		return;
-	const vec2 From = GameClient()->m_aClients[pMsg->m_ClientId].m_RenderPos;
-	for(int i = 0; i < (int)m_aConfetti.size(); i++)
+	// one mark of a jump, Size 1 is about 7 units wide
+	void JumpMark(CFxPainter &P, int Style, vec2 Pos, float Size, ColorRGBA Color)
 	{
-		CConfetti &Piece = m_aConfetti[i];
-		const float Angle = -pi / 2.0f + (FxShapes::Hash(i, 1) - 0.5f) * 2.4f;
-		const float Speed = 220.0f + 420.0f * FxShapes::Hash(i, 2);
-		Piece.m_Pos = From;
-		Piece.m_Vel = vec2(std::cos(Angle), std::sin(Angle)) * Speed;
-		Piece.m_Life = 2.5f + 1.5f * FxShapes::Hash(i, 3);
-		Piece.m_Hue = FxShapes::Hash(i, 4);
+		const ColorRGBA Dark(0.05f, 0.03f, 0.1f, 0.75f * Color.a);
+		for(int Pass = 0; Pass < 2; Pass++)
+		{
+			const float S = Size + (Pass == 0 ? 0.35f : 0.0f);
+			const ColorRGBA &Tone = Pass == 0 ? Dark : Color;
+			if(Style == 1) // diamonds
+			{
+				const vec2 Top = Pos + vec2(0.0f, -4.6f * S), Bottom = Pos + vec2(0.0f, 4.6f * S);
+				P.Quad(Pos + vec2(-3.6f * S, 0.0f), Top, Bottom, Pos + vec2(3.6f * S, 0.0f), Tone, Tone, Tone, Tone);
+			}
+			else if(Style == 2) // bars
+			{
+				const vec2 Left = Pos + vec2(-3.4f * Size, 0.0f), Right = Pos + vec2(3.4f * Size, 0.0f);
+				const float Width = 3.6f * S;
+				FxShapes::Line(P, Left, Right, Width, Width, Tone, Tone);
+				P.Disc(Left, Width / 2.0f, Tone);
+				P.Disc(Right, Width / 2.0f, Tone);
+			}
+			else if(Style == 3) // stars
+				P.Star(Pos, 13.0f * S, 0.0f, Tone);
+			else // dots
+				P.Disc(Pos, 3.2f * S, Tone);
+		}
+		if(Style == 0 && Color.a > 0.5f)
+			P.Disc(Pos + vec2(-0.9f, -0.9f) * Size, 1.0f * Size, ColorRGBA(1.0f, 1.0f, 1.0f, 0.85f * Color.a));
 	}
 }
 
 void CVisuals::ResetExtras()
 {
-	for(CFootstep &Step : m_aFootsteps)
-		Step.m_Time = -100.0;
-	for(CConfetti &Piece : m_aConfetti)
-		Piece.m_Life = 0.0f;
+	for(CMoment &Moment : m_aMoments)
+		Moment.m_Time = -100.0;
+	m_ExtraHave = false;
 }
 
-void CVisuals::RenderExtrasBehind(vec2 Position, float Alpha, bool InAir)
+void CVisuals::AddMoment(int Type, vec2 Pos)
 {
-	if(!g_Config.m_ClFxShadow && !g_Config.m_ClFxFootprints && !g_Config.m_ClFxHookRange)
-		return;
-	const double Now = Client()->LocalTime();
-	ColorRGBA Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxExtraColor));
-	CFxPainter Painter(Graphics(), m_GlowTexture, m_StarTexture);
-
-	if(g_Config.m_ClFxShadow)
-	{
-		vec2 Hit, Before;
-		const vec2 Feet = Position + vec2(0.0f, 14.0f);
-		if(Collision()->IntersectLine(Feet, Feet + vec2(0.0f, 480.0f), &Hit, &Before))
-		{
-			const float Height = std::max(0.0f, Before.y - Feet.y);
-			const float Near = 1.0f - std::min(1.0f, Height / 480.0f);
-			const vec2 Floor(Position.x, std::max(Before.y, Feet.y));
-			Ellipse(Painter, Floor, 12.0f + 14.0f * Near, 3.0f + 3.0f * Near, ColorRGBA(0.0f, 0.0f, 0.0f, 0.55f * Near * Alpha), ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f));
-		}
-	}
-
-	if(g_Config.m_ClFxFootprints)
-	{
-		const float Moved = distance(Position, m_LastFootstepPos);
-		// after a teleport the steps start anew
-		if(Moved > 200.0f)
-			m_LastFootstepPos = Position;
-		else if(!InAir && Moved >= 22.0f)
-		{
-			m_NextFootstep = (m_NextFootstep + 1) % (int)m_aFootsteps.size();
-			m_aFootsteps[m_NextFootstep] = {Position + vec2(m_NextFootstep & 1 ? 5.0f : -5.0f, 14.0f), Now};
-			m_LastFootstepPos = Position;
-		}
-		for(const CFootstep &Step : m_aFootsteps)
-		{
-			const float Left = 1.0f - (float)(Now - Step.m_Time) / 4.0f;
-			if(Left <= 0.0f || Left > 1.0f)
-				continue;
-			Ellipse(Painter, Step.m_Pos, 7.0f, 3.2f, ColorRGBA(Color.r, Color.g, Color.b, 0.9f * Left * Alpha), ColorRGBA(Color.r, Color.g, Color.b, 0.35f * Left * Alpha));
-		}
-	}
-
-	if(g_Config.m_ClFxHookRange)
-	{
-		const float Radius = GameClient()->m_aTuning[g_Config.m_ClDummy].m_HookLength;
-		constexpr int DASHES = 40;
-		const float Turn = (float)std::fmod(Now * 0.1, 2.0 * pi);
-		for(int i = 0; i < DASHES; i++)
-		{
-			const float From = Turn + 2.0f * pi * i / DASHES;
-			Arc(Painter, Position, Radius, From, From + pi / DASHES, 2.0f, ColorRGBA(Color.r, Color.g, Color.b, 0.22f * Alpha), 2);
-		}
-		// bright where a tee can be reached
-		const int LocalId = GameClient()->m_Snap.m_LocalClientId;
-		for(int i = 0; i < MAX_CLIENTS; i++)
-		{
-			if(i == LocalId || !GameClient()->m_Snap.m_aCharacters[i].m_Active)
-				continue;
-			const vec2 Delta = GameClient()->m_aClients[i].m_RenderPos - Position;
-			if(length(Delta) > Radius + 14.0f || length(Delta) < 1.0f)
-				continue;
-			const float A = std::atan2(Delta.y, Delta.x);
-			Arc(Painter, Position, Radius, A - 0.14f, A + 0.14f, 6.0f, ColorRGBA(Color.r, Color.g, Color.b, 0.85f * Alpha), 8);
-		}
-	}
-	Painter.Finish();
+	m_NextMoment = (m_NextMoment + 1) % (int)m_aMoments.size();
+	m_aMoments[m_NextMoment] = {Type, Pos, Client()->LocalTime()};
 }
 
 void CVisuals::RenderExtrasFront(vec2 Position, float Alpha)
@@ -146,15 +93,42 @@ void CVisuals::RenderExtrasFront(vec2 Position, float Alpha)
 	const int LocalId = GameClient()->m_Snap.m_LocalClientId;
 	if(LocalId < 0)
 		return;
-	const float DeltaTime = std::min(Client()->RenderFrameTime(), 0.05f);
+	const double Now = Client()->LocalTime();
 	const auto &Character = GameClient()->m_Snap.m_aCharacters[LocalId];
 	const CCharacterCore &Core = GameClient()->m_aClients[LocalId].m_Predicted;
+	const CNetObj_Character &Player = GameClient()->m_aClients[LocalId].m_RenderCur;
+	const bool Grounded = Collision()->IsOnGround(vec2(Player.m_X, Player.m_Y), CCharacterCore::PhysicalSize());
+	const bool AirJumped = !Grounded && (Player.m_Jumped & 2) != 0;
+	const bool Frozen = Core.m_FreezeEnd != 0;
+	const bool Hooked = Core.m_HookState == HOOK_GRABBED;
+	const float FallSpeed = Player.m_VelY / 256.0f;
+
+	// what happened since the last frame, a teleport or another tee starts anew
+	if(m_ExtraHave && m_ExtraClientId == LocalId && distance(Position, m_ExtraPos) < 300.0f)
+	{
+		if(AirJumped && !m_ExtraAirJumped && g_Config.m_ClFxAirBurst)
+			AddMoment(MOMENT_AIR_JUMP, Position + vec2(0.0f, 14.0f));
+		if(Grounded && m_ExtraFallSpeed > 9.0f && g_Config.m_ClFxLandWave)
+			AddMoment(MOMENT_LAND, Position + vec2(0.0f, 14.0f));
+		if(Hooked && !m_ExtraHooked && g_Config.m_ClFxHookSparks)
+			AddMoment(MOMENT_HOOK, Core.m_HookPos);
+		if(!Frozen && m_ExtraFrozen && g_Config.m_ClFxIceBreak)
+			AddMoment(MOMENT_UNFREEZE, Position);
+		m_ExtraFallSpeed = Grounded ? 0.0f : std::max(m_ExtraFallSpeed, FallSpeed);
+	}
+	else
+		m_ExtraFallSpeed = 0.0f;
+	m_ExtraHave = true;
+	m_ExtraClientId = LocalId;
+	m_ExtraPos = Position;
+	m_ExtraAirJumped = AirJumped;
+	m_ExtraFrozen = Frozen;
+	m_ExtraHooked = Hooked;
+
 	CFxPainter Painter(Graphics(), m_GlowTexture, m_StarTexture);
 
 	if(g_Config.m_ClFxJumps && Character.m_HasExtendedDisplayInfo)
 	{
-		const CNetObj_Character &Player = GameClient()->m_aClients[LocalId].m_RenderCur;
-		const bool Grounded = Collision()->IsOnGround(vec2(Player.m_X, Player.m_Y), CCharacterCore::PhysicalSize());
 		const int Total = std::clamp(absolute(Core.m_Jumps), 0, 10);
 		int Used = Core.m_JumpedTotal + !Grounded;
 		if(Core.m_Jumps == 1)
@@ -162,48 +136,160 @@ void CVisuals::RenderExtrasFront(vec2 Position, float Alpha)
 		else if(Core.m_Jumps == -1)
 			Used = !Grounded;
 		const int Left = Core.m_EndlessJump ? std::max(1, Total - Used) : std::clamp(Total - Used, 0, Total);
+		const float Size = g_Config.m_ClFxJumpsSize / 100.0f;
+		const float Gap = (g_Config.m_ClFxJumpsStyle == 2 ? 13.0f : 10.0f) * Size;
+		ColorRGBA On = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxJumpsColor));
+		On.a = Alpha;
 		for(int i = 0; i < Total; i++)
 		{
-			const vec2 Pos = Position + vec2((i - (Total - 1) / 2.0f) * 10.0f, 27.0f);
-			Painter.Disc(Pos, 4.2f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.6f * Alpha));
-			Painter.Disc(Pos, 3.0f, i < Left ? ColorRGBA(0.55f, 0.9f, 1.0f, Alpha) : ColorRGBA(0.35f, 0.35f, 0.4f, 0.8f * Alpha));
+			const float Offset = (i - (Total - 1) / 2.0f) * Gap;
+			// under the tee, over it or in a column at its side
+			vec2 Pos = Position + vec2(Offset, 26.0f + 3.0f * Size);
+			if(g_Config.m_ClFxJumpsPlace == 1)
+				Pos = Position + vec2(Offset, -34.0f - 4.0f * Size);
+			else if(g_Config.m_ClFxJumpsPlace == 2)
+				Pos = Position + vec2(-32.0f - 4.0f * Size, -Offset);
+			JumpMark(Painter, g_Config.m_ClFxJumpsStyle, Pos, Size, i < Left ? On : ColorRGBA(0.32f, 0.3f, 0.4f, 0.75f * Alpha));
 		}
 	}
 
-	if(g_Config.m_ClFxFreezeRing && Core.m_FreezeEnd != 0)
+	if(g_Config.m_ClFxFreezeRing && Frozen)
 	{
-		// how much of the freeze is left, a full ring in deep freeze
+		// how much of the freeze is left, all of it in deep freeze
 		float Left = 1.0f;
-		ColorRGBA Color(0.6f, 0.35f, 1.0f, 0.9f * Alpha);
+		ColorRGBA Color(0.66f, 0.36f, 1.0f, 0.95f * Alpha);
 		if(Core.m_FreezeEnd > 0)
 		{
 			const float Total = (float)std::max(1, Core.m_FreezeEnd - Core.m_FreezeStart);
 			Left = std::clamp((Core.m_FreezeEnd - Client()->PredGameTick(g_Config.m_ClDummy)) / Total, 0.0f, 1.0f);
-			Color = ColorRGBA(0.55f, 0.85f, 1.0f, 0.9f * Alpha);
+			Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxRingColor));
+			Color.a = 0.95f * Alpha;
 		}
-		Arc(Painter, Position, 34.0f, 0.0f, 2.0f * pi, 6.0f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.45f * Alpha), 32);
-		if(Left > 0.0f)
-			Arc(Painter, Position, 34.0f, -pi / 2.0f, -pi / 2.0f + 2.0f * pi * Left, 4.0f, Color, 32);
+		const float Size = g_Config.m_ClFxRingSize / 100.0f;
+		const float Radius = 34.0f * Size;
+		const ColorRGBA Back(0.05f, 0.03f, 0.12f, 0.55f * Alpha);
+		const ColorRGBA Light = FxShapes::MixColor(Color, ColorRGBA(1.0f, 1.0f, 1.0f, Color.a), 0.6f);
+		const float Start = -pi / 2.0f, Sweep = 2.0f * pi * Left;
+		const int Style = g_Config.m_ClFxRingStyle;
+		if(Style == 1)
+		{
+			// pieces of ice which go out one after the other
+			constexpr int PIECES = 12;
+			for(int i = 0; i < PIECES; i++)
+			{
+				const float From = Start + 2.0f * pi * i / PIECES + 0.05f, To = Start + 2.0f * pi * (i + 1) / PIECES - 0.05f;
+				const float Lit = std::clamp(Left * PIECES - i, 0.0f, 1.0f);
+				Arc(Painter, Position, Radius, Radius, From, To, 7.0f * Size, Back, 3);
+				if(Lit > 0.0f)
+					Arc(Painter, Position, Radius, Radius, From, From + (To - From) * Lit, 4.6f * Size, Color, 3);
+			}
+		}
+		else if(Style == 2)
+		{
+			// a bar above the head
+			const vec2 From = Position + vec2(-24.0f * Size, -40.0f), To = Position + vec2(24.0f * Size, -40.0f);
+			const float Width = 7.0f * Size;
+			FxShapes::Line(Painter, From, To, Width + 3.0f, Width + 3.0f, Back, Back);
+			Painter.Disc(From, (Width + 3.0f) / 2.0f, Back);
+			Painter.Disc(To, (Width + 3.0f) / 2.0f, Back);
+			const vec2 End = mix(From, To, Left);
+			FxShapes::Line(Painter, From, End, Width, Width, Color, Light);
+			Painter.Disc(From, Width / 2.0f, Color);
+			Painter.Disc(End, Width / 2.0f, Light);
+		}
+		else
+		{
+			if(Style == 3)
+			{
+				// neon: a soft light around the thin line
+				Painter.Additive(true);
+				Arc(Painter, Position, Radius, Radius, Start, Start + Sweep, 11.0f * Size, FxShapes::Solid(Color, 0.22f * Alpha), 40);
+				Painter.Additive(false);
+			}
+			else
+				Arc(Painter, Position, Radius, Radius, 0.0f, 2.0f * pi, 6.5f * Size, Back, 40);
+			if(Left > 0.0f)
+			{
+				Arc(Painter, Position, Radius, Radius, Start, Start + Sweep, (Style == 3 ? 2.6f : 4.4f) * Size, Color, 40);
+				const vec2 Tip = Position + Turned(Start + Sweep) * Radius;
+				Painter.Disc(Tip, 3.4f * Size, Light);
+				Painter.Additive(true);
+				Painter.Glow(Tip, 20.0f * Size, FxShapes::Solid(Color, 0.8f * Alpha));
+				Painter.Additive(false);
+			}
+		}
 	}
 
-	if(g_Config.m_ClFxConfetti)
+	const ColorRGBA New = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxNewColor));
+	const ColorRGBA NewLight = FxShapes::MixColor(New, ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), 0.65f);
+	for(const CMoment &Moment : m_aMoments)
 	{
-		for(CConfetti &Piece : m_aConfetti)
+		const float Age = (float)(Now - Moment.m_Time);
+		const float Length = Moment.m_Type == MOMENT_UNFREEZE ? 0.6f : 0.4f;
+		if(Age < 0.0f || Age >= Length)
+			continue;
+		const float T = Age / Length;
+		const float Out = 1.0f - (1.0f - T) * (1.0f - T);
+		const float Fade = (1.0f - T) * Alpha;
+		if(Moment.m_Type == MOMENT_AIR_JUMP)
 		{
-			if(Piece.m_Life <= 0.0f)
-				continue;
-			Piece.m_Life -= DeltaTime;
-			// thrown up, then sinking slowly like paper
-			Piece.m_Vel.y += 520.0f * DeltaTime;
-			Piece.m_Vel.x -= Piece.m_Vel.x * std::min(1.0f, 1.8f * DeltaTime);
-			Piece.m_Vel.y = std::min(Piece.m_Vel.y, 90.0f);
-			Piece.m_Pos += Piece.m_Vel * DeltaTime;
-			const float Spin = Piece.m_Life * 9.0f + Piece.m_Hue * 20.0f;
-			const vec2 Along = vec2(std::cos(Spin * 0.5f), std::sin(Spin * 0.5f)) * 5.0f;
-			const vec2 Across = vec2(-Along.y, Along.x) * (0.6f * std::sin(Spin));
-			ColorRGBA Color = color_cast<ColorRGBA>(ColorHSLA(Piece.m_Hue, 0.95f, 0.6f));
-			Color.a = std::min(1.0f, Piece.m_Life) * Alpha;
-			Painter.Quad(Piece.m_Pos - Along - Across, Piece.m_Pos + Along - Across, Piece.m_Pos - Along + Across, Piece.m_Pos + Along + Across, Color, Color, Color, Color);
+			// two small wings open below the feet
+			for(int Side = -1; Side <= 1; Side += 2)
+			{
+				for(int i = 0; i < 4; i++)
+				{
+					const float Angle = -0.15f + i * 0.24f + Out * 0.5f;
+					const vec2 Dir(std::cos(Angle) * Side, std::sin(Angle));
+					const vec2 From = Moment.m_Pos + Dir * (8.0f + 8.0f * Out);
+					const vec2 To = From + Dir * (26.0f - i * 4.0f) * (0.4f + 0.6f * Out);
+					FxShapes::Line(Painter, From, To, 5.5f * (1.0f - T), 0.5f, FxShapes::Solid(NewLight, Fade), FxShapes::Solid(New, Fade));
+				}
+			}
+			Arc(Painter, Moment.m_Pos + vec2(0.0f, 4.0f * Out), 10.0f + 20.0f * Out, 3.0f + 6.0f * Out, 0.0f, 2.0f * pi, 3.0f * (1.0f - T), FxShapes::Solid(NewLight, Fade), 24);
+		}
+		else if(Moment.m_Type == MOMENT_LAND)
+		{
+			// a wave runs along the floor and dust jumps up
+			Arc(Painter, Moment.m_Pos, 14.0f + 54.0f * Out, 3.0f + 8.0f * Out, pi, 2.0f * pi, 5.0f * (1.0f - T) + 0.5f, FxShapes::Solid(NewLight, Fade), 24);
+			for(int i = 0; i < 10; i++)
+			{
+				const float Side = i & 1 ? 1.0f : -1.0f;
+				const float Far = (12.0f + 46.0f * FxShapes::Hash(i, 1)) * Out * Side;
+				const float High = std::sin(T * pi) * (6.0f + 18.0f * FxShapes::Hash(i, 2));
+				Painter.Disc(Moment.m_Pos + vec2(Far, -High), 3.6f * (1.0f - T), FxShapes::Solid(New, Fade));
+			}
+		}
+		else if(Moment.m_Type == MOMENT_HOOK)
+		{
+			Painter.Additive(true);
+			Painter.Glow(Moment.m_Pos, 46.0f * (1.0f - T), FxShapes::Solid(New, Fade));
+			Painter.Star(Moment.m_Pos, 34.0f * (1.0f - T), T * 2.0f, FxShapes::Solid(NewLight, Fade));
+			for(int i = 0; i < 7; i++)
+			{
+				const vec2 Dir = Turned(2.0f * pi * (i + FxShapes::Hash(i, 3) * 0.6f) / 7.0f);
+				const float Far = 6.0f + 30.0f * Out * (0.6f + 0.4f * FxShapes::Hash(i, 4));
+				FxShapes::Line(Painter, Moment.m_Pos + Dir * Far * 0.6f, Moment.m_Pos + Dir * Far, 0.4f, 2.6f, FxShapes::Solid(New, 0.0f), FxShapes::Solid(NewLight, Fade));
+			}
+			Painter.Additive(false);
+		}
+		else
+		{
+			// the ice around the tee bursts into shards which fall down
+			const ColorRGBA Ice(0.66f, 0.9f, 1.0f, std::min(1.0f, 2.0f * (1.0f - T)) * Alpha);
+			const ColorRGBA White(1.0f, 1.0f, 1.0f, Ice.a);
+			for(int i = 0; i < 14; i++)
+			{
+				const float Angle = 2.0f * pi * (i + FxShapes::Hash(i, 5) * 0.7f) / 14.0f;
+				const float Far = 24.0f + 46.0f * Out * (0.5f + 0.5f * FxShapes::Hash(i, 6));
+				const vec2 Pos = Moment.m_Pos + Turned(Angle) * Far + vec2(0.0f, 60.0f * T * T);
+				const float Spin = Angle + T * 6.0f * (i & 1 ? 1.0f : -1.0f);
+				const vec2 Long = Turned(Spin) * (4.0f + 5.0f * FxShapes::Hash(i, 7));
+				const vec2 Wide = vec2(-Long.y, Long.x) * 0.45f;
+				Painter.Quad(Pos - Long, Pos + Wide, Pos - Wide, Pos + Long, Ice, White, Ice, Ice);
+			}
+			Painter.Additive(true);
+			Painter.Glow(Moment.m_Pos, 90.0f * (0.5f + Out), FxShapes::Solid(Ice, 0.7f * Fade));
+			Painter.Additive(false);
 		}
 	}
 	Painter.Finish();

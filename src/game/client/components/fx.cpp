@@ -368,12 +368,13 @@ void CFx::RenderEffects()
 					pCombo = &C;
 			if(pCombo == nullptr)
 			{
-				m_vCombos.push_back({Victim, 0, -100.0f, -1.0f, -100.0f});
+				m_vCombos.push_back({Victim, 0, -100.0f, -1.0f, -100.0f, vec2(0.0f, 0.0f)});
 				pCombo = &m_vCombos.back();
 			}
 			if(Hit.m_Time - pCombo->m_LastHitTime < 0.05f)
 				continue; // the same hit arrived twice (predicted and from the server)
 			pCombo->m_LastHitTime = Hit.m_Time;
+			pCombo->m_HitOffset = Hit.m_Pos - GameClient()->m_aClients[Victim].m_RenderPos;
 			pCombo->m_Last = Now;
 			pCombo->m_Count++;
 			if(pCombo->m_Count % 100 == 0)
@@ -506,17 +507,24 @@ void CFx::RenderEffects()
 	for(const CLaserSeg &S : m_vLasers)
 		DrawLaserFx(S.m_From, S.m_To, S.m_Fade, Now, std::clamp(S.m_Style, 0, FxShapes::NUM_LASER_STYLES - 1), S.m_Power / 100.0f, S.m_Outer, S.m_Inner, S.m_Seed);
 	m_vLasers.clear();
+}
 
-	// ---- combo numbers under the tee that was hit ----
-	if(g_Config.m_ClFxHammer)
+void CFx::RenderHits()
+{
+	const auto &Snap = GameClient()->m_Snap;
+	if(!g_Config.m_ClFxHammer || m_vCombos.empty())
+		return;
+	const float Now = (float)std::fmod(Client()->LocalTime(), 10000.0);
+	const float Power = g_Config.m_ClFxHammerPower / 100.0f;
+	const float P = std::clamp(Power, 0.2f, 2.0f);
+	const ColorRGBA ComboCol = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxHammerColor));
+	for(const CCombo &C : m_vCombos)
 	{
-		const ColorRGBA ComboCol = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxHammerColor));
-		for(const CCombo &C : m_vCombos)
-		{
-			if(!Snap.m_aCharacters[C.m_ClientId].m_Active)
-				continue;
-			const vec2 Pos = GameClient()->m_aClients[C.m_ClientId].m_RenderPos + vec2(0.0f, 56.0f);
-			DrawCombo(Pos, C.m_Count, Now - C.m_Last, std::clamp(1.0f - (Now - C.m_Last), 0.0f, 1.0f), C.m_Milestone < 0.0f ? -1.0f : Now - C.m_Milestone, std::clamp(g_Config.m_ClFxHammerStyle, 0, 3), g_Config.m_ClFxHammerPower / 100.0f, ComboCol);
-		}
+		if(!Snap.m_aCharacters[C.m_ClientId].m_Active)
+			continue;
+		// the blow is drawn where the hammer met the tee, the number floats above it
+		const vec2 Blow = GameClient()->m_aClients[C.m_ClientId].m_RenderPos + C.m_HitOffset;
+		const vec2 Pos = Blow - vec2(0.0f, FxShapes::HIT_BELOW_NUMBER * P);
+		DrawCombo(Pos, C.m_Count, Now - C.m_Last, std::clamp(1.0f - (Now - C.m_Last), 0.0f, 1.0f), C.m_Milestone < 0.0f ? -1.0f : Now - C.m_Milestone, std::clamp(g_Config.m_ClFxHammerStyle, 0, 3), Power, ComboCol);
 	}
 }

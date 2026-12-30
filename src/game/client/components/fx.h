@@ -19,6 +19,7 @@ class CFx : public CComponent
 		float m_Last; // time of the last hit
 		float m_Milestone; // time when a multiple of 100 was reached, or -1
 		float m_LastHitTime;
+		vec2 m_HitOffset; // where the blow landed, seen from the tee which was hit
 	};
 	struct CHit
 	{
@@ -85,6 +86,8 @@ public:
 	void OnReset() override;
 	// called by the players component: after the hooks were drawn and before the tees, so the effects cover the hook but not the tee
 	void RenderEffects();
+	// the blows and numbers of the combo, called by the players component after the tees were drawn
+	void RenderHits();
 
 	// a hit of a hammer, called when the event arrives
 	void OnHammerHit(vec2 Pos);

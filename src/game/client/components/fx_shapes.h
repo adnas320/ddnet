@@ -474,6 +474,9 @@ namespace FxShapes
 		return MixColor(Col, Rgb(255, 90, 170), std::clamp((Count - 8) / 17.0f, 0.0f, 1.0f));
 	}
 
+	// the number of the combo stands this far above the place of the blow
+	constexpr float HIT_BELOW_NUMBER = 40.0f;
+
 	// everything of the combo but the text: Remaining is the time left for the next hit from 1 to 0
 	template<typename TPainter>
 	void Combo(TPainter &P, vec2 C, int Count, float SinceHit, float Remaining, float SinceMilestone, int Style, float S, ColorRGBA Col, float Alpha)
@@ -482,17 +485,47 @@ namespace FxShapes
 		const ColorRGBA Panel = Rgb(22, 10, 38, 0.82f * Alpha);
 		const float Hit = std::exp(-SinceHit * 9.0f);
 		P.Additive(true);
-		P.Glow(C, (80.0f + 36.0f * Hit) * S, Solid(Col, (0.3f + 0.35f * Hit) * Alpha));
-		// a thin ring runs out from every hit
-		const float Out = std::clamp(SinceHit / 0.32f, 0.0f, 1.0f);
+		P.Glow(C, (70.0f + 26.0f * Hit) * S, Solid(Col, (0.25f + 0.25f * Hit) * Alpha));
+		P.Additive(false);
+
+		// the blow itself, below the number: a white burst, pointed rays and sparks which fly away
+		const vec2 Blow = C + vec2(0.0f, HIT_BELOW_NUMBER * S);
+		const float Out = std::clamp(SinceHit / 0.24f, 0.0f, 1.0f);
 		if(Out < 1.0f)
 		{
-			constexpr int PARTS = 32;
-			const float R = (16.0f + 30.0f * Out) * S;
+			const float Ease = 1.0f - (1.0f - Out) * (1.0f - Out);
+			const float Gone = 1.0f - Out;
+			for(int i = 0; i < 9; i++)
+			{
+				const vec2 D = Dir(2.0f * pi * (i + Hash(i, Count) * 0.5f) / 9.0f);
+				const float Long = (i % 3 == 0 ? 36.0f : 25.0f) * S;
+				const vec2 From = Blow + D * (6.0f + 16.0f * Ease) * S;
+				const vec2 To = Blow + D * (10.0f * S + Long * Ease);
+				Line(P, From, To, 7.5f * S * Gone, 0.3f, Rgb(40, 14, 66, 0.85f * Alpha * Gone), Rgb(40, 14, 66, 0.0f));
+				Line(P, From, To, 4.6f * S * Gone, 0.2f, Solid(ColorRGBA(1, 1, 1, 1), Alpha), Solid(Col, Alpha * Gone));
+			}
+			P.Disc(Blow, 13.0f * S * Gone, Solid(Light, Alpha * Gone));
+			P.Disc(Blow, 7.0f * S * Gone, ColorRGBA(1, 1, 1, Alpha));
+			P.Additive(true);
+			P.Glow(Blow, 80.0f * S * (0.4f + Ease), Solid(Col, Alpha * Gone));
+			P.Star(Blow, 56.0f * S * Gone, Count * 0.6f, Solid(Light, Alpha));
+			P.Additive(false);
+			constexpr int PARTS = 28;
+			const float R = (8.0f + 30.0f * Ease) * S;
 			for(int i = 0; i < PARTS; i++)
-				Line(P, C + Dir(i * 2.0f * pi / PARTS) * R, C + Dir((i + 1) * 2.0f * pi / PARTS) * R, 2.4f * S * (1.0f - Out), 2.4f * S * (1.0f - Out), Solid(Light, (1.0f - Out) * Alpha), Solid(Light, (1.0f - Out) * Alpha));
+				Line(P, Blow + Dir(i * 2.0f * pi / PARTS) * R, Blow + Dir((i + 1) * 2.0f * pi / PARTS) * R, 3.0f * S * Gone, 3.0f * S * Gone, Solid(Light, Gone * Alpha), Solid(Light, Gone * Alpha));
 		}
-		P.Additive(false);
+		const float Fly = std::clamp(SinceHit / 0.45f, 0.0f, 1.0f);
+		if(Fly < 1.0f)
+		{
+			for(int i = 0; i < 7; i++)
+			{
+				const float Angle = 2.0f * pi * Hash(i, Count * 3);
+				const float Speed = 26.0f + 30.0f * Hash(i, Count * 5);
+				const vec2 Pos = Blow + (Dir(Angle) * Speed * Fly + vec2(0.0f, 30.0f * Fly * Fly)) * S;
+				P.Disc(Pos, 2.8f * S * (1.0f - Fly), Solid(i % 2 ? Light : Col, Alpha));
+			}
+		}
 
 		// an arc of the circle, it starts at the top
 		const auto Ring = [&](float Radius, float Width, float Part, ColorRGBA From, ColorRGBA To) {

@@ -234,22 +234,24 @@ class CVisuals : public CComponent
 	vec2 m_LastVel = vec2(0.0f, 0.0f);
 
 	// state of the own tee for landing, jump, trail and echo effects
-	struct CFootstep
+	// short effects at a place: a jump in the air, a landing, a hook which takes hold, the end of the freeze
+	struct CMoment
 	{
+		int m_Type;
 		vec2 m_Pos;
 		double m_Time = -100.0;
 	};
-	struct CConfetti
-	{
-		vec2 m_Pos;
-		vec2 m_Vel;
-		float m_Life = 0.0f;
-		float m_Hue = 0.0f;
-	};
-	std::array<CFootstep, 48> m_aFootsteps;
-	std::array<CConfetti, 140> m_aConfetti;
-	vec2 m_LastFootstepPos = vec2(0.0f, 0.0f);
-	int m_NextFootstep = 0;
+	std::array<CMoment, 12> m_aMoments;
+	int m_NextMoment = 0;
+	// the own tee in the last frame, to see what changed
+	bool m_ExtraHave = false;
+	int m_ExtraClientId = -1;
+	vec2 m_ExtraPos = vec2(0.0f, 0.0f);
+	bool m_ExtraAirJumped = false;
+	bool m_ExtraFrozen = false;
+	bool m_ExtraHooked = false;
+	float m_ExtraFallSpeed = 0.0f;
+	void AddMoment(int Type, vec2 Pos);
 	void ResetExtras();
 
 	bool m_WasInAir = false;
@@ -284,6 +286,7 @@ class CVisuals : public CComponent
 	bool m_SfxHave = false;
 	float m_SfxSpeed = 0.0f; // px/s
 	float m_SfxPower = 0.0f;
+	float m_SfxPeak = 0.0f; // px/s, falls back slowly
 
 	int m_LastOwnId = -1;
 	void CheckOwnTee();
@@ -315,9 +318,7 @@ public:
 	void OnConsoleInit() override;
 	void OnInit() override;
 	void OnReset() override;
-	void OnMessage(int Msg, void *pRawMsg) override;
 	// the shadow, footprints and reach of the hook behind the own tee, the rest in front of it
-	void RenderExtrasBehind(vec2 Position, float Alpha, bool InAir);
 	void RenderExtrasFront(vec2 Position, float Alpha);
 	void OnRender() override;
 

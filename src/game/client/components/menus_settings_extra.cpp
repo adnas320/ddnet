@@ -594,7 +594,7 @@ void CMenus::RenderVisualsFx(EVisualsFxCard Which, CUIRect &Column)
 		const float Remaining = std::clamp(1.0f - Since, 0.0f, 1.0f);
 		const float Milestone = (Cycle > 5.6f && Cycle < 6.9f) ? Cycle - 5.6f : -1.0f;
 		if(Cycle < 5.0f + 0.4f || Milestone >= 0.0f)
-			GameClient()->m_Fx.DrawCombo(vec2(Preview.x + Preview.w / 2.0f, Preview.y + Preview.h / 2.0f + 6.0f), Milestone >= 0.0f ? 100 : Count, Milestone >= 0.0f ? Milestone : Since, Milestone >= 0.0f ? 1.0f : Remaining, Milestone, Style, PowerF, Col);
+			GameClient()->m_Fx.DrawCombo(vec2(Preview.x + Preview.w / 2.0f, Preview.y + Preview.h / 2.0f - 8.0f), Milestone >= 0.0f ? 100 : Count, Milestone >= 0.0f ? Milestone : Since, Milestone >= 0.0f ? 1.0f : Remaining, Milestone, Style, PowerF, Col);
 	};
 	static const char *s_apComboStyles[4] = {"Цифры", "Рамка", "Искры", "Неон"};
 	if(Which == VISUALS_FX_LASER)
