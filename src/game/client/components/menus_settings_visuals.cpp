@@ -1,4 +1,7 @@
 #include "menus.h"
+#include <game/client/lineinput.h>
+#include <string>
+#include <vector>
 #include "fx_painter.h"
 #include "fx_shapes.h"
 #include "holiday_shapes.h"
@@ -692,14 +695,93 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 		DoColor(Card, s_RingReset, g_Config.m_ClFxRingColor, 9240512u, "Цвет", true);
 	}
 
-	Card = BeginCard(Left, "Моменты", 5);
+	Card = BeginCard(Left, "Моменты", 4);
 	DoToggle(Card, g_Config.m_ClFxAirBurst, "Крылышки на прыжке в воздухе");
 	DoToggle(Card, g_Config.m_ClFxLandWave, "Волна от приземления");
-	DoToggle(Card, g_Config.m_ClFxHookSparks, "Искры, где зацепился хук");
 	DoToggle(Card, g_Config.m_ClFxIceBreak, "Лёд разлетается при анфризе");
 	{
 		static CButtonContainer s_NewColorReset;
 		DoColor(Card, s_NewColorReset, g_Config.m_ClFxNewColor, 13107124u, "Цвет", true);
+	}
+
+	{
+		Card = BeginCard(Left, "Искры хука", 5);
+		DoToggle(Card, g_Config.m_ClFxHookSparks, "Искры, где держит хук");
+		static CButtonContainer s_SparkStyle, s_SparkReset;
+		static const char *const s_apSparks[5] = {"Звёзды", "Молния", "Огонь", "Лёд", "Сердечки"};
+		char aText[64];
+		str_format(aText, sizeof(aText), "Вид: %s", s_apSparks[std::clamp(g_Config.m_ClFxHookSparksStyle, 0, 4)]);
+		CUIRect Row = NextRow(Card, false);
+		if(DoButton_Menu(&s_SparkStyle, aText, 0, &Row))
+			g_Config.m_ClFxHookSparksStyle = (g_Config.m_ClFxHookSparksStyle + 1) % 5;
+		Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClFxHookSparksSize, &g_Config.m_ClFxHookSparksSize, &Row, "Размер", 50, 200, &CUi::ms_LinearScrollbarScale, 0u, "%");
+		DoToggle(Card, g_Config.m_ClFxHookSparksHold, "Горят, пока хук держит");
+		DoColor(Card, s_SparkReset, g_Config.m_ClFxHookSparksColor, 1900468u, "Цвет", true);
+	}
+
+	Card = BeginCard(Middle, "Другие игроки (видишь только ты)", 7);
+	{
+		// the gunpack which the others get
+		static CButtonContainer s_PackPrev, s_PackNext;
+		static std::vector<std::string> s_vPacks;
+		static double s_PacksListed = -10.0;
+		if(Client()->LocalTime() - s_PacksListed > 3.0)
+		{
+			s_vPacks = GameClient()->m_Looks.PackNames();
+			s_PacksListed = Client()->LocalTime();
+		}
+		int Current = -1;
+		for(int i = 0; i < (int)s_vPacks.size(); i++)
+			if(str_comp(s_vPacks[i].c_str(), g_Config.m_ClOthersGunpack) == 0)
+				Current = i;
+		CUIRect Row = NextRow(Card, false), Prev, Next;
+		Row.VSplitLeft(26.0f, &Prev, &Row);
+		Row.VSplitRight(26.0f, &Row, &Next);
+		char aText[96];
+		str_format(aText, sizeof(aText), "Ганпак: %s", g_Config.m_ClOthersGunpack[0] ? g_Config.m_ClOthersGunpack : "как у тебя");
+		Ui()->DoLabel(&Row, aText, 13.0f, TEXTALIGN_MC);
+		int Step = 0;
+		if(DoButton_Menu(&s_PackPrev, "<", 0, &Prev))
+			Step = -1;
+		if(DoButton_Menu(&s_PackNext, ">", 0, &Next))
+			Step = 1;
+		if(Step != 0)
+		{
+			// -1 stands for your own, it comes before the first one
+			const int Count = (int)s_vPacks.size() + 1;
+			const int Index = (Current + 1 + Step + Count) % Count - 1;
+			str_copy(g_Config.m_ClOthersGunpack, Index < 0 ? "" : s_vPacks[Index].c_str());
+		}
+	}
+	{
+		static CLineInput s_SkinInput(g_Config.m_ClOthersSkin, sizeof(g_Config.m_ClOthersSkin));
+		CUIRect Row = NextRow(Card, false), Label;
+		Row.VSplitLeft(100.0f, &Label, &Row);
+		Ui()->DoLabel(&Label, "Скин на всех:", 13.0f, TEXTALIGN_ML);
+		s_SkinInput.SetEmptyText("свои у каждого");
+		Ui()->DoEditBox(&s_SkinInput, &Row, 12.0f);
+
+		Row = NextRow(Card, false);
+		CUIRect Mine, Off;
+		Row.VSplitMid(&Mine, &Off, 6.0f);
+		static CButtonContainer s_MineButton, s_OffButton;
+		if(DoButton_Menu(&s_MineButton, "Как мой", 0, &Mine))
+			s_SkinInput.Set(g_Config.m_ClPlayerSkin);
+		if(DoButton_Menu(&s_OffButton, "Убрать", 0, &Off))
+			s_SkinInput.Set("");
+		DoToggle(Card, g_Config.m_ClOthersSkinColors, "С моими цветами");
+
+		// how the others look now, two rows high
+		CUIRect Preview = NextRow(Card, false);
+		const CUIRect Second = NextRow(Card, false);
+		Preview.h = Second.y + Second.h - Preview.y;
+		if(g_Config.m_ClOthersSkin[0])
+		{
+			const CTeeRenderInfo TeeInfo = GetTeeRenderInfo(vec2(Preview.h, Preview.h), g_Config.m_ClOthersSkin, g_Config.m_ClOthersSkinColors && g_Config.m_ClPlayerUseCustomColor, g_Config.m_ClPlayerColorBody, g_Config.m_ClPlayerColorFeet);
+			RenderTools()->RenderIdleTeeAtCenter(&TeeInfo, vec2(Preview.x + Preview.w / 2.0f, Preview.y + Preview.h * 0.55f));
+		}
+		DoToggle(Card, g_Config.m_ClHookedMarker, "Метка: кто держит тебя хуком", true);
 	}
 
 	Card = BeginCard(Right, "Линейка", 4);

@@ -52,10 +52,10 @@ class CBinds : public CComponent
 
 	CBindSlot GetBindSlot(const char *pBindString) const;
 
-	// free buffer after use
+public:
+	// the bind command of one key, free the buffer after use
 	char *GetKeyBindCommand(int ModifierCombination, int Key) const;
 
-public:
 	CBinds();
 	~CBinds() override;
 	int Sizeof() const override { return sizeof(*this); }

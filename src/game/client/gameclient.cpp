@@ -152,6 +152,7 @@ void CGameClient::OnConsoleInit()
 					      &m_FreezeBars,
 					      &m_DamageInd,
 					      &m_Paint,
+					      &m_Looks,
 					      &m_Visuals, // falling snow and weapon snow bursts, drawn below the hud
 					      &m_Hud,
 					      &m_Spectator,

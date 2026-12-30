@@ -73,6 +73,82 @@ namespace
 		if(Style == 0 && Color.a > 0.5f)
 			P.Disc(Pos + vec2(-0.9f, -0.9f) * Size, 1.0f * Size, ColorRGBA(1.0f, 1.0f, 1.0f, 0.85f * Color.a));
 	}
+
+	// sparks where a hook holds: T runs from 0 to 1, Seed changes the pattern
+	void HookSparks(CFxPainter &P, int Style, vec2 Pos, float T, float Size, ColorRGBA Color, int Seed, float Alpha)
+	{
+		const float Out = 1.0f - (1.0f - T) * (1.0f - T);
+		const float Fade = (1.0f - T) * Alpha;
+		const ColorRGBA Light = FxShapes::MixColor(Color, ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), 0.7f);
+		const ColorRGBA Main = FxShapes::Solid(Color, Fade), Bright = FxShapes::Solid(Light, Fade);
+		P.Additive(Style != 4);
+		P.Glow(Pos, 52.0f * Size * (1.0f - T * 0.6f), Main);
+		if(Style == 1) // lightning
+		{
+			for(int i = 0; i < 5; i++)
+			{
+				const float Angle = 2.0f * pi * (i + FxShapes::Hash(i, Seed)) / 5.0f;
+				vec2 Last = Pos;
+				for(int k = 1; k <= 4; k++)
+				{
+					const float Zig = (FxShapes::Hash(i * 7 + k, Seed + (int)(T * 8.0f)) - 0.5f) * 16.0f;
+					const vec2 Next = Pos + Turned(Angle) * (9.0f * k * Size * (0.5f + 0.5f * Out)) + Turned(Angle + pi / 2.0f) * Zig * Size;
+					FxShapes::Line(P, Last, Next, 6.0f * Size * (1.0f - T), 4.0f * Size * (1.0f - T), FxShapes::Solid(Color, 0.4f * Fade), FxShapes::Solid(Color, 0.4f * Fade));
+					FxShapes::Line(P, Last, Next, 2.0f * Size * (1.0f - T), 1.2f * Size * (1.0f - T), Bright, Bright);
+					Last = Next;
+				}
+			}
+		}
+		else if(Style == 2) // fire: sparks fly off and fall
+		{
+			for(int i = 0; i < 16; i++)
+			{
+				const float Angle = 2.0f * pi * FxShapes::Hash(i, Seed);
+				const float Speed = (22.0f + 40.0f * FxShapes::Hash(i, Seed + 1)) * Size;
+				const vec2 Head = Pos + Turned(Angle) * Speed * Out + vec2(0.0f, 46.0f * Size * T * T);
+				const vec2 Tail = Head - (Turned(Angle) * Speed * 0.22f * (1.0f - T) + vec2(0.0f, 9.0f * Size * T));
+				FxShapes::Line(P, Tail, Head, 0.3f, 3.2f * Size * (1.0f - T), FxShapes::Solid(Color, 0.0f), Bright);
+			}
+		}
+		else if(Style == 3) // ice crystals
+		{
+			for(int i = 0; i < 9; i++)
+			{
+				const float Angle = 2.0f * pi * (i + FxShapes::Hash(i, Seed) * 0.6f) / 9.0f;
+				const vec2 Dir = Turned(Angle);
+				const vec2 At = Pos + Dir * (6.0f + 30.0f * Out) * Size;
+				const vec2 Long = Dir * (7.0f + 5.0f * FxShapes::Hash(i, Seed + 2)) * Size * (1.0f - T * 0.5f);
+				const vec2 Wide = vec2(-Long.y, Long.x) * 0.3f;
+				P.Quad(At - Long, At + Wide, At - Wide, At + Long, Main, Bright, Main, Main);
+			}
+			FxShapes::Flake(P, Pos, 13.0f * Size * (1.0f - T), T * 3.0f, Bright);
+		}
+		else if(Style == 4) // hearts
+		{
+			for(int i = 0; i < 6; i++)
+			{
+				const float Angle = 2.0f * pi * (i + FxShapes::Hash(i, Seed) * 0.5f) / 6.0f;
+				const vec2 At = Pos + Turned(Angle) * 30.0f * Out * Size - vec2(0.0f, 16.0f * T * Size);
+				const float R = 4.2f * Size * (1.0f - T * 0.6f);
+				P.Disc(At + vec2(-R * 0.8f, 0.0f), R, Main);
+				P.Disc(At + vec2(R * 0.8f, 0.0f), R, Main);
+				P.Quad(At + vec2(-R * 1.72f, R * 0.35f), At + vec2(R * 1.72f, R * 0.35f), At + vec2(0.0f, R * 2.1f), At + vec2(0.0f, R * 2.1f), Main, Main, Main, Main);
+				P.Disc(At + vec2(-R * 0.9f, -R * 0.3f), R * 0.3f, Bright);
+			}
+		}
+		else // stars
+		{
+			P.Star(Pos, 38.0f * Size * (1.0f - T), T * 2.0f + Seed, Bright);
+			for(int i = 0; i < 8; i++)
+			{
+				const vec2 Dir = Turned(2.0f * pi * (i + FxShapes::Hash(i, Seed) * 0.6f) / 8.0f);
+				const float Far = (6.0f + 32.0f * Out * (0.6f + 0.4f * FxShapes::Hash(i, Seed + 3))) * Size;
+				FxShapes::Line(P, Pos + Dir * Far * 0.55f, Pos + Dir * Far, 0.4f, 2.8f * Size, FxShapes::Solid(Color, 0.0f), Bright);
+				P.Star(Pos + Dir * Far, 9.0f * Size * (1.0f - T), T * 4.0f, Bright);
+			}
+		}
+		P.Additive(false);
+	}
 }
 
 void CVisuals::ResetExtras()
@@ -222,6 +298,17 @@ void CVisuals::RenderExtrasFront(vec2 Position, float Alpha)
 
 	const ColorRGBA New = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxNewColor));
 	const ColorRGBA NewLight = FxShapes::MixColor(New, ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), 0.65f);
+	const ColorRGBA HookColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClFxHookSparksColor));
+	const float HookSize = g_Config.m_ClFxHookSparksSize / 100.0f;
+	if(g_Config.m_ClFxHookSparks && g_Config.m_ClFxHookSparksHold && Hooked)
+	{
+		// small bursts one after the other as long as the hook holds
+		for(int i = 0; i < 2; i++)
+		{
+			const double Beat = Now / 0.34 + i * 0.5;
+			HookSparks(Painter, g_Config.m_ClFxHookSparksStyle, Core.m_HookPos, (float)(Beat - std::floor(Beat)), HookSize * 0.62f, HookColor, (int)std::fmod(std::floor(Beat), 997.0) + i * 31, Alpha);
+		}
+	}
 	for(const CMoment &Moment : m_aMoments)
 	{
 		const float Age = (float)(Now - Moment.m_Time);
@@ -260,18 +347,7 @@ void CVisuals::RenderExtrasFront(vec2 Position, float Alpha)
 			}
 		}
 		else if(Moment.m_Type == MOMENT_HOOK)
-		{
-			Painter.Additive(true);
-			Painter.Glow(Moment.m_Pos, 46.0f * (1.0f - T), FxShapes::Solid(New, Fade));
-			Painter.Star(Moment.m_Pos, 34.0f * (1.0f - T), T * 2.0f, FxShapes::Solid(NewLight, Fade));
-			for(int i = 0; i < 7; i++)
-			{
-				const vec2 Dir = Turned(2.0f * pi * (i + FxShapes::Hash(i, 3) * 0.6f) / 7.0f);
-				const float Far = 6.0f + 30.0f * Out * (0.6f + 0.4f * FxShapes::Hash(i, 4));
-				FxShapes::Line(Painter, Moment.m_Pos + Dir * Far * 0.6f, Moment.m_Pos + Dir * Far, 0.4f, 2.6f, FxShapes::Solid(New, 0.0f), FxShapes::Solid(NewLight, Fade));
-			}
-			Painter.Additive(false);
-		}
+			HookSparks(Painter, g_Config.m_ClFxHookSparksStyle, Moment.m_Pos, T, HookSize, HookColor, (int)(Moment.m_Time * 10.0), Alpha);
 		else
 		{
 			// the ice around the tee bursts into shards which fall down

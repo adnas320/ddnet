@@ -573,6 +573,7 @@ protected:
 	void RenderSettingsAssets(CUIRect MainView);
 	void RenderSettingsVisuals(CUIRect MainView);
 	void RenderSettingsProfiles(CUIRect MainView);
+	void RenderSettingsGameProfiles(CUIRect MainView);
 	void RenderSettingsBindWheel(CUIRect MainView);
 	void RenderSettingsSkin(CUIRect MainView);
 	void RenderSettingsGunpack(CUIRect MainView);

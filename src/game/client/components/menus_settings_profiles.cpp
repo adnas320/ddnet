@@ -227,6 +227,24 @@ void LoadProfiles(IStorage *pStorage)
 
 void CMenus::RenderSettingsProfiles(CUIRect MainView)
 {
+	// two kinds of profiles: how the player looks, and how the game is set up
+	static int s_Kind = 0;
+	static CButtonContainer s_aKindButtons[2];
+	CUIRect Kinds, Kind;
+	MainView.HSplitTop(24.0f, &Kinds, &MainView);
+	MainView.HSplitTop(8.0f, nullptr, &MainView);
+	Kinds.VSplitLeft(180.0f, &Kind, &Kinds);
+	if(DoButton_MenuTab(&s_aKindButtons[0], "Игрок", s_Kind == 0, &Kind, IGraphics::CORNER_L))
+		s_Kind = 0;
+	Kinds.VSplitLeft(180.0f, &Kind, &Kinds);
+	if(DoButton_MenuTab(&s_aKindButtons[1], "Настройки игры", s_Kind == 1, &Kind, IGraphics::CORNER_R))
+		s_Kind = 1;
+	if(s_Kind == 1)
+	{
+		RenderSettingsGameProfiles(MainView);
+		return;
+	}
+
 	if(!gs_ProfilesLoaded)
 	{
 		LoadProfiles(Storage());
