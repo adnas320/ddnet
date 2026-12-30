@@ -75,6 +75,7 @@
 #include "components/paint.h"
 #include "components/fx.h"
 #include "components/holiday.h"
+#include "components/kog.h"
 #include "components/looks.h"
 #include "components/visuals.h"
 #include "components/voting.h"
@@ -187,6 +188,7 @@ public:
 	CDamageInd m_DamageInd;
 	CVisuals m_Visuals;
 	CLooks m_Looks;
+	CKog m_Kog;
 	CFx m_Fx;
 	CHoliday m_Holiday;
 	CBindWheel m_BindWheel;

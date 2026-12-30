@@ -2752,6 +2752,8 @@ if(CLIENT)
     components/menus_settings_graphics.cpp
     components/menus_settings_language.cpp
     components/menus_settings_player.cpp
+    components/kog.cpp
+    components/kog.h
     components/looks.cpp
     components/looks.h
     components/menus_settings_gameprofiles.cpp

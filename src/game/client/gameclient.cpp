@@ -139,6 +139,7 @@ void CGameClient::OnConsoleInit()
 					      &m_MapLayersBackground, // first to render
 					      &m_Particles.m_RenderTrail,
 					      &m_Particles.m_RenderTrailExtra,
+					      &m_Kog, // edges of the freeze and marks, behind everything which moves
 					      &m_Holiday, // decorations and the pet, behind the items and the tees
 					      &m_Items,
 					      &m_Fx, // effects are drawn behind the tees
@@ -153,6 +154,7 @@ void CGameClient::OnConsoleInit()
 					      &m_DamageInd,
 					      &m_Paint,
 					      &m_Looks,
+					      &m_Kog.m_Panel,
 					      &m_Visuals, // falling snow and weapon snow bursts, drawn below the hud
 					      &m_Hud,
 					      &m_Spectator,

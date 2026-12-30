@@ -42,7 +42,7 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	s_Scroll.Begin(&MainView, &ScrollParams);
 
 	// разделы в рамках друг под другом, в каждом три колонки карточек; самое полезное сверху
-	constexpr int NUM_GROUPS = 6;
+	constexpr int NUM_GROUPS = 7;
 	// the height of a frame is only known after its cards, the one of the last frame is drawn
 	static float s_aGroupHeight[NUM_GROUPS] = {};
 	constexpr float GROUP_PADDING = 10.0f;
@@ -115,6 +115,41 @@ void CMenus::RenderSettingsVisuals(CUIRect MainView)
 	};
 
 	CUIRect Card;
+
+	// ---- KoG
+	BeginGroup(6, "KoG (видишь только ты)");
+	Card = BeginCard(Left, "Края фриза", 4);
+	DoToggle(Card, g_Config.m_ClKogEdges, "Светящиеся края фриза и смерти");
+	{
+		static CButtonContainer s_EdgesColor;
+		DoColor(Card, s_EdgesColor, g_Config.m_ClKogEdgesColor, 12648320, "Цвет фриза");
+		CUIRect Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClKogEdgesWidth, &g_Config.m_ClKogEdgesWidth, &Row, "Толщина", 50, 200, &CUi::ms_LinearScrollbarScale, 0, "%");
+		Row = NextRow(Card, true);
+		Ui()->DoLabel(&Row, "Видно, где кончается безопасное место", 11.0f, TEXTALIGN_ML);
+	}
+
+	Card = BeginCard(Middle, "Хук и фризы", 3);
+	DoToggle(Card, g_Config.m_ClKogReach, "Круг дальности хука");
+	{
+		CUIRect Row = NextRow(Card, false);
+		Ui()->DoLabel(&Row, "Зелёное кольцо: тиммейт достаётся хуком", 11.0f, TEXTALIGN_ML);
+	}
+	DoToggle(Card, g_Config.m_ClKogMarks, "Крестики там, где ты фризился", true);
+
+	Card = BeginCard(Right, "Статистика попытки", 4);
+	DoToggle(Card, g_Config.m_ClKogStats, "Панель: время, фризы, рекорд");
+	{
+		CUIRect Row = NextRow(Card, false);
+		Ui()->DoScrollbarOption(&g_Config.m_ClKogStatsY, &g_Config.m_ClKogStatsY, &Row, "Высота на экране", 0, 85, &CUi::ms_LinearScrollbarScale, 0, "%");
+		Row = NextRow(Card, false);
+		static CButtonContainer s_ResetKog;
+		if(DoButton_Menu(&s_ResetKog, "Начать заново", 0, &Row))
+			GameClient()->m_Kog.ResetAttempt();
+		Row = NextRow(Card, true);
+		Ui()->DoLabel(&Row, "Сбрасывает счётчики и крестики", 11.0f, TEXTALIGN_ML);
+	}
+	EndGroup(6);
 
 	// ---- Камера и подсказки на экране
 	BeginGroup(0, "Камера и подсказки на экране");
